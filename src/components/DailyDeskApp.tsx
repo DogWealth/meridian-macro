@@ -2,8 +2,8 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import {
+  BookOpenCheck,
   Inbox,
-  LayoutDashboard,
   Moon,
   Newspaper,
   Settings,
@@ -15,9 +15,12 @@ import {
   DEFAULT_NOTES,
   DEFAULT_QUICK_LINKS,
   DEFAULT_TODOS,
+  mergeNewsSources,
 } from "@/lib/default-sources";
 import { readLocalStorage, writeLocalStorage } from "@/lib/format";
 import type {
+  DailyBriefing,
+  DrillUserAttempt,
   InboxMessage,
   MessagePriority,
   NavTab,
@@ -29,26 +32,28 @@ import type {
   StorageMode,
   TodoItem,
 } from "@/lib/types";
-import { OverviewSection } from "./OverviewSection";
+import { BriefingSection } from "./BriefingSection";
 import { NewsSection } from "./NewsSection";
 import { InboxSection } from "./InboxSection";
 import { ToolsSection } from "./ToolsSection";
 import { SettingsSection } from "./SettingsSection";
 
 const KEYS = {
-  sources: "dailydesk:sources:v1",
+  sourcesV1: "dailydesk:sources:v1",
+  sources: "dailydesk:sources:v2-finance",
   readNews: "dailydesk:readNews:v1",
   bookmarkedNews: "dailydesk:bookmarkedNews:v1",
-  todos: "dailydesk:todos:v1",
-  links: "dailydesk:links:v1",
-  notes: "dailydesk:notes:v1",
+  todos: "dailydesk:todos:v2-finance",
+  links: "dailydesk:links:v2-finance",
+  notes: "dailydesk:notes:v2-finance",
+  attempts: "dailydesk:briefingAttempts:v1",
   darkMode: "dailydesk:darkMode:v1",
   autoRefresh: "dailydesk:autoRefresh:v1",
 };
 
 export function DailyDeskApp() {
   const [hydrated, setHydrated] = useState(false);
-  const [activeTab, setActiveTab] = useState<NavTab>("overview");
+  const [activeTab, setActiveTab] = useState<NavTab>("briefing");
   const [darkMode, setDarkMode] = useState(false);
   const [autoRefreshMinutes, setAutoRefreshMinutes] = useState(30);
   const [toast, setToast] = useState<string | null>(null);
@@ -60,12 +65,17 @@ export function DailyDeskApp() {
   const [todos, setTodos] = useState<TodoItem[]>(DEFAULT_TODOS);
   const [links, setLinks] = useState<QuickLink[]>(DEFAULT_QUICK_LINKS);
   const [notes, setNotes] = useState<QuickNote[]>(DEFAULT_NOTES);
+  const [attempts, setAttempts] = useState<Record<string, DrillUserAttempt>>({});
 
   // Server data
+  const [briefings, setBriefings] = useState<DailyBriefing[]>([]);
+  const [briefingsLoading, setBriefingsLoading] = useState(true);
+
   const [news, setNews] = useState<NewsItem[]>([]);
   const [sourceStatuses, setSourceStatuses] = useState<SourceFetchStatus[]>([]);
   const [fetchedAt, setFetchedAt] = useState<string | null>(null);
-  const [newsLoading, setNewsLoading] = useState(true);
+  const [newsLoading, setNewsLoading] = useState(false);
+  const [newsInitialized, setNewsInitialized] = useState(false);
 
   const [messages, setMessages] = useState<InboxMessage[]>([]);
   const [inboxLoading, setInboxLoading] = useState(true);
@@ -79,32 +89,38 @@ export function DailyDeskApp() {
     }, 2800);
   }, []);
 
-  // Hydrate client localStorage once on mount
+  // Hydrate client localStorage once on mount (with safe migration from v1 custom sources)
   useEffect(() => {
-    const savedSources = readLocalStorage<NewsSource[]>(
-      KEYS.sources,
-      DEFAULT_NEWS_SOURCES
-    );
-    setSources(savedSources);
+    const savedV2 = readLocalStorage<NewsSource[] | null>(KEYS.sources, null);
+    if (savedV2) {
+      setSources(mergeNewsSources(savedV2));
+    } else {
+      const legacyV1 = readLocalStorage<NewsSource[] | null>(
+        KEYS.sourcesV1,
+        null
+      );
+      setSources(mergeNewsSources(legacyV1));
+    }
     setReadNewsIds(readLocalStorage<string[]>(KEYS.readNews, []));
     setBookmarkedNewsIds(readLocalStorage<string[]>(KEYS.bookmarkedNews, []));
     setTodos(readLocalStorage<TodoItem[]>(KEYS.todos, DEFAULT_TODOS));
     setLinks(readLocalStorage<QuickLink[]>(KEYS.links, DEFAULT_QUICK_LINKS));
     setNotes(readLocalStorage<QuickNote[]>(KEYS.notes, DEFAULT_NOTES));
+    setAttempts(
+      readLocalStorage<Record<string, DrillUserAttempt>>(KEYS.attempts, {})
+    );
     const savedDark = readLocalStorage<boolean>(KEYS.darkMode, false);
     setDarkMode(savedDark);
     setAutoRefreshMinutes(readLocalStorage<number>(KEYS.autoRefresh, 30));
     setHydrated(true);
   }, []);
 
-  // Sync dark mode class on <html>
   useEffect(() => {
     if (!hydrated) return;
     document.documentElement.classList.toggle("dark", darkMode);
     writeLocalStorage(KEYS.darkMode, darkMode);
   }, [darkMode, hydrated]);
 
-  // Persist user state changes
   useEffect(() => {
     if (!hydrated) return;
     writeLocalStorage(KEYS.sources, sources);
@@ -137,8 +153,35 @@ export function DailyDeskApp() {
 
   useEffect(() => {
     if (!hydrated) return;
+    writeLocalStorage(KEYS.attempts, attempts);
+  }, [attempts, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
     writeLocalStorage(KEYS.autoRefresh, autoRefreshMinutes);
   }, [autoRefreshMinutes, hydrated]);
+
+  const fetchBriefings = useCallback(
+    async (silent = false) => {
+      setBriefingsLoading(true);
+      try {
+        const res = await fetch("/api/briefings", { cache: "no-store" });
+        if (!res.ok) throw new Error("briefings fetch failed");
+        const data = (await res.json()) as {
+          briefings: DailyBriefing[];
+          storageMode: StorageMode;
+        };
+        setBriefings(data.briefings ?? []);
+        if (data.storageMode) setStorageMode(data.storageMode);
+        if (!silent) notify(`已同步 ${data.briefings?.length ?? 0} 期双 AI 研报`);
+      } catch {
+        if (!silent) notify("加载研报失败，请稍后重试");
+      } finally {
+        setBriefingsLoading(false);
+      }
+    },
+    [notify]
+  );
 
   const fetchNews = useCallback(
     async (targetSources?: NewsSource[], silent = false) => {
@@ -158,9 +201,10 @@ export function DailyDeskApp() {
         setNews(data.items ?? []);
         setSourceStatuses(data.sourceStatuses ?? []);
         setFetchedAt(data.fetchedAt ?? new Date().toISOString());
-        if (!silent) notify(`已更新 ${data.items?.length ?? 0} 条新闻`);
+        setNewsInitialized(true);
+        if (!silent) notify(`已更新 ${data.items?.length ?? 0} 条财经资讯`);
       } catch {
-        if (!silent) notify("刷新新闻失败，请稍后重试");
+        if (!silent) notify("刷新财经新闻失败，请稍后重试");
       } finally {
         setNewsLoading(false);
       }
@@ -188,24 +232,60 @@ export function DailyDeskApp() {
     }
   }, [notify]);
 
-  // Initial load after hydration
+  // Initial load: prioritize briefings + inbox so landing page is fast
   useEffect(() => {
     if (!hydrated) return;
-    void fetchNews(sources, true);
+    void fetchBriefings(true);
     void fetchInbox();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hydrated]);
+
+  // Lazy load RSS news when opening News tab for the first time
+  useEffect(() => {
+    if (!hydrated || activeTab !== "news" || newsInitialized || newsLoading) {
+      return;
+    }
+    void fetchNews(sources, true);
+  }, [hydrated, activeTab, newsInitialized, newsLoading, fetchNews, sources]);
 
   // Optional auto refresh timer
   useEffect(() => {
     if (!hydrated || autoRefreshMinutes <= 0) return;
     const ms = autoRefreshMinutes * 60 * 1000;
     const id = setInterval(() => {
-      void fetchNews(sources, true);
+      void fetchBriefings(true);
       void fetchInbox();
+      if (newsInitialized) void fetchNews(sources, true);
     }, ms);
     return () => clearInterval(id);
-  }, [hydrated, autoRefreshMinutes, fetchNews, fetchInbox, sources]);
+  }, [
+    hydrated,
+    autoRefreshMinutes,
+    fetchBriefings,
+    fetchNews,
+    fetchInbox,
+    sources,
+    newsInitialized,
+  ]);
+
+  // Briefing drill attempt handler
+  const handleSaveAttempt = (
+    briefingId: string,
+    patch: Partial<DrillUserAttempt>
+  ) => {
+    setAttempts((prev) => {
+      const existing = prev[briefingId] ?? {
+        briefingId,
+        userAnswer: "",
+        watchNote: "",
+        revealed: false,
+      };
+      return {
+        ...prev,
+        [briefingId]: { ...existing, ...patch },
+      };
+    });
+  };
 
   // News handlers
   const handleMarkNewsRead = (id: string) => {
@@ -240,12 +320,12 @@ export function DailyDeskApp() {
       isCustom: true,
     };
     setSources((prev) => [next, ...prev]);
-    notify(`已添加新闻源：${next.name}`);
+    notify(`已添加财经信源：${next.name}`);
   };
 
   const handleRemoveCustomSource = (id: string) => {
     setSources((prev) => prev.filter((s) => s.id !== id));
-    notify("已移除自定义新闻源");
+    notify("已移除自定义信源");
   };
 
   // Inbox handlers
@@ -280,9 +360,9 @@ export function DailyDeskApp() {
       method: "POST",
       headers,
       body: JSON.stringify({
-        title: "每日简报测试推送",
+        title: "财经晨报 Webhook 测试通知",
         content:
-          "这是一条通过 Webhook 接口自动推送到你网站的消息！以后任何定时任务、脚本或自动化工具都可以像这样把每日新闻和提醒发到这里。",
+          "你的 Webhook 接收通道正常！云端定时任务发布双 AI 研报或盘中监控告警时，都可以自动推送到这里。",
         source: "Webhook 测试",
         tag: "测试推送",
         priority: "important",
@@ -350,7 +430,12 @@ export function DailyDeskApp() {
   // Tools handlers
   const handleAddTodo = (text: string) => {
     setTodos((prev) => [
-      { id: `todo-${Date.now()}`, text, done: false, createdAt: new Date().toISOString() },
+      {
+        id: `todo-${Date.now()}`,
+        text,
+        done: false,
+        createdAt: new Date().toISOString(),
+      },
       ...prev,
     ]);
   };
@@ -381,7 +466,7 @@ export function DailyDeskApp() {
   const handleAddNote = () => {
     const next: QuickNote = {
       id: `note-${Date.now()}`,
-      title: "新便签",
+      title: "新复盘笔记",
       content: "",
       updatedAt: new Date().toISOString(),
     };
@@ -413,6 +498,7 @@ export function DailyDeskApp() {
       todos,
       links,
       notes,
+      attempts,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: "application/json",
@@ -420,10 +506,10 @@ export function DailyDeskApp() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `dailydesk-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `dailydesk-finance-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    notify("已导出个人数据备份");
+    notify("已导出个人学习与配置备份");
   };
 
   const handleImportBackup = (file: File) => {
@@ -437,14 +523,18 @@ export function DailyDeskApp() {
           todos: TodoItem[];
           links: QuickLink[];
           notes: QuickNote[];
+          attempts: Record<string, DrillUserAttempt>;
         }>;
-        if (Array.isArray(parsed.sources)) setSources(parsed.sources);
+        if (Array.isArray(parsed.sources))
+          setSources(mergeNewsSources(parsed.sources));
         if (Array.isArray(parsed.readNewsIds)) setReadNewsIds(parsed.readNewsIds);
         if (Array.isArray(parsed.bookmarkedNewsIds))
           setBookmarkedNewsIds(parsed.bookmarkedNewsIds);
         if (Array.isArray(parsed.todos)) setTodos(parsed.todos);
         if (Array.isArray(parsed.links)) setLinks(parsed.links);
         if (Array.isArray(parsed.notes)) setNotes(parsed.notes);
+        if (parsed.attempts && typeof parsed.attempts === "object")
+          setAttempts(parsed.attempts);
         notify("数据备份恢复成功");
       } catch {
         notify("导入失败：JSON 文件格式不正确");
@@ -460,7 +550,7 @@ export function DailyDeskApp() {
     setTodos(DEFAULT_TODOS);
     setLinks(DEFAULT_QUICK_LINKS);
     setNotes(DEFAULT_NOTES);
-    notify("已恢复默认配置");
+    notify("已恢复默认财经学习配置");
   };
 
   const unreadNewsCount = news.filter((n) => !readNewsIds.includes(n.id)).length;
@@ -472,10 +562,15 @@ export function DailyDeskApp() {
     icon: React.ComponentType<{ className?: string }>;
     badge?: number;
   }> = [
-    { id: "overview", label: "今日概览", icon: LayoutDashboard },
-    { id: "news", label: "每日新闻", icon: Newspaper, badge: unreadNewsCount },
-    { id: "inbox", label: "消息收件箱", icon: Inbox, badge: unreadInboxCount },
-    { id: "tools", label: "扩展工具", icon: Wrench },
+    {
+      id: "briefing",
+      label: "今日研报",
+      icon: BookOpenCheck,
+      badge: briefings.length > 0 ? briefings.length : undefined,
+    },
+    { id: "news", label: "财经新闻库", icon: Newspaper, badge: unreadNewsCount },
+    { id: "inbox", label: "通知收件箱", icon: Inbox, badge: unreadInboxCount },
+    { id: "tools", label: "复盘与工具", icon: Wrench },
     { id: "settings", label: "设置与部署", icon: Settings },
   ];
 
@@ -487,11 +582,15 @@ export function DailyDeskApp() {
           <div className="flex items-center justify-between px-2">
             <div className="flex items-center gap-2.5">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-sm font-bold text-white shadow-xs">
-                D
+                宏
               </div>
               <div>
-                <div className="text-sm font-semibold tracking-tight">每日工作台</div>
-                <div className="text-[11px] text-neutral-400">DailyDesk</div>
+                <div className="text-sm font-semibold tracking-tight">
+                  宏观投资日课
+                </div>
+                <div className="text-[11px] text-neutral-400">
+                  Gemini × GPT 研报台
+                </div>
               </div>
             </div>
             <button
@@ -539,7 +638,7 @@ export function DailyDeskApp() {
         </div>
 
         <div className="rounded-xl border bg-[#FAF9F6] px-3 py-2.5 text-[11px] leading-relaxed text-neutral-500 dark:bg-[#1E2025] dark:text-neutral-400">
-          个人每日新闻与消息中心 · 支持免费部署至 Vercel
+          中美宏观 · 美股/A股兼顾 · 每天 10 分钟深读一件事
         </div>
       </aside>
 
@@ -547,9 +646,9 @@ export function DailyDeskApp() {
       <header className="sticky top-0 z-30 flex items-center justify-between border-b bg-white/90 px-4 py-3 backdrop-blur-md lg:hidden dark:bg-[#151619]/90">
         <div className="flex items-center gap-2">
           <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-600 text-xs font-bold text-white">
-            D
+            宏
           </div>
-          <span className="text-sm font-semibold">每日工作台</span>
+          <span className="text-sm font-semibold">宏观投资日课</span>
         </div>
         <button
           onClick={() => setDarkMode((d) => !d)}
@@ -562,20 +661,14 @@ export function DailyDeskApp() {
 
       {/* Main Content */}
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 pt-6 pb-24 sm:px-6 lg:px-8 lg:py-8">
-        {activeTab === "overview" && (
-          <OverviewSection
-            news={news}
-            newsLoading={newsLoading}
-            readNewsIds={readNewsIds}
-            bookmarkedNewsIds={bookmarkedNewsIds}
-            messages={messages}
-            todos={todos}
-            onRefreshNews={() => void fetchNews()}
+        {activeTab === "briefing" && (
+          <BriefingSection
+            briefings={briefings}
+            loading={briefingsLoading}
+            attempts={attempts}
+            onSaveAttempt={handleSaveAttempt}
+            onRefresh={() => void fetchBriefings(false)}
             onNavigate={setActiveTab}
-            onMarkNewsRead={handleMarkNewsRead}
-            onToggleBookmark={handleToggleBookmark}
-            onToggleTodo={handleToggleTodo}
-            onAddTodo={handleAddTodo}
           />
         )}
 

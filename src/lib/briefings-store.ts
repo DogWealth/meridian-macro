@@ -1,0 +1,278 @@
+import fs from "fs/promises";
+import path from "path";
+import type { DailyBriefing, StorageMode } from "./types";
+import { getStorageMode } from "./inbox-store";
+
+const REDIS_KEY = "dailydesk:briefings:v1";
+const LOCAL_FILE_PATH = path.join(process.cwd(), ".data", "briefings.json");
+const MAX_BRIEFINGS = 120;
+
+const globalStore = globalThis as unknown as {
+  __dailyDeskBriefings?: DailyBriefing[];
+};
+
+async function redisRequest(command: unknown[]): Promise<unknown> {
+  const url = process.env.UPSTASH_REDIS_REST_URL!;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN!;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(command),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(`Upstash Redis error: HTTP ${res.status}`);
+  }
+  const data = (await res.json()) as { result: unknown };
+  return data.result;
+}
+
+function sortBriefings(items: DailyBriefing[]): DailyBriefing[] {
+  return [...items].sort((a, b) => {
+    const dateDiff = b.editionDate.localeCompare(a.editionDate);
+    if (dateDiff !== 0) return dateDiff;
+    return (
+      new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
+    );
+  });
+}
+
+async function readBriefings(): Promise<DailyBriefing[]> {
+  const mode: StorageMode = getStorageMode();
+
+  if (mode === "upstash-redis") {
+    try {
+      const raw = await redisRequest(["GET", REDIS_KEY]);
+      if (typeof raw === "string" && raw.length > 0) {
+        return sortBriefings(JSON.parse(raw) as DailyBriefing[]);
+      }
+      return [];
+    } catch {
+      return sortBriefings(globalStore.__dailyDeskBriefings ?? []);
+    }
+  }
+
+  if (mode === "local-file") {
+    try {
+      const content = await fs.readFile(LOCAL_FILE_PATH, "utf-8");
+      return sortBriefings(JSON.parse(content) as DailyBriefing[]);
+    } catch {
+      return [];
+    }
+  }
+
+  return sortBriefings(globalStore.__dailyDeskBriefings ?? []);
+}
+
+async function writeBriefings(items: DailyBriefing[]): Promise<void> {
+  const sorted = sortBriefings(items).slice(0, MAX_BRIEFINGS);
+  const mode: StorageMode = getStorageMode();
+
+  if (mode === "upstash-redis") {
+    await redisRequest(["SET", REDIS_KEY, JSON.stringify(sorted)]);
+    return;
+  }
+
+  if (mode === "local-file") {
+    await fs.mkdir(path.dirname(LOCAL_FILE_PATH), { recursive: true });
+    await fs.writeFile(
+      LOCAL_FILE_PATH,
+      JSON.stringify(sorted, null, 2),
+      "utf-8"
+    );
+    return;
+  }
+
+  globalStore.__dailyDeskBriefings = sorted;
+}
+
+export async function listBriefings(): Promise<DailyBriefing[]> {
+  return readBriefings();
+}
+
+export async function getLatestBriefing(): Promise<DailyBriefing | null> {
+  const items = await readBriefings();
+  return items[0] ?? null;
+}
+
+export async function getBriefingById(
+  id: string
+): Promise<DailyBriefing | null> {
+  const items = await readBriefings();
+  return items.find((b) => b.id === id) ?? null;
+}
+
+export function validateBriefingPayload(
+  raw: unknown
+): { ok: true; briefing: DailyBriefing } | { ok: false; error: string } {
+  if (!raw || typeof raw !== "object") {
+    return { ok: false, error: "请求体必须是 JSON 对象" };
+  }
+  const obj = raw as Record<string, unknown>;
+  const id = typeof obj.id === "string" ? obj.id.trim() : "";
+  const editionDate =
+    typeof obj.editionDate === "string" ? obj.editionDate.trim() : "";
+  const headline = typeof obj.headline === "string" ? obj.headline.trim() : "";
+
+  if (!id || !editionDate || !headline) {
+    return { ok: false, error: "缺少必填字段：id、editionDate 或 headline" };
+  }
+
+  const evidence = Array.isArray(obj.evidence) ? obj.evidence : [];
+  const evidenceIds = new Set(
+    evidence
+      .map((e) =>
+        e && typeof e === "object" && "id" in e ? String((e as { id: unknown }).id) : ""
+      )
+      .filter(Boolean)
+  );
+
+  const verifiedFacts = Array.isArray(obj.verifiedFacts)
+    ? obj.verifiedFacts
+    : [];
+  for (const fact of verifiedFacts) {
+    if (fact && typeof fact === "object" && Array.isArray((fact as { evidenceIds?: unknown[] }).evidenceIds)) {
+      for (const eid of (fact as { evidenceIds: string[] }).evidenceIds) {
+        if (evidenceIds.size > 0 && !evidenceIds.has(eid)) {
+          return {
+            ok: false,
+            error: `verifiedFacts 引用了不存在的证据 ID：${eid}`,
+          };
+        }
+      }
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const briefing: DailyBriefing = {
+    schemaVersion: 1,
+    id,
+    editionDate,
+    timeZone:
+      typeof obj.timeZone === "string" && obj.timeZone.trim()
+        ? obj.timeZone.trim()
+        : "Asia/Shanghai",
+    cutoffAt:
+      typeof obj.cutoffAt === "string" && obj.cutoffAt.trim()
+        ? obj.cutoffAt.trim()
+        : nowIso,
+    revision:
+      typeof obj.revision === "number" && Number.isFinite(obj.revision) && obj.revision >= 1
+        ? Math.floor(obj.revision)
+        : 1,
+    status:
+      obj.status === "dual_model" ||
+      obj.status === "single_model" ||
+      obj.status === "facts_only" ||
+      obj.status === "delayed"
+        ? obj.status
+        : "dual_model",
+    headline,
+    subtitle: typeof obj.subtitle === "string" ? obj.subtitle.trim() : "",
+    topic:
+      obj.topic === "增长与通胀" ||
+      obj.topic === "货币与利率" ||
+      obj.topic === "财政与贸易" ||
+      obj.topic === "产业与企业" ||
+      obj.topic === "市场与资产" ||
+      obj.topic === "自定义"
+        ? obj.topic
+        : "市场与资产",
+    regions: Array.isArray(obj.regions) && obj.regions.length > 0
+      ? (obj.regions as DailyBriefing["regions"])
+      : ["US", "CN"],
+    assets: Array.isArray(obj.assets)
+      ? obj.assets.map((a) => String(a))
+      : [],
+    readingMinutes:
+      typeof obj.readingMinutes === "number" && obj.readingMinutes > 0
+        ? obj.readingMinutes
+        : 10,
+    evidence: evidence as DailyBriefing["evidence"],
+    verifiedFacts: verifiedFacts as DailyBriefing["verifiedFacts"],
+    transmissionChain: Array.isArray(obj.transmissionChain)
+      ? (obj.transmissionChain as DailyBriefing["transmissionChain"])
+      : [],
+    views: Array.isArray(obj.views)
+      ? (obj.views as DailyBriefing["views"])
+      : [],
+    consensus: Array.isArray(obj.consensus)
+      ? obj.consensus.map((c) => String(c))
+      : [],
+    divergences: Array.isArray(obj.divergences)
+      ? (obj.divergences as DailyBriefing["divergences"])
+      : [],
+    flashes: Array.isArray(obj.flashes)
+      ? (obj.flashes as DailyBriefing["flashes"]).slice(0, 4)
+      : [],
+    concept:
+      obj.concept && typeof obj.concept === "object"
+        ? (obj.concept as DailyBriefing["concept"])
+        : {
+            id: `concept-${editionDate}`,
+            term: "宏观传导机制",
+            oneLiner: "核心宏观变量变化如何通过预期与现金流传导至资产定价。",
+            mechanism: "",
+            todayExample: "",
+            commonTrap: "",
+          },
+    drill:
+      obj.drill && typeof obj.drill === "object"
+        ? (obj.drill as DailyBriefing["drill"])
+        : {
+            question: "结合本期数据，哪一个假设如果被证伪，会最先改变市场定价方向？",
+            hint: "关注预期差与边际变化。",
+            referenceAnswer: "",
+            keyTakeaway: "",
+          },
+    watchList: Array.isArray(obj.watchList)
+      ? (obj.watchList as DailyBriefing["watchList"])
+      : [],
+    publishedAt:
+      typeof obj.publishedAt === "string" && obj.publishedAt.trim()
+        ? obj.publishedAt.trim()
+        : nowIso,
+  };
+
+  return { ok: true, briefing };
+}
+
+export async function upsertBriefing(
+  incoming: DailyBriefing
+): Promise<{ briefing: DailyBriefing; action: "created" | "updated" | "unchanged" }> {
+  const existing = await readBriefings();
+  const idx = existing.findIndex((b) => b.id === incoming.id);
+
+  if (idx === -1) {
+    await writeBriefings([incoming, ...existing]);
+    return { briefing: incoming, action: "created" };
+  }
+
+  const current = existing[idx];
+  if (
+    current.revision === incoming.revision &&
+    current.headline === incoming.headline &&
+    current.views.length === incoming.views.length
+  ) {
+    return { briefing: current, action: "unchanged" };
+  }
+
+  const next = [...existing];
+  next[idx] = {
+    ...incoming,
+    revision: Math.max(incoming.revision, current.revision),
+  };
+  await writeBriefings(next);
+  return { briefing: next[idx], action: "updated" };
+}
+
+export async function deleteBriefing(id: string): Promise<boolean> {
+  const existing = await readBriefings();
+  const next = existing.filter((b) => b.id !== id);
+  if (next.length === existing.length) return false;
+  await writeBriefings(next);
+  return true;
+}

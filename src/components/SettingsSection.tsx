@@ -149,6 +149,23 @@ export function SettingsSection({
         </div>
       </section>
 
+      {/* Dual-AI Cloud Publishing Info */}
+      <section className="space-y-3 rounded-2xl border bg-white p-5 shadow-xs dark:bg-[#18191C]">
+        <div className="flex items-center gap-2">
+          <Database className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
+          <h2 className="text-base font-semibold">
+            双 AI 每日研报接口（供悉尼云端定时任务推送）
+          </h2>
+        </div>
+        <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+          云端 AWS 悉尼服务器的 T3 Code 定时任务（使用你的 Gemini 与 GPT 订阅，0 API 费用）每天抓取一手数据并完成背靠背分析后，直接向{" "}
+          <code className="rounded bg-neutral-100 px-1.5 py-0.5 dark:bg-neutral-800">
+            POST /api/briefings
+          </code>{" "}
+          投递结构化 JSON 研报，系统会自动落盘并向收件箱发一条发布通知。
+        </p>
+      </section>
+
       {/* Free Cloud Deployment Guide */}
       <section className="space-y-4 rounded-2xl border bg-white p-5 shadow-xs dark:bg-[#18191C]">
         <div className="flex items-center gap-2">

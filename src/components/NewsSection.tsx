@@ -24,11 +24,11 @@ import { formatRelativeTime } from "@/lib/format";
 
 const CATEGORIES: Array<"全部" | NewsCategory> = [
   "全部",
-  "综合",
-  "科技",
-  "商业",
-  "效率",
-  "国际",
+  "增长与通胀",
+  "货币与利率",
+  "财政与贸易",
+  "产业与企业",
+  "市场与资产",
   "自定义",
 ];
 
@@ -71,10 +71,9 @@ export function NewsSection({
   const [onlyBookmarked, setOnlyBookmarked] = useState(false);
   const [showSourceModal, setShowSourceModal] = useState(false);
 
-  // Add custom feed form
   const [customName, setCustomName] = useState("");
   const [customUrl, setCustomUrl] = useState("");
-  const [customCategory, setCustomCategory] = useState<NewsCategory>("自定义");
+  const [customCategory, setCustomCategory] = useState<NewsCategory>("市场与资产");
   const [formError, setFormError] = useState("");
 
   const filteredNews = useMemo(() => {
@@ -115,7 +114,7 @@ export function NewsSection({
       name,
       url,
       category: customCategory,
-      description: "用户自定义订阅源",
+      description: "用户自定义财经订阅源",
     });
     setCustomName("");
     setCustomUrl("");
@@ -129,9 +128,9 @@ export function NewsSection({
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">每日新闻</h1>
+          <h1 className="text-xl font-semibold tracking-tight">财经新闻库</h1>
           <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
-            已开启 {enabledCount} 个新闻源
+            聚焦中美宏观、央行政策与美股/A股市场 · 已开启 {enabledCount} 个信源
             {fetchedAt ? ` · 上次更新：${formatRelativeTime(fetchedAt)}` : ""}
           </p>
         </div>
@@ -141,7 +140,7 @@ export function NewsSection({
             className="inline-flex items-center gap-1.5 rounded-xl border bg-white px-3.5 py-2 text-sm font-medium transition hover:bg-neutral-50 dark:bg-[#18191C] dark:hover:bg-[#222429]"
           >
             <SlidersHorizontal className="h-4 w-4" />
-            管理新闻源
+            管理信源
           </button>
           <button
             onClick={onRefresh}
@@ -180,7 +179,7 @@ export function NewsSection({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="搜索标题或来源..."
+                placeholder="搜索指标、事件或来源..."
                 className="w-full rounded-xl border bg-[#FAF9F6] py-1.5 pr-3 pl-9 text-sm outline-none focus:border-blue-500 dark:bg-[#202227]"
               />
             </div>
@@ -210,9 +209,9 @@ export function NewsSection({
 
         {failedSources.length > 0 && (
           <div className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
-            部分新闻源本次暂时无法连接：
+            部分信源本次暂时无法连接：
             {failedSources.map((f) => `${f.sourceName}(${f.error})`).join("、")}
-            。不影响其余新闻正常阅读。
+            。不影响其余财经新闻正常阅读。
           </div>
         )}
       </div>
@@ -230,9 +229,9 @@ export function NewsSection({
       ) : filteredNews.length === 0 ? (
         <div className="rounded-2xl border border-dashed bg-white p-12 text-center dark:bg-[#18191C]">
           <Rss className="mx-auto h-8 w-8 text-neutral-300 dark:text-neutral-600" />
-          <p className="mt-3 text-sm font-medium">没有符合条件的新闻</p>
+          <p className="mt-3 text-sm font-medium">没有符合条件的财经新闻</p>
           <p className="mt-1 text-xs text-neutral-500">
-            尝试切换分类、清空搜索词，或点击「管理新闻源」开启更多媒体。
+            尝试切换主题分类、清空关键词，或点击「管理信源」开启更多官方与媒体源。
           </p>
         </div>
       ) : (
@@ -320,9 +319,9 @@ export function NewsSection({
           <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border bg-white shadow-xl dark:bg-[#18191C]">
             <div className="flex items-center justify-between border-b px-5 py-4">
               <div>
-                <h2 className="text-base font-semibold">管理新闻源</h2>
+                <h2 className="text-base font-semibold">管理财经信源</h2>
                 <p className="text-xs text-neutral-500">
-                  勾选你想每天关注的媒体，修改后自动生效
+                  优先保留一手官方发布（Fed / BEA / BLS）与高信噪比财经媒体
                 </p>
               </div>
               <button
@@ -334,19 +333,16 @@ export function NewsSection({
             </div>
 
             <div className="flex-1 space-y-5 overflow-y-auto p-5">
-              {/* Friendly Explanation of RSS */}
               <div className="rounded-xl border border-blue-200/80 bg-blue-50/70 p-3.5 text-xs leading-relaxed text-blue-900 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-200">
                 <div className="flex items-center gap-1.5 font-semibold">
                   <HelpCircle className="h-4 w-4 shrink-0" />
-                  <span>什么是 RSS 自动抓取？</span>
+                  <span>为什么分成「官方发布」和「市场媒体」？</span>
                 </div>
                 <p className="mt-1">
-                  你可以把它想象成<strong>免费的“报纸自动投递”</strong>。绝大多数新闻网站、科技媒体和博客都会公开一个叫
-                  RSS 的订阅地址，本网站会自动帮你把这些来源的最新头条汇总到一起，不需要你每天手动打开十几个网站。
+                  媒体报道擅长捕捉市场叙事和情绪，但二手转述容易省略口径和修订值；美联储、BEA、BLS 与统计局等一手源用来核对核心事实，双 AI 每日研报也会优先引用一手证据。
                 </p>
               </div>
 
-              {/* Built-in & Custom Source List */}
               <div className="space-y-2">
                 {sources.map((src) => (
                   <div
@@ -354,8 +350,13 @@ export function NewsSection({
                     className="flex items-center justify-between gap-3 rounded-xl border p-3"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-medium">{src.name}</span>
+                        {src.region && (
+                          <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+                            {src.region}
+                          </span>
+                        )}
                         <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
                           {src.category}
                         </span>
@@ -399,18 +400,17 @@ export function NewsSection({
                 ))}
               </div>
 
-              {/* Add Custom RSS Form */}
               <form
                 onSubmit={handleAddCustom}
                 className="space-y-3 rounded-xl border bg-[#FAF9F6] p-4 dark:bg-[#202227]"
               >
-                <div className="text-sm font-semibold">添加自定义 RSS 新闻源</div>
+                <div className="text-sm font-semibold">添加自定义财经 RSS 源</div>
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                   <input
                     type="text"
                     value={customName}
                     onChange={(e) => setCustomName(e.target.value)}
-                    placeholder="名称（如：知乎日报）"
+                    placeholder="名称（如：财新宏观）"
                     className="rounded-xl border bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 dark:bg-[#18191C]"
                   />
                   <select
@@ -420,12 +420,12 @@ export function NewsSection({
                     }
                     className="rounded-xl border bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 dark:bg-[#18191C]"
                   >
+                    <option value="增长与通胀">增长与通胀</option>
+                    <option value="货币与利率">货币与利率</option>
+                    <option value="财政与贸易">财政与贸易</option>
+                    <option value="产业与企业">产业与企业</option>
+                    <option value="市场与资产">市场与资产</option>
                     <option value="自定义">自定义</option>
-                    <option value="综合">综合</option>
-                    <option value="科技">科技</option>
-                    <option value="商业">商业</option>
-                    <option value="效率">效率</option>
-                    <option value="国际">国际</option>
                   </select>
                   <button
                     type="submit"

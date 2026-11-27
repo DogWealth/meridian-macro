@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "每日工作台 · DailyDesk",
-  description: "集每日新闻聚合、Webhook 消息收件箱与个人效率模块于一体的轻量工作台",
+  title: "宏观投资日课 · DailyDesk",
+  description:
+    "中美宏观与股债双 AI（Gemini + GPT）每日深度研报、财经 RSS 新闻库与经济学/投资/技术分析学习工作台",
 };
 
 export default function RootLayout({
