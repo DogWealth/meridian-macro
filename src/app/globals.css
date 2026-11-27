@@ -2,25 +2,130 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+:root {
+  --dd-paper: #f6f1e7;
+  --dd-surface: #fbf8f1;
+  --dd-inset: #ece7dd;
+  --dd-ink: #232821;
+  --dd-muted: #5a6257;
+  --dd-rule: #d6cfc1;
+  --dd-control: #7c8476;
+  --dd-brand: #245848;
+  --dd-brand-hover: #193f33;
+  --dd-on-brand: #faf8f2;
+  --dd-brand-wash: #e1ebe0;
+  --dd-focus: #2e6b5b;
+  --dd-caution: #875227;
+  --dd-caution-wash: #f3e8d5;
+  --dd-danger: #9a3b3d;
+  --dd-danger-wash: #f4e3e0;
+  --dd-gemini: #3f6071;
+  --dd-gemini-wash: #e6eef2;
+  --dd-gpt: #8a4d3d;
+  --dd-gpt-wash: #f3e8e4;
+}
+
+.dark {
+  --dd-paper: #181a18;
+  --dd-surface: #202320;
+  --dd-inset: #2a2e29;
+  --dd-ink: #eeeae0;
+  --dd-muted: #aab2a5;
+  --dd-rule: #3d443b;
+  --dd-control: #798477;
+  --dd-brand: #a8cfb8;
+  --dd-brand-hover: #c2e0cd;
+  --dd-on-brand: #17281e;
+  --dd-brand-wash: #273b32;
+  --dd-focus: #c1e5cf;
+  --dd-caution: #e5b583;
+  --dd-caution-wash: #3c3022;
+  --dd-danger: #f1a3a4;
+  --dd-danger-wash: #40282a;
+  --dd-gemini: #a9c5d7;
+  --dd-gemini-wash: #212e35;
+  --dd-gpt: #e5a894;
+  --dd-gpt-wash: #35241f;
+}
+
+@theme inline {
+  --color-paper: var(--dd-paper);
+  --color-surface: var(--dd-surface);
+  --color-inset: var(--dd-inset);
+  --color-ink: var(--dd-ink);
+  --color-muted: var(--dd-muted);
+  --color-rule: var(--dd-rule);
+  --color-control: var(--dd-control);
+  --color-brand: var(--dd-brand);
+  --color-brand-hover: var(--dd-brand-hover);
+  --color-on-brand: var(--dd-on-brand);
+  --color-brand-wash: var(--dd-brand-wash);
+  --color-caution: var(--dd-caution);
+  --color-caution-wash: var(--dd-caution-wash);
+  --color-danger: var(--dd-danger);
+  --color-danger-wash: var(--dd-danger-wash);
+  --color-gemini: var(--dd-gemini);
+  --color-gemini-wash: var(--dd-gemini-wash);
+  --color-gpt: var(--dd-gpt);
+  --color-gpt-wash: var(--dd-gpt-wash);
+
+  --font-editorial: "Noto Serif SC", "Songti SC", "STSong", "SimSun", Georgia,
+    serif;
+  --font-sans: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo,
+    Monaco, Consolas, monospace;
+}
+
 @layer base {
   html {
-    font-family:
-      "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC",
-      "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto,
-      "Helvetica Neue", Arial, sans-serif;
+    font-family: var(--font-sans);
     scroll-behavior: smooth;
+    background-color: var(--dd-paper);
+    color: var(--dd-ink);
   }
 
   * {
-    border-color: rgba(24, 24, 27, 0.08);
+    border-color: var(--dd-rule);
   }
 
-  .dark * {
-    border-color: rgba(255, 255, 255, 0.09);
+  :focus-visible {
+    outline: 2px solid var(--dd-focus);
+    outline-offset: 2px;
+  }
+
+  section[id] {
+    scroll-margin-top: 88px;
   }
 }
 
-/* Subtle custom scrollbar */
+.reading-measure {
+  max-width: 40em;
+}
+
+.font-editorial {
+  font-family: var(--font-editorial);
+}
+
+.font-numeric {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Subtle paper-toned scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -29,9 +134,9 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(120, 118, 110, 0.25);
+  background: rgba(90, 98, 87, 0.28);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(120, 118, 110, 0.45);
+  background: rgba(90, 98, 87, 0.48);
 }

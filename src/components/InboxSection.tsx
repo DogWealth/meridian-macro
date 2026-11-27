@@ -6,8 +6,6 @@ import {
   CheckCheck,
   Copy,
   ExternalLink,
-  HelpCircle,
-  Inbox,
   Plus,
   RefreshCw,
   Send,
@@ -68,7 +66,6 @@ export function InboxSection({
   const [sendingTest, setSendingTest] = useState(false);
   const [testSecret, setTestSecret] = useState("");
 
-  // Composer form
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [tag, setTag] = useState("备忘");
@@ -77,14 +74,16 @@ export function InboxSection({
   const [submitting, setSubmitting] = useState(false);
 
   const origin =
-    typeof window !== "undefined" ? window.location.origin : "https://your-site.vercel.app";
+    typeof window !== "undefined"
+      ? window.location.origin
+      : "https://your-site.vercel.app";
   const webhookUrl = `${origin}/api/webhook`;
 
   const curlSnippet = `curl -X POST "${webhookUrl}" \\
   -H "Content-Type: application/json" \\${
     webhookSecretEnabled ? '\n  -H "x-webhook-secret: 你的密钥" \\' : ""
   }
-  -d '{"title":"每日早报","content":"今天重点关注 3 条行业动态","source":"自动化脚本","tag":"日报","priority":"normal"}'`;
+  -d '{"title":"晨报已发布","content":"今日双 AI 宏观研报已更新","source":"悉尼定时任务","tag":"晨报","priority":"important"}'`;
 
   const filteredMessages = useMemo(() => {
     return messages.filter((m) => {
@@ -143,84 +142,78 @@ export function InboxSection({
       ? "Upstash 云端持久化"
       : storageMode === "local-file"
         ? "本地文件持久保存"
-        : "临时内存模式（可在设置中开启免费云存储）";
+        : "临时内存模式";
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-8">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <header className="flex flex-col gap-4 border-b border-rule pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-semibold tracking-tight">消息收件箱</h1>
-            <span className="rounded-full bg-neutral-100 px-2.5 py-0.5 text-[11px] font-medium text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
-              {storageLabel}
-            </span>
+          <div className="text-[13px] text-muted">
+            {storageLabel} · {unreadCount} 条未读通知
           </div>
-          <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
-            集中接收外部 Webhook 推送的消息与你的日常备忘（{unreadCount} 条未读）
-          </p>
+          <h1 className="font-editorial mt-2 text-[28px] font-bold leading-[1.25] text-ink sm:text-[34px]">
+            通知收件箱
+          </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-3">
           <button
+            type="button"
             onClick={() => setShowWebhookPanel((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-medium transition ${
+            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] border px-3.5 text-[14px] font-medium transition ${
               showWebhookPanel
-                ? "border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300"
-                : "bg-white hover:bg-neutral-50 dark:bg-[#18191C] dark:hover:bg-[#222429]"
+                ? "border-brand bg-brand-wash text-brand"
+                : "border-control text-ink hover:bg-inset"
             }`}
           >
             <Webhook className="h-4 w-4" />
-            接入与测试
+            Webhook 接入
           </button>
           <button
+            type="button"
             onClick={() => setShowComposer((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-sm font-medium text-white shadow-xs transition hover:bg-blue-700"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] bg-brand px-4 text-[14px] font-medium text-on-brand transition hover:bg-brand-hover"
           >
             <Plus className="h-4 w-4" />
-            新建消息
+            新建备忘
           </button>
         </div>
-      </div>
+      </header>
 
-      {/* Webhook Guide & Live Test Panel */}
+      {/* Webhook Panel */}
       {showWebhookPanel && (
-        <section className="space-y-4 rounded-2xl border border-blue-200/80 bg-white p-5 shadow-xs dark:border-blue-500/30 dark:bg-[#18191C]">
+        <section className="space-y-4 rounded-[10px] bg-inset p-6">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <div className="flex items-center gap-1.5 text-sm font-semibold">
-                <HelpCircle className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                <span>什么是 Webhook 推送？怎么用？</span>
-              </div>
-              <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                Webhook 相当于这个网站的<strong>专属电子信箱地址</strong>。以后如果你用苹果「快捷指令」、GitHub
-                Actions、n8n 或任何脚本定时抓新闻/查天气/监控价格，只要往下面这个地址发一条消息，它就会自动出现在你的收件箱里。
+              <h2 className="font-editorial text-[19px] font-semibold text-ink">
+                Webhook 推送接收地址
+              </h2>
+              <p className="mt-1 text-[14px] leading-[1.7] text-muted">
+                云端定时任务发布新研报或监控到关键宏观信号时，可通过此地址推送短通知到这里。
               </p>
             </div>
             <button
+              type="button"
               onClick={() => setShowWebhookPanel(false)}
-              className="rounded-lg p-1 text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-[6px] text-muted hover:bg-surface hover:text-ink"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="space-y-2">
-            <label className="text-xs font-medium text-neutral-500">
-              你的 Webhook 接收地址（POST JSON）
-            </label>
-            <div className="flex items-center gap-2">
-              <code className="flex-1 overflow-x-auto rounded-xl border bg-[#FAF9F6] px-3 py-2 text-xs font-mono dark:bg-[#202227]">
-                {webhookUrl}
-              </code>
-              <button
-                onClick={() => copyText(webhookUrl, " Webhook 地址")}
-                className="inline-flex shrink-0 items-center gap-1 rounded-xl border px-3 py-2 text-xs font-medium hover:bg-neutral-50 dark:hover:bg-neutral-800"
-              >
-                <Copy className="h-3.5 w-3.5" />
-                复制
-              </button>
-            </div>
+          <div className="flex items-center gap-2">
+            <code className="font-numeric flex-1 overflow-x-auto rounded-[6px] border border-rule bg-surface px-3.5 py-2.5 text-[13px] text-ink">
+              {webhookUrl}
+            </code>
+            <button
+              type="button"
+              onClick={() => copyText(webhookUrl, " Webhook 地址")}
+              className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-[6px] border border-control bg-surface px-3.5 text-[13px] font-medium text-ink hover:bg-paper"
+            >
+              <Copy className="h-3.5 w-3.5" />
+              复制
+            </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
@@ -229,28 +222,30 @@ export function InboxSection({
                 type="password"
                 value={testSecret}
                 onChange={(e) => setTestSecret(e.target.value)}
-                placeholder="输入 WEBHOOK_SECRET 密钥"
-                className="rounded-xl border bg-[#FAF9F6] px-3 py-2 text-xs outline-none focus:border-blue-500 dark:bg-[#202227]"
+                placeholder="输入 WEBHOOK_SECRET"
+                className="min-h-[42px] rounded-[6px] border border-control bg-surface px-3 text-[13px] text-ink"
               />
             )}
             <button
+              type="button"
               onClick={handleTestWebhook}
               disabled={sendingTest}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-emerald-700 disabled:opacity-60"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-[6px] bg-brand px-4 text-[13px] font-medium text-on-brand hover:bg-brand-hover disabled:opacity-60"
             >
               <Send className="h-3.5 w-3.5" />
-              {sendingTest ? "发送中..." : "一键发送测试推送"}
+              {sendingTest ? "发送中..." : "一键测试推送"}
             </button>
             <button
-              onClick={() => copyText(curlSnippet, " curl 测试命令")}
-              className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium hover:bg-neutral-50 dark:hover:bg-neutral-800"
+              type="button"
+              onClick={() => copyText(curlSnippet, " curl 示例")}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-[6px] border border-control bg-surface px-3.5 text-[13px] font-medium text-ink hover:bg-paper"
             >
               <Copy className="h-3.5 w-3.5" />
               复制 curl 示例
             </button>
           </div>
 
-          <pre className="overflow-x-auto rounded-xl bg-neutral-900 p-3.5 text-[11px] leading-relaxed text-neutral-100">
+          <pre className="font-numeric overflow-x-auto rounded-[6px] border border-rule bg-surface p-4 text-[12px] leading-relaxed text-ink">
             <code>{curlSnippet}</code>
           </pre>
         </section>
@@ -258,48 +253,45 @@ export function InboxSection({
 
       {/* Manual Composer */}
       {showComposer && (
-        <form
-          onSubmit={handleSubmit}
-          className="space-y-3 rounded-2xl border bg-white p-5 shadow-xs dark:bg-[#18191C]"
-        >
+        <form onSubmit={handleSubmit} className="space-y-3 rounded-[10px] bg-inset p-6">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold">新建消息 / 个人备忘</h2>
+            <h2 className="font-editorial text-[19px] font-semibold text-ink">
+              新建个人备忘
+            </h2>
             <button
               type="button"
               onClick={() => setShowComposer(false)}
-              className="rounded-lg p-1 text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-[6px] text-muted hover:bg-surface"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
-
           <input
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="标题（例如：本周阅读清单 / 重要提醒）"
-            className="w-full rounded-xl border bg-[#FAF9F6] px-3.5 py-2 text-sm outline-none focus:border-blue-500 dark:bg-[#202227]"
+            placeholder="标题..."
+            className="min-h-[44px] w-full rounded-[6px] border border-control bg-surface px-3.5 text-[15px] text-ink"
           />
           <textarea
             value={content}
             onChange={(e) => setContent(e.target.value)}
             rows={3}
-            placeholder="填写消息内容..."
-            className="w-full rounded-xl border bg-[#FAF9F6] px-3.5 py-2 text-sm outline-none focus:border-blue-500 dark:bg-[#202227]"
+            placeholder="填写备忘内容..."
+            className="w-full rounded-[6px] border border-control bg-surface p-3.5 text-[15px] leading-[1.7] text-ink"
           />
-
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
             <input
               type="text"
               value={tag}
               onChange={(e) => setTag(e.target.value)}
-              placeholder="标签（如：备忘、新闻）"
-              className="rounded-xl border bg-[#FAF9F6] px-3 py-2 text-sm outline-none focus:border-blue-500 dark:bg-[#202227]"
+              placeholder="标签"
+              className="min-h-[42px] rounded-[6px] border border-control bg-surface px-3 text-[14px] text-ink"
             />
             <select
               value={priority}
               onChange={(e) => setPriority(e.target.value as MessagePriority)}
-              className="rounded-xl border bg-[#FAF9F6] px-3 py-2 text-sm outline-none focus:border-blue-500 dark:bg-[#202227]"
+              className="min-h-[42px] rounded-[6px] border border-control bg-surface px-3 text-[14px] text-ink"
             >
               <option value="normal">优先级：普通</option>
               <option value="important">优先级：重要</option>
@@ -310,48 +302,48 @@ export function InboxSection({
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="可选链接（https://...）"
-              className="rounded-xl border bg-[#FAF9F6] px-3 py-2 text-sm outline-none focus:border-blue-500 dark:bg-[#202227]"
+              className="min-h-[42px] rounded-[6px] border border-control bg-surface px-3 text-[14px] text-ink"
             />
           </div>
-
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-end gap-2 pt-1">
             <button
               type="button"
               onClick={() => setShowComposer(false)}
-              className="rounded-xl border px-3.5 py-2 text-sm hover:bg-neutral-50 dark:hover:bg-neutral-800"
+              className="min-h-[42px] rounded-[6px] border border-control px-4 text-[14px] text-ink hover:bg-surface"
             >
               取消
             </button>
             <button
               type="submit"
               disabled={submitting || (!title.trim() && !content.trim())}
-              className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+              className="min-h-[42px] rounded-[6px] bg-brand px-5 text-[14px] font-medium text-on-brand hover:bg-brand-hover disabled:opacity-50"
             >
-              {submitting ? "保存中..." : "保存到收件箱"}
+              {submitting ? "保存中..." : "保存"}
             </button>
           </div>
         </form>
       )}
 
-      {/* Filter & Actions Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border bg-white p-3.5 shadow-xs dark:bg-[#18191C]">
-        <div className="flex flex-wrap items-center gap-1.5">
+      {/* Filter & Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rule pb-3">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           {(
             [
               ["all", "全部"],
               ["unread", "未读"],
               ["starred", "星标"],
-              ["webhook", "Webhook 推送"],
-              ["manual", "手动记录"],
+              ["webhook", "Webhook"],
+              ["manual", "手动备忘"],
             ] as const
           ).map(([key, label]) => (
             <button
               key={key}
+              type="button"
               onClick={() => setFilter(key)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+              className={`min-h-[38px] text-[14px] font-medium transition ${
                 filter === key
-                  ? "bg-neutral-900 text-white dark:bg-white dark:text-neutral-900"
-                  : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200/70 dark:bg-neutral-800 dark:text-neutral-300"
+                  ? "text-brand underline decoration-2 underline-offset-8"
+                  : "text-muted hover:text-ink"
               }`}
             >
               {label}
@@ -359,25 +351,28 @@ export function InboxSection({
           ))}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-3 text-[13px] text-muted">
           <button
+            type="button"
             onClick={onRefresh}
             disabled={loading}
-            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-neutral-600 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800"
+            className="inline-flex min-h-[38px] items-center gap-1 hover:text-ink"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             刷新
           </button>
           <button
+            type="button"
             onClick={onMarkAllRead}
-            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-neutral-600 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800"
+            className="inline-flex min-h-[38px] items-center gap-1 hover:text-ink"
           >
             <CheckCheck className="h-3.5 w-3.5" />
             全部已读
           </button>
           <button
+            type="button"
             onClick={onClearRead}
-            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-neutral-600 hover:bg-red-50 hover:text-red-600 dark:text-neutral-300 dark:hover:bg-red-500/10"
+            className="inline-flex min-h-[38px] items-center gap-1 hover:text-danger"
           >
             <Trash2 className="h-3.5 w-3.5" />
             清理已读
@@ -385,112 +380,102 @@ export function InboxSection({
         </div>
       </div>
 
-      {/* Messages List */}
+      {/* Message List */}
       {filteredMessages.length === 0 ? (
-        <div className="rounded-2xl border border-dashed bg-white p-12 text-center dark:bg-[#18191C]">
-          <Inbox className="mx-auto h-8 w-8 text-neutral-300 dark:text-neutral-600" />
-          <p className="mt-3 text-sm font-medium">当前筛选下没有消息</p>
-          <p className="mt-1 text-xs text-neutral-500">
-            你可以点击上方「新建消息」或「接入与测试」发送第一条推送。
+        <div className="py-14 text-center">
+          <p className="font-editorial text-[20px] font-semibold text-ink">
+            当前筛选下暂无通知
+          </p>
+          <p className="mt-2 text-[14px] text-muted">
+            你可以点击「新建备忘」或「Webhook 接入」测试推送。
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
-          {filteredMessages.map((msg) => {
-            const priorityBadge =
-              msg.priority === "urgent"
-                ? "bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300"
-                : msg.priority === "important"
-                  ? "bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300"
-                  : null;
-
-            return (
-              <article
-                key={msg.id}
-                className={`rounded-2xl border bg-white p-4 transition dark:bg-[#18191C] ${
-                  !msg.read
-                    ? "border-l-4 border-l-blue-600"
-                    : "opacity-80"
-                }`}
-              >
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="font-medium text-neutral-700 dark:text-neutral-300">
-                        {msg.source}
+        <div className="divide-y divide-rule">
+          {filteredMessages.map((msg) => (
+            <article
+              key={msg.id}
+              className={`py-6 ${
+                !msg.read ? "border-l-2 border-brand pl-4" : ""
+              }`}
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div className="reading-measure min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-muted">
+                    <span className="font-medium text-ink">{msg.source}</span>
+                    <span>·</span>
+                    <span>{msg.tag}</span>
+                    {msg.priority === "urgent" && (
+                      <span className="rounded-[4px] bg-danger-wash px-1.5 py-0.5 text-[12px] font-medium text-danger">
+                        紧急
                       </span>
-                      <span className="rounded-md bg-neutral-100 px-1.5 py-0.5 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
-                        {msg.tag}
-                      </span>
-                      {msg.channel === "webhook" && (
-                        <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-                          Webhook
-                        </span>
-                      )}
-                      {priorityBadge && (
-                        <span className={`rounded-md px-1.5 py-0.5 font-medium ${priorityBadge}`}>
-                          {msg.priority === "urgent" ? "紧急" : "重要"}
-                        </span>
-                      )}
-                      <span className="text-neutral-400">
-                        {formatRelativeTime(msg.createdAt)}
-                      </span>
-                    </div>
-
-                    <h3 className="mt-1.5 text-base font-semibold leading-snug">
-                      {msg.title}
-                    </h3>
-                    <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                      {msg.content}
-                    </p>
-
-                    {msg.url && (
-                      <a
-                        href={msg.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline dark:text-blue-400"
-                      >
-                        查看相关链接
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
                     )}
+                    {msg.priority === "important" && (
+                      <span className="rounded-[4px] bg-caution-wash px-1.5 py-0.5 text-[12px] font-medium text-caution">
+                        重要
+                      </span>
+                    )}
+                    <span className="font-numeric">
+                      {formatRelativeTime(msg.createdAt)}
+                    </span>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      onClick={() => onToggleStar(msg.id, msg.starred)}
-                      title={msg.starred ? "取消星标" : "加星标"}
-                      className={`rounded-lg p-1.5 transition hover:bg-neutral-100 dark:hover:bg-neutral-800 ${
-                        msg.starred ? "text-amber-500" : "text-neutral-400"
-                      }`}
+                  <h3 className="font-editorial mt-2 text-[20px] font-semibold leading-[1.4] text-ink">
+                    {msg.title}
+                  </h3>
+                  <p className="mt-2 whitespace-pre-wrap text-[16px] leading-[1.75] text-muted">
+                    {msg.content}
+                  </p>
+
+                  {msg.url && (
+                    <a
+                      href={msg.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-2.5 inline-flex items-center gap-1 text-[14px] font-medium text-brand hover:underline underline-offset-4"
                     >
-                      <Star
-                        className="h-4 w-4"
-                        fill={msg.starred ? "currentColor" : "none"}
-                      />
-                    </button>
-                    <button
-                      onClick={() => onToggleRead(msg.id, msg.read)}
-                      title={msg.read ? "标为未读" : "标为已读"}
-                      className={`rounded-lg p-1.5 transition hover:bg-neutral-100 dark:hover:bg-neutral-800 ${
-                        msg.read ? "text-emerald-600" : "text-neutral-400"
-                      }`}
-                    >
-                      <Check className="h-4 w-4" />
-                    </button>
-                    <button
-                      onClick={() => onDeleteMessage(msg.id)}
-                      title="删除消息"
-                      className="rounded-lg p-1.5 text-neutral-400 transition hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
+                      查看相关链接
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  )}
                 </div>
-              </article>
-            );
-          })}
+
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => onToggleStar(msg.id, msg.starred)}
+                    title={msg.starred ? "取消星标" : "加星标"}
+                    className={`inline-flex h-10 w-10 items-center justify-center rounded-[6px] hover:bg-inset ${
+                      msg.starred ? "text-caution" : "text-muted"
+                    }`}
+                  >
+                    <Star
+                      className="h-4 w-4"
+                      fill={msg.starred ? "currentColor" : "none"}
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onToggleRead(msg.id, msg.read)}
+                    title={msg.read ? "标为未读" : "标为已读"}
+                    className={`inline-flex h-10 w-10 items-center justify-center rounded-[6px] hover:bg-inset ${
+                      msg.read ? "text-brand" : "text-muted"
+                    }`}
+                  >
+                    <Check className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteMessage(msg.id)}
+                    title="删除消息"
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-[6px] text-muted hover:bg-danger-wash hover:text-danger"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            </article>
+          ))}
         </div>
       )}
     </div>

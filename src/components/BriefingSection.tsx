@@ -1,40 +1,29 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
-  AlertTriangle,
-  ArrowDownRight,
+  ArrowDown,
   ArrowRight,
-  BookOpen,
-  Bot,
-  CheckCircle2,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
-  Clock,
-  Eye,
   ExternalLink,
-  FileCheck2,
-  GitCompare,
-  Layers,
-  Lightbulb,
-  Newspaper,
   RefreshCw,
-  Scale,
-  Sparkles,
-  Target,
-  TrendingUp,
 } from "lucide-react";
 import type {
   DailyBriefing,
   DrillUserAttempt,
+  ModelView,
   NavTab,
   RegionTag,
+  VerifiedFact,
 } from "@/lib/types";
 import { formatRelativeTime } from "@/lib/format";
 
 interface BriefingSectionProps {
   briefings: DailyBriefing[];
   loading: boolean;
+  error: string | null;
   attempts: Record<string, DrillUserAttempt>;
   onSaveAttempt: (briefingId: string, patch: Partial<DrillUserAttempt>) => void;
   onRefresh: () => void;
@@ -47,43 +36,69 @@ const REGION_LABEL: Record<RegionTag, string> = {
   GLOBAL: "全球",
 };
 
-const STATUS_META: Record<
-  DailyBriefing["status"],
-  { label: string; className: string }
-> = {
-  dual_model: {
-    label: "Gemini + GPT 背靠背双模型",
-    className:
-      "bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30",
-  },
-  single_model: {
-    label: "单模型降级版",
-    className:
-      "bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30",
-  },
-  facts_only: {
-    label: "仅核验事实版",
-    className:
-      "bg-neutral-100 text-neutral-700 border-neutral-200 dark:bg-neutral-800 dark:text-neutral-300 dark:border-neutral-700",
-  },
-  delayed: {
-    label: "本期延迟",
-    className:
-      "bg-red-50 text-red-700 border-red-200 dark:bg-red-500/15 dark:text-red-300 dark:border-red-500/30",
-  },
+const STATUS_NOTE: Record<DailyBriefing["status"], string | null> = {
+  dual_model: null,
+  single_model: "单模型降级版",
+  facts_only: "仅核验事实版",
+  delayed: "本期延迟",
 };
+
+interface DataStripMetric {
+  id: string;
+  value: string;
+  label: string;
+  context: string;
+  evidenceId?: string;
+}
+
+function extractQuantitativeMetrics(facts: VerifiedFact[]): DataStripMetric[] {
+  const results: DataStripMetric[] = [];
+  for (const fact of facts) {
+    if (!fact.metric) continue;
+    const match = fact.metric.match(/([+-]?\d+(?:\.\d+)?%|[+-]?\d+(?:\.\d+)?\s*(?:bp|点|万亿|亿美元|亿元))/i);
+    if (!match) continue;
+    const value = match[1].trim();
+    const label = fact.metric
+      .replace(match[0], "")
+      .replace(/[：:·\-—]+$/g, "")
+      .trim();
+    const shortContext = fact.text.split(/[，。；]/)[0] || fact.text;
+    results.push({
+      id: fact.id,
+      value,
+      label: label || "核心指标",
+      context: shortContext.slice(0, 28),
+      evidenceId: fact.evidenceIds[0],
+    });
+    if (results.length >= 3) break;
+  }
+  return results;
+}
 
 export function BriefingSection({
   briefings,
   loading,
+  error,
   attempts,
   onSaveAttempt,
   onRefresh,
   onNavigate,
 }: BriefingSectionProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [showEvidence, setShowEvidence] = useState(false);
-  const [showHint, setShowHint] = useState(false);
+  const [activeSectionId, setActiveSectionId] = useState<string>("hero");
+  const [tocOpenMobile, setTocOpenMobile] = useState(false);
+
+  // Progressive disclosure states
+  const [showFactsDrawer, setShowFactsDrawer] = useState(false);
+  const [showFlashesExpanded, setShowFlashesExpanded] = useState(false);
+  const [activePathIdx, setActivePathIdx] = useState(0);
+  const [activeNodeIdx, setActiveNodeIdx] = useState<number | null>(null);
+  const [expandedModel, setExpandedModel] = useState<"gemini" | "gpt" | null>(null);
+  const [showAllDivergences, setShowAllDivergences] = useState(false);
+  const [showConceptDetail, setShowConceptDetail] = useState(false);
+  const [showDrillEditor, setShowDrillEditor] = useState(false);
+  const [showDrillHint, setShowDrillHint] = useState(false);
+  const [showWatchExpanded, setShowWatchExpanded] = useState(false);
 
   const activeBriefing = useMemo(() => {
     if (briefings.length === 0) return null;
@@ -94,6 +109,22 @@ export function BriefingSection({
     return briefings[0];
   }, [briefings, selectedId]);
 
+  // Reset disclosure states cleanly when switching editions
+  const handleSelectEdition = (id: string) => {
+    setSelectedId(id);
+    setShowFactsDrawer(false);
+    setShowFlashesExpanded(false);
+    setActivePathIdx(0);
+    setActiveNodeIdx(null);
+    setExpandedModel(null);
+    setShowAllDivergences(false);
+    setShowConceptDetail(false);
+    setShowDrillEditor(false);
+    setShowDrillHint(false);
+    setShowWatchExpanded(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const evidenceMap = useMemo(() => {
     const map = new Map<string, DailyBriefing["evidence"][number]>();
     if (!activeBriefing) return map;
@@ -103,42 +134,122 @@ export function BriefingSection({
     return map;
   }, [activeBriefing]);
 
+  const dataStrip = useMemo(
+    () =>
+      activeBriefing
+        ? extractQuantitativeMetrics(activeBriefing.verifiedFacts)
+        : [],
+    [activeBriefing]
+  );
+
+  const tocItems = useMemo(() => {
+    if (!activeBriefing) return [];
+    const items: Array<{ id: string; label: string }> = [
+      { id: "hero", label: "本期导读" },
+    ];
+    if (activeBriefing.flashes.length > 0) {
+      items.push({ id: "flashes", label: "两则简讯" });
+    }
+    if (activeBriefing.transmissionChain.length > 0) {
+      items.push({ id: "transmission", label: "宏观传导图" });
+    }
+    if (activeBriefing.views.length > 0) {
+      items.push({ id: "debate", label: "双模型交锋" });
+    }
+    items.push({ id: "study", label: "概念与思考" });
+    if (activeBriefing.watchList.length > 0) {
+      items.push({ id: "watch", label: "验证清单" });
+    }
+    return items;
+  }, [activeBriefing]);
+
+  // Scrollspy for sticky TOC
+  useEffect(() => {
+    if (tocItems.length === 0) return;
+    const handleScroll = () => {
+      let current = tocItems[0].id;
+      for (const item of tocItems) {
+        const el = document.getElementById(item.id);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.top <= 140) {
+          current = item.id;
+        }
+      }
+      setActiveSectionId(current);
+    };
+    handleScroll();
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, [tocItems]);
+
+  // First-load editorial skeleton
   if (loading && briefings.length === 0) {
     return (
-      <div className="space-y-4">
-        {[1, 2, 3].map((i) => (
-          <div
-            key={i}
-            className="h-44 animate-pulse rounded-2xl border bg-white dark:bg-[#18191C]"
-          />
-        ))}
+      <div className="mx-auto max-w-[832px] space-y-8 py-6">
+        <div className="h-4 w-56 animate-pulse rounded bg-inset" />
+        <div className="space-y-3">
+          <div className="h-12 w-11/12 animate-pulse rounded bg-inset" />
+          <div className="h-12 w-3/4 animate-pulse rounded bg-inset" />
+        </div>
+        <div className="h-16 w-4/5 animate-pulse rounded bg-inset" />
+        <div className="grid grid-cols-3 gap-6 border-t-2 border-rule pt-6">
+          <div className="h-20 animate-pulse rounded bg-inset" />
+          <div className="h-20 animate-pulse rounded bg-inset" />
+          <div className="h-20 animate-pulse rounded bg-inset" />
+        </div>
+      </div>
+    );
+  }
+
+  if (error && !activeBriefing) {
+    return (
+      <div className="mx-auto max-w-[680px] border-t-2 border-danger py-12">
+        <p className="font-editorial text-2xl font-semibold text-ink">
+          研报加载暂时中断
+        </p>
+        <p className="mt-3 text-[16px] leading-[1.75] text-muted">{error}</p>
+        <button
+          onClick={onRefresh}
+          className="mt-6 inline-flex min-h-[44px] items-center gap-2 rounded-[6px] bg-brand px-5 text-[14px] font-medium text-on-brand transition hover:bg-brand-hover"
+        >
+          <RefreshCw className="h-4 w-4" />
+          重新拉取研报
+        </button>
       </div>
     );
   }
 
   if (!activeBriefing) {
     return (
-      <div className="rounded-2xl border border-dashed bg-white p-12 text-center dark:bg-[#18191C]">
-        <Sparkles className="mx-auto h-9 w-9 text-blue-500/70" />
-        <h2 className="mt-3 text-base font-semibold">尚无已发布的双 AI 财经研报</h2>
-        <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
-          每日晨报可通过 <code className="rounded bg-neutral-100 px-1 py-0.5 dark:bg-neutral-800">POST /api/briefings</code>{" "}
-          自动投递（支持 AWS 悉尼云端 T3 Code 定时调度 Gemini + GPT 联合出刊）。你也可以先浏览实时财经新闻库。
+      <div className="mx-auto max-w-[680px] border-t-2 border-brand py-14">
+        <p className="text-[13px] tracking-wider text-muted uppercase">
+          DailyDesk · 财经早刊
         </p>
-        <div className="mt-5 flex items-center justify-center gap-2.5">
+        <h1 className="font-editorial mt-3 text-3xl font-bold leading-snug text-ink">
+          尚无已发布的双 AI 研报
+        </h1>
+        <p className="mt-4 text-[17px] leading-[1.8] text-muted">
+          云端定时任务生成每日研报并投递至{" "}
+          <code className="font-numeric rounded bg-inset px-1.5 py-0.5 text-[14px] text-ink">
+            POST /api/briefings
+          </code>{" "}
+          后，这里会呈现完整晨报。你可以先浏览实时财经新闻库。
+        </p>
+        <div className="mt-7 flex flex-wrap gap-3">
           <button
             onClick={onRefresh}
-            className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-medium hover:bg-neutral-50 dark:hover:bg-neutral-800"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-[6px] border border-control px-4 text-[14px] font-medium text-ink transition hover:bg-inset"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
-            刷新检查
+            <RefreshCw className="h-4 w-4" />
+            检查新刊
           </button>
           <button
             onClick={() => onNavigate("news")}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-blue-700"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-[6px] bg-brand px-5 text-[14px] font-medium text-on-brand transition hover:bg-brand-hover"
           >
-            <Newspaper className="h-3.5 w-3.5" />
-            去财经新闻库
+            浏览财经新闻库
+            <ArrowRight className="h-4 w-4" />
           </button>
         </div>
       </div>
@@ -152,691 +263,1174 @@ export function BriefingSection({
     revealed: false,
   };
 
-  const statusMeta = STATUS_META[activeBriefing.status];
   const geminiView = activeBriefing.views.find((v) => v.modelId === "gemini");
   const gptView = activeBriefing.views.find((v) => v.modelId === "gpt");
+  const leadDivergence = activeBriefing.divergences[0] ?? null;
+  const activePath =
+    activeBriefing.transmissionChain[activePathIdx] ??
+    activeBriefing.transmissionChain[0] ??
+    null;
+  const statusNote = STATUS_NOTE[activeBriefing.status];
+  const expandedModelView: ModelView | null =
+    expandedModel === "gemini"
+      ? geminiView ?? null
+      : expandedModel === "gpt"
+        ? gptView ?? null
+        : null;
+
+  const hasTransmission = activeBriefing.transmissionChain.length > 0;
+  const hasDraft = Boolean(attempt.userAnswer.trim());
+
+  const renderEvidenceChip = (eid: string) => {
+    const ev = evidenceMap.get(eid);
+    if (!ev) return null;
+    return (
+      <a
+        key={eid}
+        href={ev.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={`${ev.source} · ${ev.title}`}
+        className="font-numeric inline-flex items-center gap-0.5 rounded-[4px] border border-rule bg-surface px-1.5 py-0.5 text-[12px] text-muted transition hover:border-brand hover:text-brand"
+      >
+        {eid}
+        <ExternalLink className="h-2.5 w-2.5" />
+      </a>
+    );
+  };
 
   return (
-    <div className="space-y-6">
-      {/* Top Bar: Edition Selector & Quick Actions */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap items-center gap-2">
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${statusMeta.className}`}
-          >
-            <Sparkles className="h-3 w-3" />
-            {statusMeta.label}
-          </span>
-          <span className="inline-flex items-center gap-1 rounded-full bg-neutral-100 px-2.5 py-1 text-xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
-            <Clock className="h-3 w-3" />
-            约 {activeBriefing.readingMinutes} 分钟深读
-          </span>
-          <span className="text-xs text-neutral-400">
-            修订 v{activeBriefing.revision} · 发布于{" "}
-            {formatRelativeTime(activeBriefing.publishedAt)}
-          </span>
-        </div>
+    <div className="relative xl:grid xl:grid-cols-[1fr_minmax(0,832px)_1fr] xl:gap-10">
+      {/* Left Balance Spacer on Ultra-wide */}
+      <div className="hidden xl:block" aria-hidden="true" />
 
-        <div className="flex flex-wrap items-center gap-2">
-          {briefings.length > 1 && (
-            <select
-              value={activeBriefing.id}
-              onChange={(e) => {
-                setSelectedId(e.target.value);
-                setShowHint(false);
-              }}
-              className="rounded-xl border bg-white px-3 py-1.5 text-xs font-medium outline-none focus:border-blue-500 dark:bg-[#18191C]"
-            >
-              {briefings.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.editionDate} · {b.headline.slice(0, 20)}
-                </option>
-              ))}
-            </select>
-          )}
-          <button
-            onClick={onRefresh}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-xl border bg-white px-3 py-1.5 text-xs font-medium transition hover:bg-neutral-50 disabled:opacity-50 dark:bg-[#18191C] dark:hover:bg-[#222429]"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            刷新研报
-          </button>
-          <button
-            onClick={() => onNavigate("news")}
-            className="inline-flex items-center gap-1 rounded-xl bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-neutral-700 dark:bg-white dark:text-neutral-900"
-          >
-            财经新闻库
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
-
-      {/* Hero: Main Event & Verified Facts (Step 1: 2 min) */}
-      <section className="rounded-2xl border bg-white p-6 shadow-xs dark:bg-[#18191C]">
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="rounded-md bg-blue-600 px-2 py-0.5 font-semibold text-white">
-            {activeBriefing.editionDate} 主事件
-          </span>
-          <span className="rounded-md bg-blue-50 px-2 py-0.5 font-medium text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
-            {activeBriefing.topic}
-          </span>
-          {activeBriefing.regions.map((r) => (
-            <span
-              key={r}
-              className="rounded-md bg-neutral-100 px-2 py-0.5 font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
-            >
-              {REGION_LABEL[r]}
-            </span>
-          ))}
-        </div>
-
-        <h1 className="mt-3 text-2xl font-bold leading-snug tracking-tight">
-          {activeBriefing.headline}
-        </h1>
-        {activeBriefing.subtitle && (
-          <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-            {activeBriefing.subtitle}
-          </p>
-        )}
-
-        {activeBriefing.assets.length > 0 && (
-          <div className="mt-4 flex flex-wrap items-center gap-1.5">
-            <span className="text-xs text-neutral-400">核心映射资产：</span>
-            {activeBriefing.assets.map((asset) => (
-              <span
-                key={asset}
-                className="rounded-lg border bg-[#FAF9F6] px-2.5 py-0.5 text-xs font-medium text-neutral-700 dark:bg-[#202227] dark:text-neutral-200"
-              >
-                {asset}
+      {/* Center Editorial Column (max 832px) */}
+      <article className="mx-auto w-full max-w-[832px]">
+        {/* ==================== HERO & DATA STRIP ==================== */}
+        <section id="hero">
+          {/* Issue Meta Row */}
+          <div className="flex flex-wrap items-center justify-between gap-y-2 text-[13px] text-muted">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+              <span className="font-numeric font-medium text-ink">
+                {activeBriefing.editionDate}
               </span>
-            ))}
-          </div>
-        )}
+              <span aria-hidden="true">·</span>
+              <span>{activeBriefing.topic}</span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {activeBriefing.regions.map((r) => REGION_LABEL[r]).join(" / ")}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>约 {activeBriefing.readingMinutes} 分钟</span>
+              {statusNote && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="rounded-[4px] bg-caution-wash px-1.5 py-0.5 text-[12px] font-medium text-caution">
+                    {statusNote}
+                  </span>
+                </>
+              )}
+            </div>
 
-        {/* Verified Facts */}
-        {activeBriefing.verifiedFacts.length > 0 && (
-          <div className="mt-5 rounded-xl border bg-[#FAF9F6]/80 p-4 dark:bg-[#202227]/70">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-neutral-700 dark:text-neutral-200">
-                <FileCheck2 className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                <span>① 核心核验事实（点击编号可查原件）</span>
-              </div>
+            <div className="flex items-center gap-3">
+              {briefings.length > 1 && (
+                <label className="inline-flex items-center gap-1.5">
+                  <span className="sr-only">切换往期研报</span>
+                  <select
+                    value={activeBriefing.id}
+                    onChange={(e) => handleSelectEdition(e.target.value)}
+                    className="min-h-[36px] rounded-[6px] border border-control bg-surface px-2.5 text-[13px] text-ink outline-none"
+                  >
+                    {briefings.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        往期 · {b.editionDate}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <button
-                onClick={() => setShowEvidence((v) => !v)}
-                className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline dark:text-blue-400"
+                onClick={onRefresh}
+                disabled={loading}
+                className="inline-flex min-h-[36px] items-center gap-1.5 text-[13px] font-medium text-brand transition hover:underline underline-offset-4 disabled:opacity-50"
               >
-                {showEvidence ? "收起证据包" : `查看全部 ${activeBriefing.evidence.length} 条原始证据`}
-                {showEvidence ? (
-                  <ChevronUp className="h-3.5 w-3.5" />
+                <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+                更新研报
+              </button>
+            </div>
+          </div>
+
+          {/* Masthead Serif Headline */}
+          <h1 className="font-editorial mt-5 text-[28px] font-bold leading-[1.22] tracking-tight text-ink sm:text-[40px] lg:text-[48px] lg:leading-[1.18] [text-wrap:balance]">
+            {activeBriefing.headline}
+          </h1>
+
+          {/* Calm Editorial Lead */}
+          {activeBriefing.subtitle && (
+            <p className="reading-measure mt-5 text-[17px] leading-[1.75] text-muted sm:text-[19px] sm:leading-[1.72]">
+              {activeBriefing.subtitle}
+            </p>
+          )}
+
+          {/* Data Strip (2px Brand Top Rule + Big Tabular Mono Numbers) */}
+          {dataStrip.length > 0 && (
+            <div className="mt-8 border-t-2 border-brand border-b border-rule py-6">
+              <div
+                className={`grid grid-cols-1 divide-y divide-rule md:divide-x md:divide-y-0 ${
+                  dataStrip.length === 3
+                    ? "md:grid-cols-3"
+                    : dataStrip.length === 2
+                      ? "md:grid-cols-2"
+                      : "md:grid-cols-1"
+                }`}
+              >
+                {dataStrip.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    className={`flex items-baseline justify-between gap-4 py-3.5 first:pt-0 last:pb-0 md:block md:py-0 ${
+                      idx > 0 ? "md:pl-7" : ""
+                    } ${idx < dataStrip.length - 1 ? "md:pr-7" : ""}`}
+                  >
+                    <div className="min-w-0 md:order-2">
+                      <div className="text-[14px] font-medium text-ink">
+                        {item.label}
+                      </div>
+                      <div className="mt-0.5 text-[13px] leading-[1.5] text-muted">
+                        {item.context}
+                      </div>
+                    </div>
+                    <div className="font-numeric shrink-0 text-[28px] font-medium leading-[1.15] tracking-tight text-ink md:mb-2 md:text-[38px]">
+                      {item.value}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Primary Hero Action Row */}
+          <div className="mt-7 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-4">
+              <a
+                href={hasTransmission ? "#transmission" : "#hero"}
+                onClick={(e) => {
+                  if (!hasTransmission) {
+                    e.preventDefault();
+                    setShowFactsDrawer(true);
+                  }
+                }}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-[6px] bg-brand px-5 text-[14px] font-medium text-on-brand transition hover:bg-brand-hover"
+              >
+                <span>{hasTransmission ? "看传导链" : "看核验事实"}</span>
+                <ArrowDown className="h-4 w-4" />
+              </a>
+
+              <button
+                onClick={() => setShowFactsDrawer((v) => !v)}
+                aria-expanded={showFactsDrawer}
+                className="inline-flex min-h-[44px] items-center gap-1.5 px-1 text-[14px] font-medium text-brand transition hover:underline underline-offset-4"
+              >
+                <span>
+                  {showFactsDrawer
+                    ? "收起核验事实"
+                    : `查核验事实与原件 (${activeBriefing.evidence.length})`}
+                </span>
+                {showFactsDrawer ? (
+                  <ChevronUp className="h-4 w-4" />
                 ) : (
-                  <ChevronDown className="h-3.5 w-3.5" />
+                  <ChevronDown className="h-4 w-4" />
                 )}
               </button>
             </div>
 
-            <ul className="mt-3 space-y-2.5">
-              {activeBriefing.verifiedFacts.map((fact) => (
-                <li
-                  key={fact.id}
-                  className="flex flex-wrap items-baseline gap-2 text-sm leading-relaxed text-neutral-800 dark:text-neutral-200"
-                >
-                  <span className="inline-block h-1.5 w-1.5 shrink-0 translate-y-[-2px] rounded-full bg-blue-600" />
-                  <span className="flex-1">
+            {activeBriefing.assets.length > 0 && (
+              <div className="text-[13px] text-muted">
+                关联资产：{activeBriefing.assets.join(" · ")}
+              </div>
+            )}
+          </div>
+
+          {/* Mobile / Tablet Collapsible TOC */}
+          <div className="mt-6 border-t border-rule pt-4 xl:hidden">
+            <button
+              onClick={() => setTocOpenMobile((v) => !v)}
+              aria-expanded={tocOpenMobile}
+              className="inline-flex min-h-[40px] items-center gap-1.5 text-[13px] font-medium text-muted hover:text-ink"
+            >
+              <span>本期目录</span>
+              {tocOpenMobile ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+            </button>
+            {tocOpenMobile && (
+              <nav aria-label="本期目录" className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
+                {tocItems.map((item) => (
+                  <a
+                    key={item.id}
+                    href={`#${item.id}`}
+                    onClick={() => setTocOpenMobile(false)}
+                    className={`text-[14px] ${
+                      activeSectionId === item.id
+                        ? "font-medium text-brand underline underline-offset-4"
+                        : "text-muted hover:text-ink"
+                    }`}
+                  >
+                    {item.label}
+                  </a>
+                ))}
+              </nav>
+            )}
+          </div>
+
+          {/* On-Demand Verified Facts & Raw Evidence Drawer */}
+          {showFactsDrawer && (
+            <div className="mt-6 rounded-[10px] bg-inset p-6 sm:p-7">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-rule pb-3">
+                <h2 className="font-editorial text-[20px] font-semibold text-ink">
+                  核验事实与原始证据包
+                </h2>
+                <span className="font-numeric text-[12px] text-muted">
+                  数据截止 {formatRelativeTime(activeBriefing.cutoffAt)} · v
+                  {activeBriefing.revision}
+                </span>
+              </div>
+
+              <ol className="reading-measure mt-5 space-y-4">
+                {activeBriefing.verifiedFacts.map((fact, idx) => (
+                  <li
+                    key={fact.id}
+                    className="text-[16px] leading-[1.75] text-ink"
+                  >
+                    <span className="font-numeric mr-2 text-[13px] font-medium text-muted">
+                      0{idx + 1}
+                    </span>
                     {fact.metric && (
-                      <span className="mr-2 inline-block rounded bg-blue-100/80 px-1.5 py-0.5 font-mono text-xs font-semibold text-blue-800 dark:bg-blue-500/20 dark:text-blue-200">
-                        {fact.metric}
+                      <span className="font-numeric mr-2 font-medium text-brand">
+                        [{fact.metric}]
                       </span>
                     )}
-                    {fact.text}
-                    <span className="ml-1.5 inline-flex flex-wrap gap-1">
-                      {fact.evidenceIds.map((eid) => {
-                        const ev = evidenceMap.get(eid);
-                        return ev ? (
-                          <a
-                            key={eid}
-                            href={ev.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title={`${ev.source}：${ev.title}`}
-                            className="inline-flex items-center gap-0.5 rounded bg-neutral-200/80 px-1.5 py-0.2 font-mono text-[11px] font-medium text-neutral-700 hover:bg-blue-600 hover:text-white dark:bg-neutral-700 dark:text-neutral-200"
-                          >
-                            {eid}
-                            <ExternalLink className="h-2.5 w-2.5" />
-                          </a>
-                        ) : null;
-                      })}
+                    <span>{fact.text}</span>
+                    <span className="ml-2 inline-flex flex-wrap gap-1 align-middle">
+                      {fact.evidenceIds.map(renderEvidenceChip)}
                     </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
+                  </li>
+                ))}
+              </ol>
 
-            {showEvidence && (
-              <div className="mt-4 space-y-2 border-t pt-3">
-                {activeBriefing.evidence.map((ev) => (
-                  <div
-                    key={ev.id}
-                    className="rounded-lg border bg-white p-3 text-xs dark:bg-[#18191C]"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="rounded bg-neutral-900 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white dark:bg-white dark:text-neutral-900">
+              <div className="mt-6 border-t border-rule pt-5">
+                <div className="text-[13px] font-medium text-muted">
+                  原始信源索引（点击跳转原件）
+                </div>
+                <div className="mt-3 divide-y divide-rule">
+                  {activeBriefing.evidence.map((ev) => (
+                    <div
+                      key={ev.id}
+                      className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-baseline sm:justify-between"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <span className="font-numeric mr-2 text-[12px] font-medium text-brand">
                           {ev.id}
                         </span>
-                        <span className="font-semibold">{ev.source}</span>
+                        <span className="text-[14px] font-medium text-ink">
+                          {ev.source}
+                        </span>
                         {ev.period && (
-                          <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
-                            口径期：{ev.period}
+                          <span className="ml-2 text-[13px] text-muted">
+                            （{ev.period}）
                           </span>
                         )}
+                        <div className="mt-0.5 text-[14px] leading-[1.6] text-muted">
+                          {ev.title}
+                        </div>
                       </div>
                       <a
                         href={ev.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-blue-600 hover:underline dark:text-blue-400"
+                        className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-brand hover:underline underline-offset-4"
                       >
-                        打开原文
+                        原件
                         <ExternalLink className="h-3 w-3" />
                       </a>
                     </div>
-                    <div className="mt-1 font-medium text-neutral-800 dark:text-neutral-200">
-                      {ev.title}
-                    </div>
-                    {ev.excerpt && (
-                      <p className="mt-1 leading-relaxed text-neutral-500 dark:text-neutral-400">
-                        {ev.excerpt}
-                      </p>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </section>
-
-      {/* Today's Secondary Flashes (Max 2) */}
-      {activeBriefing.flashes.length > 0 && (
-        <section className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-          {activeBriefing.flashes.map((flash, idx) => (
-            <div
-              key={idx}
-              className="rounded-2xl border bg-white p-4 shadow-xs dark:bg-[#18191C]"
-            >
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-1.5">
-                  <span className="rounded bg-neutral-100 px-1.5 py-0.5 font-semibold text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
-                    简讯 {idx + 1} · {REGION_LABEL[flash.region]}
-                  </span>
-                  <span className="text-neutral-500">{flash.topic}</span>
-                </div>
-                {flash.url && (
-                  <a
-                    href={flash.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-0.5 text-blue-600 hover:underline dark:text-blue-400"
-                  >
-                    原件
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                )}
-              </div>
-              <h3 className="mt-2 text-sm font-semibold leading-snug">
-                {flash.title}
-              </h3>
-              <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                {flash.summary}
-              </p>
-              <div className="mt-2.5 rounded-lg bg-blue-50/70 px-2.5 py-1.5 text-xs text-blue-900 dark:bg-blue-500/10 dark:text-blue-200">
-                <span className="font-semibold">机理点睛：</span>
-                {flash.mechanismNote}
-              </div>
-            </div>
-          ))}
-        </section>
-      )}
-
-      {/* Section 2: Macro Transmission Chain */}
-      {activeBriefing.transmissionChain.length > 0 && (
-        <section className="rounded-2xl border bg-white p-5 shadow-xs dark:bg-[#18191C]">
-          <div className="flex items-center gap-2">
-            <Layers className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-            <h2 className="text-base font-semibold">
-              ② 世界运行机理：宏观传导链拆解
-            </h2>
-          </div>
-          <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-            看清「谁先行动 → 什么经济变量变了 → 怎么打到资产价格」，重点盯住每一步的成立条件与最脆弱环节
-          </p>
-
-          <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
-            {activeBriefing.transmissionChain.map((step, i) => (
-              <div
-                key={i}
-                className="relative flex flex-col justify-between rounded-xl border bg-[#FAF9F6] p-4 dark:bg-[#202227]"
-              >
-                <div>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="rounded-md bg-indigo-600 px-2 py-0.5 font-mono font-semibold text-white">
-                      STEP {i + 1}
-                    </span>
-                    <span className="font-medium text-neutral-600 dark:text-neutral-300">
-                      {step.actor}
-                    </span>
-                  </div>
-                  <div className="mt-2.5 text-sm font-semibold leading-snug">
-                    {step.action}
-                  </div>
-                  <div className="mt-2 space-y-1.5 text-xs text-neutral-600 dark:text-neutral-400">
-                    <div>
-                      <span className="font-medium text-neutral-800 dark:text-neutral-200">
-                        核心变量：
-                      </span>
-                      {step.variable}
-                    </div>
-                    <div>
-                      <span className="font-medium text-neutral-800 dark:text-neutral-200">
-                        资产传导：
-                      </span>
-                      {step.assetImpact}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="mt-3 space-y-1.5 border-t pt-2.5 text-[11px] leading-relaxed">
-                  <div className="text-emerald-700 dark:text-emerald-300">
-                    <span className="font-semibold">成立条件：</span>
-                    {step.condition}
-                  </div>
-                  {step.weakestLink && (
-                    <div className="text-amber-700 dark:text-amber-300">
-                      <span className="font-semibold">脆弱环节：</span>
-                      {step.weakestLink}
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Section 3: Dual-AI Independent Analysis (Gemini vs GPT) */}
-      {activeBriefing.views.length > 0 && (
-        <section className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <GitCompare className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-              <h2 className="text-base font-semibold">
-                ③ 双模型背靠背独立研判（Gemini × GPT）
-              </h2>
-            </div>
-            <span className="text-xs text-neutral-500">
-              基于同一份冻结证据包独立作答，拒绝互相附和
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            {[geminiView, gptView].filter(Boolean).map((view) => {
-              if (!view) return null;
-              const isGemini = view.modelId === "gemini";
-              return (
-                <div
-                  key={view.modelId}
-                  className={`rounded-2xl border bg-white p-5 shadow-xs dark:bg-[#18191C] ${
-                    isGemini
-                      ? "border-t-4 border-t-blue-600"
-                      : "border-t-4 border-t-emerald-600"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`inline-flex h-7 w-7 items-center justify-center rounded-lg text-white ${
-                          isGemini ? "bg-blue-600" : "bg-emerald-600"
-                        }`}
-                      >
-                        <Bot className="h-4 w-4" />
-                      </span>
-                      <div>
-                        <div className="text-sm font-semibold">
-                          {view.modelLabel}
-                        </div>
-                        <div className="text-[11px] text-neutral-500">
-                          {view.role}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mt-3.5 rounded-xl bg-[#FAF9F6] p-3 text-sm font-semibold leading-snug dark:bg-[#202227]">
-                    “{view.headlineThesis}”
-                  </div>
-
-                  <ul className="mt-3.5 space-y-2 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
-                    {view.reasoning.map((point, idx) => (
-                      <li key={idx} className="flex items-start gap-2">
-                        <ArrowDownRight
-                          className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
-                            isGemini ? "text-blue-600" : "text-emerald-600"
-                          }`}
-                        />
-                        <span>{point}</span>
-                      </li>
-                    ))}
-                  </ul>
-
-                  {/* Cross-market Matrix */}
-                  <div className="mt-4 grid grid-cols-1 gap-2 rounded-xl border p-3 text-xs sm:grid-cols-3">
-                    <div>
-                      <div className="font-semibold text-neutral-500">美股映射</div>
-                      <p className="mt-1 leading-relaxed text-neutral-800 dark:text-neutral-200">
-                        {view.crossMarketImpact.usStocks}
-                      </p>
-                    </div>
-                    <div className="border-t pt-2 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-2.5">
-                      <div className="font-semibold text-neutral-500">A股/港股</div>
-                      <p className="mt-1 leading-relaxed text-neutral-800 dark:text-neutral-200">
-                        {view.crossMarketImpact.aShares}
-                      </p>
-                    </div>
-                    <div className="border-t pt-2 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-2.5">
-                      <div className="font-semibold text-neutral-500">利率与汇率</div>
-                      <p className="mt-1 leading-relaxed text-neutral-800 dark:text-neutral-200">
-                        {view.crossMarketImpact.ratesAndFx}
-                      </p>
-                    </div>
-                  </div>
-
-                  {view.technicalLens && (
-                    <div className="mt-3 rounded-xl bg-violet-50/70 p-3 text-xs leading-relaxed text-violet-950 dark:bg-violet-500/10 dark:text-violet-200">
-                      <div className="flex items-center gap-1.5 font-semibold">
-                        <TrendingUp className="h-3.5 w-3.5" />
-                        <span>技术面与量价结构观察</span>
-                      </div>
-                      <p className="mt-1">{view.technicalLens}</p>
-                    </div>
-                  )}
-
-                  <div className="mt-3 space-y-1.5 border-t pt-3 text-xs leading-relaxed">
-                    <div className="text-neutral-600 dark:text-neutral-400">
-                      <span className="font-semibold text-neutral-800 dark:text-neutral-200">
-                        竞争性假设：
-                      </span>
-                      {view.alternativeHypothesis}
-                    </div>
-                    <div className="text-amber-700 dark:text-amber-300">
-                      <span className="font-semibold">证伪信号：</span>
-                      {view.falsificationSignal}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Consensus & Divergences */}
-          {(activeBriefing.consensus.length > 0 ||
-            activeBriefing.divergences.length > 0) && (
-            <div className="rounded-2xl border bg-white p-5 shadow-xs dark:bg-[#18191C]">
-              <div className="flex items-center gap-2">
-                <Scale className="h-4 w-4 text-amber-500" />
-                <h3 className="text-sm font-semibold">
-                  共识与核心分歧（真正值得研究的边界）
-                </h3>
-              </div>
-
-              {activeBriefing.consensus.length > 0 && (
-                <div className="mt-3 rounded-xl bg-emerald-50/60 p-3.5 dark:bg-emerald-500/10">
-                  <div className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">
-                    双方共识（基于同一证据包一致确认）
-                  </div>
-                  <ul className="mt-1.5 space-y-1 text-xs leading-relaxed text-emerald-950 dark:text-emerald-100">
-                    {activeBriefing.consensus.map((c, idx) => (
-                      <li key={idx}>• {c}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {activeBriefing.divergences.length > 0 && (
-                <div className="mt-3 space-y-3">
-                  {activeBriefing.divergences.map((d, idx) => (
-                    <div
-                      key={idx}
-                      className="rounded-xl border bg-[#FAF9F6] p-4 text-xs dark:bg-[#202227]"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold text-amber-700 dark:text-amber-300">
-                          分歧 {idx + 1}：{d.dimension}
-                        </span>
-                        <span className="rounded bg-neutral-200/80 px-2 py-0.5 text-[11px] text-neutral-700 dark:bg-neutral-700 dark:text-neutral-200">
-                          复查时点：{d.checkBy}
-                        </span>
-                      </div>
-                      <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                        <div className="rounded-lg border bg-white p-2.5 dark:bg-[#18191C]">
-                          <div className="font-semibold text-blue-600 dark:text-blue-400">
-                            Gemini 观点
-                          </div>
-                          <p className="mt-1 leading-relaxed text-neutral-700 dark:text-neutral-300">
-                            {d.geminiPosition}
-                          </p>
-                        </div>
-                        <div className="rounded-lg border bg-white p-2.5 dark:bg-[#18191C]">
-                          <div className="font-semibold text-emerald-600 dark:text-emerald-400">
-                            GPT 观点
-                          </div>
-                          <p className="mt-1 leading-relaxed text-neutral-700 dark:text-neutral-300">
-                            {d.gptPosition}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="mt-2.5 space-y-1 leading-relaxed text-neutral-600 dark:text-neutral-400">
-                        <div>
-                          <span className="font-semibold text-neutral-800 dark:text-neutral-200">
-                            核心分歧假设：
-                          </span>
-                          {d.keyAssumption}
-                        </div>
-                        <div>
-                          <span className="font-semibold text-neutral-800 dark:text-neutral-200">
-                            怎么分辨谁对：
-                          </span>
-                          {d.decidingSignal}
-                        </div>
-                      </div>
-                    </div>
                   ))}
                 </div>
-              )}
+              </div>
             </div>
           )}
         </section>
-      )}
 
-      {/* Section 4: Learning Loop (Concept Card + Active Recall Drill + Watch List) */}
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Concept Card */}
-        <div className="rounded-2xl border bg-white p-5 shadow-xs lg:col-span-5 dark:bg-[#18191C]">
-          <div className="flex items-center gap-2">
-            <BookOpen className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-            <h2 className="text-base font-semibold">④ 今日进阶概念词卡</h2>
-          </div>
-
-          <div className="mt-3">
-            <div className="text-lg font-bold tracking-tight">
-              {activeBriefing.concept.term}
+        {/* ==================== FLASHES (CONCISE 2-LINE DEFAULT) ==================== */}
+        {activeBriefing.flashes.length > 0 && (
+          <section
+            id="flashes"
+            className="mt-12 border-t border-rule pt-8 lg:mt-16"
+          >
+            <div className="flex items-baseline justify-between gap-4">
+              <h2 className="font-editorial text-[22px] font-semibold leading-[1.35] text-ink sm:text-[26px]">
+                今日关联简讯
+              </h2>
+              <button
+                onClick={() => setShowFlashesExpanded((v) => !v)}
+                aria-expanded={showFlashesExpanded}
+                className="inline-flex min-h-[40px] items-center gap-1 text-[14px] font-medium text-brand hover:underline underline-offset-4"
+              >
+                <span>{showFlashesExpanded ? "收起简讯解读" : "展开简讯"}</span>
+                {showFlashesExpanded ? (
+                  <ChevronUp className="h-4 w-4" />
+                ) : (
+                  <ChevronDown className="h-4 w-4" />
+                )}
+              </button>
             </div>
-            {activeBriefing.concept.englishTerm && (
-              <div className="font-mono text-xs text-neutral-400">
-                {activeBriefing.concept.englishTerm}
+
+            <div className="mt-4 divide-y divide-rule">
+              {activeBriefing.flashes.map((flash, idx) => (
+                <div key={idx} className="py-4 first:pt-2">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <div className="flex flex-wrap items-baseline gap-2.5">
+                      <span className="text-[13px] font-medium text-brand">
+                        {REGION_LABEL[flash.region]} · {flash.topic}
+                      </span>
+                      <h3 className="text-[17px] font-medium leading-[1.55] text-ink">
+                        {flash.title}
+                      </h3>
+                    </div>
+                    {showFlashesExpanded && flash.url && (
+                      <a
+                        href={flash.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[13px] font-medium text-brand hover:underline underline-offset-4"
+                      >
+                        原文
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
+
+                  {showFlashesExpanded && (
+                    <div className="reading-measure mt-3 space-y-2.5 text-[16px] leading-[1.75] text-muted">
+                      <p>{flash.summary}</p>
+                      <p className="border-l-2 border-brand pl-3.5 text-ink">
+                        <span className="font-medium text-brand">机理点睛：</span>
+                        {flash.mechanismNote}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* ==================== VISUAL TRANSMISSION CHAIN ==================== */}
+        {hasTransmission && activePath && (
+          <section
+            id="transmission"
+            className="mt-14 border-t border-rule pt-10 lg:mt-20 lg:pt-12"
+          >
+            <div className="flex flex-col gap-2">
+              <h2 className="font-editorial text-[24px] font-semibold leading-[1.35] text-ink sm:text-[30px]">
+                宏观传导图
+              </h2>
+              <p className="reading-measure text-[16px] leading-[1.7] text-muted">
+                切换不同经济主体路径，点击任意圆节点查看成立条件与最脆弱环节。
+              </p>
+            </div>
+
+            {/* Pathway Switcher */}
+            {activeBriefing.transmissionChain.length > 1 && (
+              <div
+                role="group"
+                aria-label="选择宏观传导路径"
+                className="mt-6 flex flex-wrap gap-2 border-b border-rule pb-4"
+              >
+                {activeBriefing.transmissionChain.map((step, idx) => {
+                  const selected = idx === activePathIdx;
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => {
+                        setActivePathIdx(idx);
+                        setActiveNodeIdx(null);
+                      }}
+                      className={`min-h-[44px] rounded-[6px] px-3.5 text-[14px] font-medium transition ${
+                        selected
+                          ? "bg-brand-wash text-brand"
+                          : "text-muted hover:bg-inset hover:text-ink"
+                      }`}
+                    >
+                      <span className="font-numeric mr-1.5 text-[12px]">
+                        0{idx + 1}
+                      </span>
+                      {step.actor}
+                    </button>
+                  );
+                })}
               </div>
             )}
+
+            {/* 3-Node Visual Diagram: Horizontal on Desktop, Vertical Rail on Mobile */}
+            {(() => {
+              const nodes = [
+                {
+                  stepLabel: "01 触发因素",
+                  title: activePath.actor,
+                  summary: activePath.action,
+                  detailTitle: "触发行为与边际变化",
+                  detailBody: `${activePath.actor}：${activePath.action}`,
+                },
+                {
+                  stepLabel: "02 传导变量",
+                  title: "核心定价变量",
+                  summary: activePath.variable,
+                  detailTitle: "传导中介变量与成立条件",
+                  detailBody: activePath.variable,
+                },
+                {
+                  stepLabel: "03 资产影响",
+                  title: "跨市场映射",
+                  summary: activePath.assetImpact,
+                  detailTitle: "对股债汇的传导结果",
+                  detailBody: activePath.assetImpact,
+                },
+              ];
+
+              return (
+                <div className="mt-8">
+                  {/* Desktop Horizontal Track */}
+                  <div className="relative hidden md:block">
+                    {/* Connecting Line */}
+                    <div
+                      aria-hidden="true"
+                      className="absolute top-[19px] right-[16%] left-[16%] h-[1px] bg-rule"
+                    />
+                    <div className="relative grid grid-cols-3 gap-6">
+                      {nodes.map((node, nIdx) => {
+                        const expanded = activeNodeIdx === nIdx;
+                        return (
+                          <div key={nIdx} className="relative flex flex-col items-start">
+                            {/* Arrowhead between nodes */}
+                            {nIdx < 2 && (
+                              <ChevronRight
+                                aria-hidden="true"
+                                className="absolute top-[11px] -right-4 h-4 w-4 text-muted"
+                              />
+                            )}
+                            <button
+                              type="button"
+                              aria-expanded={expanded}
+                              onClick={() =>
+                                setActiveNodeIdx(expanded ? null : nIdx)
+                              }
+                              className="group flex w-full flex-col items-start text-left"
+                            >
+                              <div className="flex items-center gap-3 bg-paper pr-3">
+                                <span
+                                  className={`flex h-10 w-10 items-center justify-center rounded-full border-2 font-numeric text-[13px] font-medium transition ${
+                                    expanded
+                                      ? "border-brand bg-brand text-on-brand"
+                                      : "border-brand bg-paper text-brand group-hover:bg-brand-wash"
+                                  }`}
+                                >
+                                  0{nIdx + 1}
+                                </span>
+                                <span className="text-[13px] font-medium text-muted group-hover:text-ink">
+                                  {node.stepLabel.slice(3)}
+                                </span>
+                              </div>
+                              <div className="mt-4 pr-2 text-[16px] font-medium leading-[1.6] text-ink group-hover:text-brand">
+                                {node.summary}
+                              </div>
+                              <span className="mt-2 text-[13px] text-brand opacity-85 group-hover:underline underline-offset-4">
+                                {expanded ? "收起详情" : "查看条件与脆弱点"}
+                              </span>
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Mobile Vertical Rail */}
+                  <div className="relative space-y-6 md:hidden">
+                    <div
+                      aria-hidden="true"
+                      className="absolute top-5 bottom-5 left-[19px] w-[1px] bg-rule"
+                    />
+                    {nodes.map((node, nIdx) => {
+                      const expanded = activeNodeIdx === nIdx;
+                      return (
+                        <button
+                          key={nIdx}
+                          type="button"
+                          aria-expanded={expanded}
+                          onClick={() =>
+                            setActiveNodeIdx(expanded ? null : nIdx)
+                          }
+                          className="relative flex w-full items-start gap-4 text-left"
+                        >
+                          <span
+                            className={`relative z-10 flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2 font-numeric text-[13px] font-medium transition ${
+                              expanded
+                                ? "border-brand bg-brand text-on-brand"
+                                : "border-brand bg-paper text-brand"
+                            }`}
+                          >
+                            0{nIdx + 1}
+                          </span>
+                          <div className="min-w-0 flex-1 pt-1">
+                            <div className="text-[13px] font-medium text-muted">
+                              {node.stepLabel.slice(3)}
+                            </div>
+                            <div className="mt-1 text-[16px] font-medium leading-[1.6] text-ink">
+                              {node.summary}
+                            </div>
+                            <span className="mt-1.5 inline-block text-[13px] text-brand">
+                              {expanded ? "收起详情" : "点击展开条件"}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Shared Node Detail Panel */}
+                  {activeNodeIdx !== null && (
+                    <div className="mt-6 rounded-[10px] bg-inset p-6 sm:p-7">
+                      <div className="reading-measure space-y-4">
+                        <div className="text-[13px] font-medium text-brand">
+                          {nodes[activeNodeIdx].stepLabel} ·{" "}
+                          {nodes[activeNodeIdx].detailTitle}
+                        </div>
+                        <p className="text-[17px] leading-[1.8] text-ink">
+                          {nodes[activeNodeIdx].detailBody}
+                        </p>
+                        <div className="space-y-3 border-t border-rule pt-4 text-[16px] leading-[1.75]">
+                          <div>
+                            <span className="font-medium text-brand">
+                              成立条件：
+                            </span>
+                            <span className="text-ink">
+                              {activePath.condition}
+                            </span>
+                          </div>
+                          {activePath.weakestLink && (
+                            <div className="rounded-[6px] bg-caution-wash px-4 py-3 text-caution">
+                              <span className="font-medium">最脆弱一环：</span>
+                              {activePath.weakestLink}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+          </section>
+        )}
+
+        {/* ==================== GEMINI × GPT DEBATE STAGE ==================== */}
+        {activeBriefing.views.length > 0 && (
+          <section
+            id="debate"
+            className="mt-14 border-t border-rule pt-10 lg:mt-20 lg:pt-12"
+          >
+            <h2 className="font-editorial text-[24px] font-semibold leading-[1.35] text-ink sm:text-[30px]">
+              Gemini × GPT 观点交锋
+            </h2>
+
+            {/* Core Question Being Debated */}
+            {leadDivergence ? (
+              <p className="reading-measure mt-3 text-[18px] font-medium leading-[1.65] text-ink sm:text-[20px]">
+                核心争议：{leadDivergence.dimension}
+              </p>
+            ) : (
+              <p className="reading-measure mt-3 text-[16px] leading-[1.7] text-muted">
+                两套模型基于同一份冻结证据包背靠背独立完成研判。
+              </p>
+            )}
+
+            {/* Two-Column Clean Stance Comparison */}
+            <div
+              className={`mt-7 grid grid-cols-1 gap-8 border-t border-rule pt-7 ${
+                geminiView && gptView
+                  ? "md:grid-cols-2 md:gap-0 md:divide-x md:divide-rule"
+                  : ""
+              }`}
+            >
+              {geminiView && (
+                <div className={gptView ? "md:pr-8" : ""}>
+                  <div className="flex items-center justify-between border-t-2 border-gemini pt-3">
+                    <span className="text-[14px] font-semibold text-gemini">
+                      {geminiView.modelLabel}
+                    </span>
+                    <span className="text-[13px] text-muted">
+                      {geminiView.role}
+                    </span>
+                  </div>
+                  <p className="mt-4 text-[17px] leading-[1.8] text-ink">
+                    {leadDivergence
+                      ? leadDivergence.geminiPosition
+                      : geminiView.headlineThesis}
+                  </p>
+                </div>
+              )}
+
+              {gptView && (
+                <div className={geminiView ? "md:pl-8" : ""}>
+                  <div className="flex items-center justify-between border-t-2 border-gpt pt-3">
+                    <span className="text-[14px] font-semibold text-gpt">
+                      {gptView.modelLabel}
+                    </span>
+                    <span className="text-[13px] text-muted">
+                      {gptView.role}
+                    </span>
+                  </div>
+                  <p className="mt-4 text-[17px] leading-[1.8] text-ink">
+                    {leadDivergence
+                      ? leadDivergence.gptPosition
+                      : gptView.headlineThesis}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Shared Deciding Signal Spanning Full Column */}
+            {leadDivergence && (
+              <div className="mt-7 border-t border-b border-rule py-4 text-[15px] leading-[1.75] text-ink">
+                <span className="font-medium text-brand">共同验证线索：</span>
+                <span>{leadDivergence.decidingSignal}</span>
+                <span className="ml-2 text-[13px] text-muted">
+                  （复查时点：{leadDivergence.checkBy}）
+                </span>
+              </div>
+            )}
+
+            {/* Progressive Disclosure Action Buttons */}
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              {geminiView && (
+                <button
+                  type="button"
+                  aria-expanded={expandedModel === "gemini"}
+                  onClick={() =>
+                    setExpandedModel(expandedModel === "gemini" ? null : "gemini")
+                  }
+                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] border px-4 text-[14px] font-medium transition ${
+                    expandedModel === "gemini"
+                      ? "border-gemini bg-gemini-wash text-gemini"
+                      : "border-control text-ink hover:bg-inset"
+                  }`}
+                >
+                  <span>
+                    {expandedModel === "gemini"
+                      ? "收起 Gemini 论证"
+                      : "读 Gemini 完整论证"}
+                  </span>
+                  {expandedModel === "gemini" ? (
+                    <ChevronUp className="h-4 w-4" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4" />
+                  )}
+                </button>
+              )}
+
+              {gptView && (
+                <button
+                  type="button"
+                  aria-expanded={expandedModel === "gpt"}
+                  onClick={() =>
+                    setExpandedModel(expandedModel === "gpt" ? null : "gpt")
+                  }
+                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] border px-4 text-[14px] font-medium transition ${
+                    expandedModel === "gpt"
+                      ? "border-gpt bg-gpt-wash text-gpt"
+                      : "border-control text-ink hover:bg-inset"
+                  }`}
+                >
+                  <span>
+                    {expandedModel === "gpt"
+                      ? "收起 GPT 论证"
+                      : "读 GPT 完整论证"}
+                  </span>
+                  {expandedModel === "gpt" ? (
+                    <ChevronUp className="h-4 w-4" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4" />
+                  )}
+                </button>
+              )}
+
+              {(activeBriefing.consensus.length > 0 ||
+                activeBriefing.divergences.length > 1) && (
+                <button
+                  type="button"
+                  aria-expanded={showAllDivergences}
+                  onClick={() => setShowAllDivergences((v) => !v)}
+                  className="inline-flex min-h-[44px] items-center gap-1 px-2 text-[14px] font-medium text-brand hover:underline underline-offset-4"
+                >
+                  <span>
+                    {showAllDivergences
+                      ? "收起共识与其余分歧"
+                      : "查看双方共识与其余分歧"}
+                  </span>
+                  {showAllDivergences ? (
+                    <ChevronUp className="h-4 w-4" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4" />
+                  )}
+                </button>
+              )}
+            </div>
+
+            {/* Single-Column Expanded Model Essay (Comfortable 40em Reading Measure) */}
+            {expandedModelView && (
+              <div className="mt-6 rounded-[10px] bg-inset p-6 sm:p-8">
+                <div className="reading-measure">
+                  <div
+                    className={`border-l-2 pl-4 ${
+                      expandedModelView.modelId === "gemini"
+                        ? "border-gemini"
+                        : "border-gpt"
+                    }`}
+                  >
+                    <div
+                      className={`text-[13px] font-semibold ${
+                        expandedModelView.modelId === "gemini"
+                          ? "text-gemini"
+                          : "text-gpt"
+                      }`}
+                    >
+                      {expandedModelView.modelLabel} · {expandedModelView.role}
+                    </div>
+                    <p className="font-editorial mt-1.5 text-[20px] font-semibold leading-[1.5] text-ink">
+                      {expandedModelView.headlineThesis}
+                    </p>
+                  </div>
+
+                  {/* Reasoning Paragraphs */}
+                  <div className="mt-6 space-y-4 text-[17px] leading-[1.8] text-ink">
+                    {expandedModelView.reasoning.map((para, idx) => (
+                      <p key={idx}>{para}</p>
+                    ))}
+                  </div>
+
+                  {/* Vertical Cross-Market Mapping */}
+                  <div className="mt-7 divide-y divide-rule border-t border-b border-rule">
+                    <div className="py-4">
+                      <div className="text-[13px] font-semibold text-muted">
+                        美股映射
+                      </div>
+                      <p className="mt-1.5 text-[16px] leading-[1.75] text-ink">
+                        {expandedModelView.crossMarketImpact.usStocks}
+                      </p>
+                    </div>
+                    <div className="py-4">
+                      <div className="text-[13px] font-semibold text-muted">
+                        A 股与港股
+                      </div>
+                      <p className="mt-1.5 text-[16px] leading-[1.75] text-ink">
+                        {expandedModelView.crossMarketImpact.aShares}
+                      </p>
+                    </div>
+                    <div className="py-4">
+                      <div className="text-[13px] font-semibold text-muted">
+                        利率与汇率
+                      </div>
+                      <p className="mt-1.5 text-[16px] leading-[1.75] text-ink">
+                        {expandedModelView.crossMarketImpact.ratesAndFx}
+                      </p>
+                    </div>
+                    {expandedModelView.technicalLens && (
+                      <div className="py-4">
+                        <div className="text-[13px] font-semibold text-brand">
+                          技术面与量价观察
+                        </div>
+                        <p className="mt-1.5 text-[16px] leading-[1.75] text-ink">
+                          {expandedModelView.technicalLens}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Alternative Hypothesis & Falsification */}
+                  <div className="mt-6 space-y-3 text-[16px] leading-[1.75]">
+                    <p className="text-ink">
+                      <span className="font-medium text-muted">竞争性假设：</span>
+                      {expandedModelView.alternativeHypothesis}
+                    </p>
+                    <p className="rounded-[6px] bg-caution-wash px-4 py-3 text-caution">
+                      <span className="font-medium">证伪信号：</span>
+                      {expandedModelView.falsificationSignal}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Expanded Consensus & Additional Divergences */}
+            {showAllDivergences && (
+              <div className="mt-6 space-y-6 rounded-[10px] border border-rule bg-surface p-6 sm:p-7">
+                {activeBriefing.consensus.length > 0 && (
+                  <div className="reading-measure">
+                    <div className="text-[14px] font-semibold text-brand">
+                      双方共识（基于同一证据包一致确认）
+                    </div>
+                    <ul className="mt-3 space-y-3 text-[16px] leading-[1.75] text-ink">
+                      {activeBriefing.consensus.map((c, idx) => (
+                        <li key={idx} className="flex gap-2.5">
+                          <span className="font-numeric text-muted">·</span>
+                          <span>{c}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {activeBriefing.divergences.length > 1 && (
+                  <div className="reading-measure space-y-5 border-t border-rule pt-5">
+                    <div className="text-[14px] font-semibold text-caution">
+                      其余分歧维度
+                    </div>
+                    {activeBriefing.divergences.slice(1).map((d, idx) => (
+                      <div key={idx} className="space-y-2.5 text-[16px] leading-[1.75]">
+                        <div className="font-medium text-ink">
+                          {d.dimension}
+                        </div>
+                        <p className="text-ink">
+                          <span className="font-medium text-gemini">Gemini：</span>
+                          {d.geminiPosition}
+                        </p>
+                        <p className="text-ink">
+                          <span className="font-medium text-gpt">GPT：</span>
+                          {d.gptPosition}
+                        </p>
+                        <p className="text-[15px] text-muted">
+                          <span className="font-medium text-ink">验证信号：</span>
+                          {d.decidingSignal}（复查：{d.checkBy}）
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* ==================== CONCEPT CARD & ACTIVE DRILL ==================== */}
+        <section
+          id="study"
+          className="mt-14 border-t border-rule pt-10 lg:mt-20 lg:pt-12"
+        >
+          {/* Concept Card (Signature Inset Paper Card) */}
+          <div className="rounded-[10px] border-t-2 border-brand bg-inset p-6 sm:p-8">
+            <div className="reading-measure">
+              <div className="text-[13px] font-medium tracking-wide text-brand">
+                今日进阶概念
+              </div>
+              <h2 className="font-editorial mt-2 text-[24px] font-semibold leading-[1.35] text-ink sm:text-[28px]">
+                {activeBriefing.concept.term}
+              </h2>
+              {activeBriefing.concept.englishTerm && (
+                <div className="font-numeric mt-1 text-[13px] text-muted">
+                  {activeBriefing.concept.englishTerm}
+                </div>
+              )}
+
+              <p className="mt-4 text-[17px] leading-[1.75] text-ink sm:text-[18px]">
+                {activeBriefing.concept.oneLiner}
+              </p>
+
+              <button
+                type="button"
+                aria-expanded={showConceptDetail}
+                onClick={() => setShowConceptDetail((v) => !v)}
+                className="mt-5 inline-flex min-h-[44px] items-center gap-1.5 text-[14px] font-medium text-brand hover:underline underline-offset-4"
+              >
+                <span>
+                  {showConceptDetail
+                    ? "收起机制与案例"
+                    : "展开运行机制、本期例子与常见误区"}
+                </span>
+                {showConceptDetail ? (
+                  <ChevronUp className="h-4 w-4" />
+                ) : (
+                  <ChevronDown className="h-4 w-4" />
+                )}
+              </button>
+
+              {showConceptDetail && (
+                <div className="mt-5 space-y-5 border-t border-rule pt-5 text-[16px] leading-[1.8] text-ink sm:text-[17px]">
+                  {activeBriefing.concept.mechanism && (
+                    <div>
+                      <div className="text-[13px] font-semibold text-muted">
+                        底层运行机制
+                      </div>
+                      <p className="mt-1.5">{activeBriefing.concept.mechanism}</p>
+                    </div>
+                  )}
+                  {activeBriefing.concept.todayExample && (
+                    <div>
+                      <div className="text-[13px] font-semibold text-muted">
+                        映射本期新闻
+                      </div>
+                      <p className="mt-1.5">
+                        {activeBriefing.concept.todayExample}
+                      </p>
+                    </div>
+                  )}
+                  {activeBriefing.concept.commonTrap && (
+                    <div className="rounded-[6px] bg-caution-wash px-4 py-3.5 text-[15px] leading-[1.75] text-caution">
+                      <span className="font-semibold">常见误区：</span>
+                      {activeBriefing.concept.commonTrap}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
-          <div className="mt-3 rounded-xl bg-blue-50/70 p-3 text-xs font-medium leading-relaxed text-blue-950 dark:bg-blue-500/10 dark:text-blue-100">
-            {activeBriefing.concept.oneLiner}
-          </div>
-
-          <div className="mt-3.5 space-y-3 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
-            {activeBriefing.concept.mechanism && (
-              <div>
-                <div className="font-semibold text-neutral-900 dark:text-neutral-100">
-                  底层运行机制
-                </div>
-                <p className="mt-1">{activeBriefing.concept.mechanism}</p>
-              </div>
-            )}
-            {activeBriefing.concept.todayExample && (
-              <div>
-                <div className="font-semibold text-neutral-900 dark:text-neutral-100">
-                  映射本期新闻
-                </div>
-                <p className="mt-1">{activeBriefing.concept.todayExample}</p>
-              </div>
-            )}
-            {activeBriefing.concept.commonTrap && (
-              <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 p-3 text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-                <div className="flex items-center gap-1.5 font-semibold">
-                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                  <span>进阶常见误区</span>
-                </div>
-                <p className="mt-1">{activeBriefing.concept.commonTrap}</p>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Active Recall Drill + Watch List */}
-        <div className="space-y-6 lg:col-span-7">
-          {/* Interactive Drill */}
-          <div className="rounded-2xl border bg-white p-5 shadow-xs dark:bg-[#18191C]">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Lightbulb className="h-4 w-4 text-amber-500" />
-                <h2 className="text-base font-semibold">
-                  ⑤ 3 分钟主动思考题（先答后看）
-                </h2>
-              </div>
-              {attempt.revealed && (
-                <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  已完成对答案
+          {/* Interactive Active Recall Drill */}
+          <div className="reading-measure mt-12">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[13px] font-medium text-brand">
+                思考题 · 先答后看
+              </span>
+              {hasDraft && (
+                <span className="text-[13px] text-muted">
+                  {attempt.revealed ? "已完成对答案" : "已保存草稿"}
                 </span>
               )}
             </div>
 
-            <p className="mt-3 text-sm font-medium leading-relaxed">
+            <p className="mt-3 text-[18px] font-medium leading-[1.7] text-ink sm:text-[20px]">
               {activeBriefing.drill.question}
             </p>
 
-            <textarea
-              value={attempt.userAnswer}
-              onChange={(e) =>
-                onSaveAttempt(activeBriefing.id, { userAnswer: e.target.value })
-              }
-              rows={3}
-              placeholder="先用 2~3 句话写下你的推导（自动保存在本地，不用写完美，重点是先独立思考）..."
-              className="mt-3 w-full rounded-xl border bg-[#FAF9F6] p-3 text-sm leading-relaxed outline-none focus:border-blue-500 dark:bg-[#202227]"
-            />
-
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-              <button
-                onClick={() => setShowHint((h) => !h)}
-                className="text-xs text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200"
-              >
-                {showHint ? "隐藏提示" : "需要一点提示？"}
-              </button>
-              <button
-                onClick={() =>
-                  onSaveAttempt(activeBriefing.id, {
-                    revealed: !attempt.revealed,
-                    completedAt: new Date().toISOString(),
-                  })
-                }
-                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-blue-700"
-              >
-                <Eye className="h-3.5 w-3.5" />
-                {attempt.revealed ? "收起参考解析" : "查看参考解析"}
-              </button>
-            </div>
-
-            {showHint && activeBriefing.drill.hint && (
-              <div className="mt-3 rounded-xl bg-neutral-100 p-3 text-xs text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
-                <span className="font-semibold">思路提示：</span>
-                {activeBriefing.drill.hint}
+            {!showDrillEditor ? (
+              <div className="mt-5 flex flex-wrap items-center gap-4">
+                <button
+                  type="button"
+                  onClick={() => setShowDrillEditor(true)}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-[6px] bg-brand px-5 text-[14px] font-medium text-on-brand transition hover:bg-brand-hover"
+                >
+                  {hasDraft ? "继续作答" : "写下推导"}
+                </button>
+                {attempt.revealed && (
+                  <button
+                    type="button"
+                    onClick={() => setShowDrillEditor(true)}
+                    className="inline-flex min-h-[44px] items-center text-[14px] font-medium text-brand hover:underline underline-offset-4"
+                  >
+                    查看已展开的解析
+                  </button>
+                )}
               </div>
-            )}
+            ) : (
+              <div className="mt-5 space-y-4">
+                <textarea
+                  autoFocus
+                  value={attempt.userAnswer}
+                  onChange={(e) =>
+                    onSaveAttempt(activeBriefing.id, {
+                      userAnswer: e.target.value,
+                    })
+                  }
+                  rows={4}
+                  placeholder="用 2~3 句话写下你的判断与依据（自动保存在本机）..."
+                  className="w-full rounded-[6px] border border-control bg-surface p-4 text-[16px] leading-[1.75] text-ink placeholder:text-muted/70"
+                />
 
-            {attempt.revealed && (
-              <div className="mt-3 space-y-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 p-4 text-xs leading-relaxed text-emerald-950 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-100">
-                <div className="font-semibold">参考解析</div>
-                <p>{activeBriefing.drill.referenceAnswer}</p>
-                {activeBriefing.drill.keyTakeaway && (
-                  <div className="border-t border-emerald-200/70 pt-2 font-medium dark:border-emerald-500/20">
-                    核心记住：{activeBriefing.drill.keyTakeaway}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-4">
+                    {activeBriefing.drill.hint && (
+                      <button
+                        type="button"
+                        aria-expanded={showDrillHint}
+                        onClick={() => setShowDrillHint((h) => !h)}
+                        className="inline-flex min-h-[40px] items-center text-[14px] text-muted hover:text-ink"
+                      >
+                        {showDrillHint ? "隐藏提示" : "看思路提示"}
+                      </button>
+                    )}
+                    <span className="text-[13px] text-muted">
+                      {hasDraft ? "已自动保存草稿" : "输入后自动保存"}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    aria-expanded={attempt.revealed}
+                    onClick={() =>
+                      onSaveAttempt(activeBriefing.id, {
+                        revealed: !attempt.revealed,
+                        completedAt: new Date().toISOString(),
+                      })
+                    }
+                    className="inline-flex min-h-[44px] items-center rounded-[6px] bg-brand px-5 text-[14px] font-medium text-on-brand transition hover:bg-brand-hover"
+                  >
+                    {attempt.revealed ? "收起参考解析" : "查看参考解析"}
+                  </button>
+                </div>
+
+                {showDrillHint && activeBriefing.drill.hint && (
+                  <div className="rounded-[6px] bg-inset px-4 py-3 text-[15px] leading-[1.7] text-muted">
+                    <span className="font-medium text-ink">思路提示：</span>
+                    {activeBriefing.drill.hint}
+                  </div>
+                )}
+
+                {attempt.revealed && (
+                  <div className="space-y-4 rounded-[10px] border-l-2 border-brand bg-inset p-5 text-[16px] leading-[1.8] text-ink">
+                    <div>
+                      <div className="text-[13px] font-semibold text-brand">
+                        参考解析
+                      </div>
+                      <p className="mt-1.5">
+                        {activeBriefing.drill.referenceAnswer}
+                      </p>
+                    </div>
+                    {activeBriefing.drill.keyTakeaway && (
+                      <div className="border-t border-rule pt-3 text-[15px] font-medium text-ink">
+                        <span className="text-brand">核心记住：</span>
+                        {activeBriefing.drill.keyTakeaway}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
             )}
           </div>
+        </section>
 
-          {/* Watch List & Verification */}
-          <div className="rounded-2xl border bg-white p-5 shadow-xs dark:bg-[#18191C]">
-            <div className="flex items-center gap-2">
-              <Target className="h-4 w-4 text-rose-500" />
-              <h2 className="text-base font-semibold">
-                ⑥ 后续验证点（如果看到 X，我会修正 Y）
-              </h2>
+        {/* ==================== WATCH LIST & VERIFICATION ==================== */}
+        {activeBriefing.watchList.length > 0 && (
+          <section
+            id="watch"
+            className="mt-14 border-t border-rule pt-10 lg:mt-20 lg:pt-12"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-4">
+              <div>
+                <h2 className="font-editorial text-[24px] font-semibold leading-[1.35] text-ink sm:text-[30px]">
+                  观察与验证清单
+                </h2>
+                <p className="mt-1 text-[15px] text-muted">
+                  记录「如果看到 X，我就修正 Y 判断」
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-expanded={showWatchExpanded}
+                onClick={() => setShowWatchExpanded((v) => !v)}
+                className="inline-flex min-h-[44px] items-center gap-1 text-[14px] font-medium text-brand hover:underline underline-offset-4"
+              >
+                <span>
+                  {showWatchExpanded
+                    ? "收起详细触发条件"
+                    : `展开全部 ${activeBriefing.watchList.length} 项与个人备忘`}
+                </span>
+                {showWatchExpanded ? (
+                  <ChevronUp className="h-4 w-4" />
+                ) : (
+                  <ChevronDown className="h-4 w-4" />
+                )}
+              </button>
             </div>
 
-            <div className="mt-3 space-y-2.5">
-              {activeBriefing.watchList.map((w) => (
-                <div
-                  key={w.id}
-                  className="rounded-xl border bg-[#FAF9F6] p-3 text-xs leading-relaxed dark:bg-[#202227]"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-neutral-900 dark:text-neutral-100">
+            <div className="mt-5 divide-y divide-rule">
+              {(showWatchExpanded
+                ? activeBriefing.watchList
+                : activeBriefing.watchList.slice(0, 2)
+              ).map((w) => (
+                <div key={w.id} className="py-5 first:pt-2">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h3 className="text-[17px] font-medium text-ink">
                       {w.indicator}
-                    </span>
-                    <span className="rounded bg-neutral-200/80 px-2 py-0.5 text-[11px] text-neutral-700 dark:bg-neutral-700 dark:text-neutral-200">
-                      观察期限：{w.dueDate}
-                    </span>
+                    </h3>
+                    <div className="flex items-center gap-2 text-[13px]">
+                      <span className="text-muted">{w.dueDate}</span>
+                      <span className="rounded-[4px] bg-caution-wash px-2 py-0.5 text-[12px] font-medium text-caution">
+                        {w.status === "confirmed"
+                          ? "已验证"
+                          : w.status === "falsified"
+                            ? "已证伪"
+                            : "待验证"}
+                      </span>
+                    </div>
                   </div>
-                  <div className="mt-1.5 text-neutral-700 dark:text-neutral-300">
-                    <span className="font-semibold">触发条件：</span>
-                    {w.triggerCondition}
-                  </div>
-                  <div className="mt-0.5 text-neutral-600 dark:text-neutral-400">
-                    <span className="font-semibold">判断修正：</span>
-                    {w.implication}
-                  </div>
+
+                  {showWatchExpanded && (
+                    <div className="reading-measure mt-3 space-y-1.5 text-[16px] leading-[1.75]">
+                      <p className="text-ink">
+                        <span className="font-medium text-muted">触发条件：</span>
+                        {w.triggerCondition}
+                      </p>
+                      <p className="text-muted">
+                        <span className="font-medium text-ink">判断修正：</span>
+                        {w.implication}
+                      </p>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
 
-            <div className="mt-3">
-              <label className="text-xs font-medium text-neutral-500">
-                我的个人观察/交易纪律备忘（自动保存）
-              </label>
-              <input
-                type="text"
-                value={attempt.watchNote}
-                onChange={(e) =>
-                  onSaveAttempt(activeBriefing.id, { watchNote: e.target.value })
-                }
-                placeholder="例如：如果美债 10Y 放量站上 X%，暂缓加仓高估值成长股..."
-                className="mt-1.5 w-full rounded-xl border bg-[#FAF9F6] px-3 py-2 text-xs outline-none focus:border-blue-500 dark:bg-[#202227]"
-              />
-            </div>
+            {showWatchExpanded && (
+              <div className="reading-measure mt-6">
+                <label className="block text-[14px] font-medium text-muted">
+                  我的个人观察与交易纪律备忘（自动保存）
+                </label>
+                <input
+                  type="text"
+                  value={attempt.watchNote}
+                  onChange={(e) =>
+                    onSaveAttempt(activeBriefing.id, {
+                      watchNote: e.target.value,
+                    })
+                  }
+                  placeholder="例如：若 2Y 美债同步上移且 RSP 走弱，先降低高估值成长仓位..."
+                  className="mt-2 min-h-[44px] w-full rounded-[6px] border border-control bg-surface px-3.5 text-[15px] text-ink placeholder:text-muted/70"
+                />
+              </div>
+            )}
+          </section>
+        )}
+      </article>
+
+      {/* Right Sticky Editorial TOC (>=1280px) */}
+      <aside className="hidden xl:block">
+        <div className="sticky top-28 w-[148px]">
+          <div className="text-[12px] font-medium tracking-wider text-muted uppercase">
+            本期目录
           </div>
+          <nav aria-label="本期目录" className="mt-3 space-y-1 border-l border-rule">
+            {tocItems.map((item) => {
+              const active = activeSectionId === item.id;
+              return (
+                <a
+                  key={item.id}
+                  href={`#${item.id}`}
+                  aria-current={active ? "location" : undefined}
+                  className={`-ml-[1px] block border-l-2 py-1.5 pl-3 text-[13px] transition ${
+                    active
+                      ? "border-brand font-medium text-brand"
+                      : "border-transparent text-muted hover:text-ink"
+                  }`}
+                >
+                  {item.label}
+                </a>
+              );
+            })}
+          </nav>
         </div>
-      </section>
+      </aside>
     </div>
   );
 }

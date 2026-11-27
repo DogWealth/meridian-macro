@@ -2,13 +2,12 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import {
-  BookOpenCheck,
   Inbox,
+  Menu,
   Moon,
-  Newspaper,
   Settings,
   Sun,
-  Wrench,
+  X,
 } from "lucide-react";
 import {
   DEFAULT_NEWS_SOURCES,
@@ -57,6 +56,8 @@ export function DailyDeskApp() {
   const [darkMode, setDarkMode] = useState(false);
   const [autoRefreshMinutes, setAutoRefreshMinutes] = useState(30);
   const [toast, setToast] = useState<string | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [scrollProgress, setScrollProgress] = useState(0);
 
   // User persisted state
   const [sources, setSources] = useState<NewsSource[]>(DEFAULT_NEWS_SOURCES);
@@ -70,6 +71,7 @@ export function DailyDeskApp() {
   // Server data
   const [briefings, setBriefings] = useState<DailyBriefing[]>([]);
   const [briefingsLoading, setBriefingsLoading] = useState(true);
+  const [briefingsError, setBriefingsError] = useState<string | null>(null);
 
   const [news, setNews] = useState<NewsItem[]>([]);
   const [sourceStatuses, setSourceStatuses] = useState<SourceFetchStatus[]>([]);
@@ -89,7 +91,7 @@ export function DailyDeskApp() {
     }, 2800);
   }, []);
 
-  // Hydrate client localStorage once on mount (with safe migration from v1 custom sources)
+  // Hydrate client localStorage once on mount
   useEffect(() => {
     const savedV2 = readLocalStorage<NewsSource[] | null>(KEYS.sources, null);
     if (savedV2) {
@@ -115,12 +117,30 @@ export function DailyDeskApp() {
     setHydrated(true);
   }, []);
 
+  // Sync dark mode class on <html>
   useEffect(() => {
     if (!hydrated) return;
     document.documentElement.classList.toggle("dark", darkMode);
     writeLocalStorage(KEYS.darkMode, darkMode);
   }, [darkMode, hydrated]);
 
+  // Reading progress bar on scroll
+  useEffect(() => {
+    const onScroll = () => {
+      const doc = document.documentElement;
+      const scrollable = doc.scrollHeight - window.innerHeight;
+      if (scrollable <= 0) {
+        setScrollProgress(0);
+        return;
+      }
+      setScrollProgress(Math.min(100, Math.max(0, (window.scrollY / scrollable) * 100)));
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [activeTab]);
+
+  // Persist user state
   useEffect(() => {
     if (!hydrated) return;
     writeLocalStorage(KEYS.sources, sources);
@@ -164,18 +184,20 @@ export function DailyDeskApp() {
   const fetchBriefings = useCallback(
     async (silent = false) => {
       setBriefingsLoading(true);
+      setBriefingsError(null);
       try {
         const res = await fetch("/api/briefings", { cache: "no-store" });
-        if (!res.ok) throw new Error("briefings fetch failed");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = (await res.json()) as {
           briefings: DailyBriefing[];
           storageMode: StorageMode;
         };
         setBriefings(data.briefings ?? []);
         if (data.storageMode) setStorageMode(data.storageMode);
-        if (!silent) notify(`已同步 ${data.briefings?.length ?? 0} 期双 AI 研报`);
+        if (!silent) notify(`已同步 ${data.briefings?.length ?? 0} 期研报`);
       } catch {
-        if (!silent) notify("加载研报失败，请稍后重试");
+        setBriefingsError("暂时无法连接研报服务，请稍后重试。");
+        if (!silent) notify("刷新研报失败，请稍后重试");
       } finally {
         setBriefingsLoading(false);
       }
@@ -232,7 +254,6 @@ export function DailyDeskApp() {
     }
   }, [notify]);
 
-  // Initial load: prioritize briefings + inbox so landing page is fast
   useEffect(() => {
     if (!hydrated) return;
     void fetchBriefings(true);
@@ -240,7 +261,6 @@ export function DailyDeskApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hydrated]);
 
-  // Lazy load RSS news when opening News tab for the first time
   useEffect(() => {
     if (!hydrated || activeTab !== "news" || newsInitialized || newsLoading) {
       return;
@@ -248,7 +268,6 @@ export function DailyDeskApp() {
     void fetchNews(sources, true);
   }, [hydrated, activeTab, newsInitialized, newsLoading, fetchNews, sources]);
 
-  // Optional auto refresh timer
   useEffect(() => {
     if (!hydrated || autoRefreshMinutes <= 0) return;
     const ms = autoRefreshMinutes * 60 * 1000;
@@ -267,6 +286,12 @@ export function DailyDeskApp() {
     sources,
     newsInitialized,
   ]);
+
+  const navigateTo = (tab: NavTab) => {
+    setActiveTab(tab);
+    setMobileMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   // Briefing drill attempt handler
   const handleSaveAttempt = (
@@ -553,222 +578,283 @@ export function DailyDeskApp() {
     notify("已恢复默认财经学习配置");
   };
 
-  const unreadNewsCount = news.filter((n) => !readNewsIds.includes(n.id)).length;
   const unreadInboxCount = messages.filter((m) => !m.read).length;
 
-  const navItems: Array<{
-    id: NavTab;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-    badge?: number;
-  }> = [
-    {
-      id: "briefing",
-      label: "今日研报",
-      icon: BookOpenCheck,
-      badge: briefings.length > 0 ? briefings.length : undefined,
-    },
-    { id: "news", label: "财经新闻库", icon: Newspaper, badge: unreadNewsCount },
-    { id: "inbox", label: "通知收件箱", icon: Inbox, badge: unreadInboxCount },
-    { id: "tools", label: "复盘与工具", icon: Wrench },
-    { id: "settings", label: "设置与部署", icon: Settings },
+  const primaryTabs: Array<{ id: NavTab; label: string }> = [
+    { id: "briefing", label: "研报" },
+    { id: "news", label: "新闻" },
+    { id: "tools", label: "复盘" },
   ];
 
   return (
-    <div className="min-h-screen lg:flex">
-      {/* Desktop Sidebar */}
-      <aside className="hidden w-60 shrink-0 flex-col justify-between border-r bg-white px-4 py-6 lg:sticky lg:top-0 lg:flex lg:h-screen dark:bg-[#151619]">
-        <div>
-          <div className="flex items-center justify-between px-2">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-sm font-bold text-white shadow-xs">
-                宏
-              </div>
-              <div>
-                <div className="text-sm font-semibold tracking-tight">
-                  宏观投资日课
-                </div>
-                <div className="text-[11px] text-neutral-400">
-                  Gemini × GPT 研报台
-                </div>
-              </div>
-            </div>
-            <button
-              onClick={() => setDarkMode((d) => !d)}
-              className="rounded-lg p-1.5 text-neutral-500 transition hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white"
-              title={darkMode ? "切换为浅色模式" : "切换为深色模式"}
-            >
-              {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
-          </div>
+    <div className="min-h-screen bg-paper text-ink">
+      {/* Editorial Top Masthead */}
+      <header className="sticky top-0 z-40 border-b border-rule bg-paper/92 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-[1280px] items-center justify-between px-5 sm:px-8 md:h-16">
+          {/* Left: Publication Title */}
+          <button
+            onClick={() => navigateTo("briefing")}
+            className="flex items-baseline gap-2.5 text-left transition hover:opacity-80"
+          >
+            <span className="font-editorial text-lg font-bold tracking-tight text-ink sm:text-xl">
+              宏观投资日课
+            </span>
+            <span className="hidden font-numeric text-xs tracking-wider text-muted uppercase sm:inline">
+              DailyDesk
+            </span>
+          </button>
 
-          <nav className="mt-7 space-y-1">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = activeTab === item.id;
+          {/* Center: Desktop Primary Navigation */}
+          <nav
+            aria-label="主栏目"
+            className="hidden h-full items-center gap-8 md:flex"
+          >
+            {primaryTabs.map((tab) => {
+              const active = activeTab === tab.id;
               return (
                 <button
-                  key={item.id}
-                  onClick={() => setActiveTab(item.id)}
-                  className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                    active
-                      ? "bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300"
-                      : "text-neutral-600 hover:bg-neutral-100/80 dark:text-neutral-400 dark:hover:bg-neutral-800/70"
+                  key={tab.id}
+                  onClick={() => navigateTo(tab.id)}
+                  aria-current={active ? "page" : undefined}
+                  className={`relative flex h-full items-center px-1 text-[15px] font-medium transition ${
+                    active ? "text-brand" : "text-muted hover:text-ink"
                   }`}
                 >
-                  <span className="flex items-center gap-2.5">
-                    <Icon className="h-4 w-4" />
-                    {item.label}
-                  </span>
-                  {item.badge !== undefined && item.badge > 0 && (
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
-                        active
-                          ? "bg-blue-600 text-white"
-                          : "bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
-                      }`}
-                    >
-                      {item.badge > 99 ? "99+" : item.badge}
-                    </span>
+                  <span>{tab.label}</span>
+                  {active && (
+                    <span className="absolute right-0 bottom-0 left-0 h-[2px] bg-brand" />
                   )}
                 </button>
               );
             })}
           </nav>
-        </div>
 
-        <div className="rounded-xl border bg-[#FAF9F6] px-3 py-2.5 text-[11px] leading-relaxed text-neutral-500 dark:bg-[#1E2025] dark:text-neutral-400">
-          中美宏观 · 美股/A股兼顾 · 每天 10 分钟深读一件事
-        </div>
-      </aside>
+          {/* Right: Desktop Utility Controls */}
+          <div className="hidden items-center gap-1 md:flex">
+            <button
+              onClick={() => navigateTo("inbox")}
+              aria-label="通知收件箱"
+              aria-current={activeTab === "inbox" ? "page" : undefined}
+              className={`relative inline-flex h-11 items-center gap-1.5 rounded-[6px] px-3 text-[13px] font-medium transition ${
+                activeTab === "inbox"
+                  ? "bg-brand-wash text-brand"
+                  : "text-muted hover:bg-inset hover:text-ink"
+              }`}
+            >
+              <Inbox className="h-4 w-4" />
+              <span>收件箱</span>
+              {unreadInboxCount > 0 && (
+                <span className="font-numeric ml-0.5 rounded-full bg-brand px-1.5 py-0.5 text-[11px] leading-none font-medium text-on-brand">
+                  {unreadInboxCount > 99 ? "99+" : unreadInboxCount}
+                </span>
+              )}
+            </button>
 
-      {/* Mobile Top Header */}
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b bg-white/90 px-4 py-3 backdrop-blur-md lg:hidden dark:bg-[#151619]/90">
-        <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-600 text-xs font-bold text-white">
-            宏
+            <button
+              onClick={() => navigateTo("settings")}
+              aria-label="设置与部署"
+              aria-current={activeTab === "settings" ? "page" : undefined}
+              className={`inline-flex h-11 w-11 items-center justify-center rounded-[6px] transition ${
+                activeTab === "settings"
+                  ? "bg-brand-wash text-brand"
+                  : "text-muted hover:bg-inset hover:text-ink"
+              }`}
+              title="设置与部署"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+
+            <button
+              onClick={() => setDarkMode((d) => !d)}
+              aria-label={darkMode ? "切换为暖纸浅色模式" : "切换为墨灰深色模式"}
+              title={darkMode ? "切换为暖纸浅色模式" : "切换为墨灰深色模式"}
+              className="inline-flex h-11 w-11 items-center justify-center rounded-[6px] text-muted transition hover:bg-inset hover:text-ink"
+            >
+              {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
           </div>
-          <span className="text-sm font-semibold">宏观投资日课</span>
+
+          {/* Mobile Right Controls */}
+          <div className="flex items-center gap-1 md:hidden">
+            <button
+              onClick={() =>
+                navigateTo(activeTab === "news" ? "briefing" : "news")
+              }
+              className="inline-flex h-11 items-center rounded-[6px] px-3 text-[14px] font-medium text-brand"
+            >
+              {activeTab === "news" ? "研报" : "新闻"}
+            </button>
+            <button
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label="展开更多菜单"
+              aria-expanded={mobileMenuOpen}
+              className="relative inline-flex h-11 w-11 items-center justify-center rounded-[6px] text-ink hover:bg-inset"
+            >
+              {mobileMenuOpen ? (
+                <X className="h-5 w-5" />
+              ) : (
+                <Menu className="h-5 w-5" />
+              )}
+              {!mobileMenuOpen && unreadInboxCount > 0 && (
+                <span className="absolute top-2.5 right-2.5 h-2 w-2 rounded-full bg-brand" />
+              )}
+            </button>
+          </div>
         </div>
-        <button
-          onClick={() => setDarkMode((d) => !d)}
-          className="rounded-lg p-1.5 text-neutral-600 dark:text-neutral-300"
-          aria-label="切换主题"
-        >
-          {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-        </button>
+
+        {/* Reading Progress Hairline */}
+        {activeTab === "briefing" && (
+          <div className="h-[2px] w-full bg-transparent">
+            <div
+              className="h-full bg-brand transition-[width] duration-150 ease-out"
+              style={{ width: `${scrollProgress}%` }}
+            />
+          </div>
+        )}
+
+        {/* Mobile Popover Menu */}
+        {mobileMenuOpen && (
+          <div className="border-t border-rule bg-surface px-5 py-3 shadow-lg md:hidden">
+            <div className="flex flex-col divide-y divide-rule">
+              {(
+                [
+                  ["briefing", "今日研报"],
+                  ["news", "财经新闻库"],
+                  ["tools", "复盘与工具"],
+                  [
+                    "inbox",
+                    unreadInboxCount > 0
+                      ? `通知收件箱 (${unreadInboxCount})`
+                      : "通知收件箱",
+                  ],
+                  ["settings", "设置与部署"],
+                ] as Array<[NavTab, string]>
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  onClick={() => navigateTo(id)}
+                  className={`flex min-h-[44px] items-center justify-between text-left text-[15px] font-medium ${
+                    activeTab === id ? "text-brand" : "text-ink"
+                  }`}
+                >
+                  <span>{label}</span>
+                  {activeTab === id && (
+                    <span className="text-xs text-brand">当前</span>
+                  )}
+                </button>
+              ))}
+              <button
+                onClick={() => {
+                  setDarkMode((d) => !d);
+                  setMobileMenuOpen(false);
+                }}
+                className="flex min-h-[44px] items-center justify-between text-left text-[15px] text-muted"
+              >
+                <span>{darkMode ? "切换为暖纸浅色模式" : "切换为墨灰深色模式"}</span>
+                {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              </button>
+            </div>
+          </div>
+        )}
       </header>
 
-      {/* Main Content */}
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 pt-6 pb-24 sm:px-6 lg:px-8 lg:py-8">
+      {/* Main Editorial Content Shell */}
+      <main className="mx-auto w-full max-w-[1280px] px-5 pt-8 pb-24 sm:px-8 lg:pt-14">
         {activeTab === "briefing" && (
           <BriefingSection
             briefings={briefings}
             loading={briefingsLoading}
+            error={briefingsError}
             attempts={attempts}
             onSaveAttempt={handleSaveAttempt}
             onRefresh={() => void fetchBriefings(false)}
-            onNavigate={setActiveTab}
+            onNavigate={navigateTo}
           />
         )}
 
         {activeTab === "news" && (
-          <NewsSection
-            news={news}
-            sources={sources}
-            statuses={sourceStatuses}
-            fetchedAt={fetchedAt}
-            loading={newsLoading}
-            readNewsIds={readNewsIds}
-            bookmarkedNewsIds={bookmarkedNewsIds}
-            onRefresh={() => void fetchNews()}
-            onMarkRead={handleMarkNewsRead}
-            onToggleRead={handleToggleNewsRead}
-            onToggleBookmark={handleToggleBookmark}
-            onToggleSource={handleToggleSource}
-            onAddCustomSource={handleAddCustomSource}
-            onRemoveCustomSource={handleRemoveCustomSource}
-          />
+          <div className="mx-auto max-w-[832px]">
+            <NewsSection
+              news={news}
+              sources={sources}
+              statuses={sourceStatuses}
+              fetchedAt={fetchedAt}
+              loading={newsLoading}
+              readNewsIds={readNewsIds}
+              bookmarkedNewsIds={bookmarkedNewsIds}
+              onRefresh={() => void fetchNews()}
+              onMarkRead={handleMarkNewsRead}
+              onToggleRead={handleToggleNewsRead}
+              onToggleBookmark={handleToggleBookmark}
+              onToggleSource={handleToggleSource}
+              onAddCustomSource={handleAddCustomSource}
+              onRemoveCustomSource={handleRemoveCustomSource}
+            />
+          </div>
         )}
 
         {activeTab === "inbox" && (
-          <InboxSection
-            messages={messages}
-            loading={inboxLoading}
-            storageMode={storageMode}
-            webhookSecretEnabled={webhookSecretEnabled}
-            onRefresh={() => void fetchInbox()}
-            onCreateMessage={handleCreateMessage}
-            onSendTestWebhook={handleSendTestWebhook}
-            onToggleRead={handleToggleMessageRead}
-            onToggleStar={handleToggleMessageStar}
-            onDeleteMessage={handleDeleteMessage}
-            onMarkAllRead={handleMarkAllRead}
-            onClearRead={handleClearRead}
-            onNotify={notify}
-          />
+          <div className="mx-auto max-w-[832px]">
+            <InboxSection
+              messages={messages}
+              loading={inboxLoading}
+              storageMode={storageMode}
+              webhookSecretEnabled={webhookSecretEnabled}
+              onRefresh={() => void fetchInbox()}
+              onCreateMessage={handleCreateMessage}
+              onSendTestWebhook={handleSendTestWebhook}
+              onToggleRead={handleToggleMessageRead}
+              onToggleStar={handleToggleMessageStar}
+              onDeleteMessage={handleDeleteMessage}
+              onMarkAllRead={handleMarkAllRead}
+              onClearRead={handleClearRead}
+              onNotify={notify}
+            />
+          </div>
         )}
 
         {activeTab === "tools" && (
-          <ToolsSection
-            todos={todos}
-            links={links}
-            notes={notes}
-            onAddTodo={handleAddTodo}
-            onToggleTodo={handleToggleTodo}
-            onDeleteTodo={handleDeleteTodo}
-            onClearDoneTodos={handleClearDoneTodos}
-            onAddLink={handleAddLink}
-            onDeleteLink={handleDeleteLink}
-            onAddNote={handleAddNote}
-            onUpdateNote={handleUpdateNote}
-            onDeleteNote={handleDeleteNote}
-          />
+          <div className="mx-auto max-w-[832px]">
+            <ToolsSection
+              todos={todos}
+              links={links}
+              notes={notes}
+              onAddTodo={handleAddTodo}
+              onToggleTodo={handleToggleTodo}
+              onDeleteTodo={handleDeleteTodo}
+              onClearDoneTodos={handleClearDoneTodos}
+              onAddLink={handleAddLink}
+              onDeleteLink={handleDeleteLink}
+              onAddNote={handleAddNote}
+              onUpdateNote={handleUpdateNote}
+              onDeleteNote={handleDeleteNote}
+            />
+          </div>
         )}
 
         {activeTab === "settings" && (
-          <SettingsSection
-            darkMode={darkMode}
-            autoRefreshMinutes={autoRefreshMinutes}
-            storageMode={storageMode}
-            webhookSecretEnabled={webhookSecretEnabled}
-            onToggleDarkMode={setDarkMode}
-            onChangeAutoRefresh={setAutoRefreshMinutes}
-            onExportBackup={handleExportBackup}
-            onImportBackup={handleImportBackup}
-            onResetDefaults={handleResetDefaults}
-          />
+          <div className="mx-auto max-w-[832px]">
+            <SettingsSection
+              darkMode={darkMode}
+              autoRefreshMinutes={autoRefreshMinutes}
+              storageMode={storageMode}
+              webhookSecretEnabled={webhookSecretEnabled}
+              onToggleDarkMode={setDarkMode}
+              onChangeAutoRefresh={setAutoRefreshMinutes}
+              onExportBackup={handleExportBackup}
+              onImportBackup={handleImportBackup}
+              onResetDefaults={handleResetDefaults}
+            />
+          </div>
         )}
       </main>
 
-      {/* Mobile Bottom Nav */}
-      <nav className="fixed right-0 bottom-0 left-0 z-30 flex items-center justify-around border-t bg-white/95 px-2 py-2 backdrop-blur-md lg:hidden dark:bg-[#151619]/95">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              onClick={() => setActiveTab(item.id)}
-              className={`relative flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1 text-[11px] font-medium ${
-                active
-                  ? "text-blue-600 dark:text-blue-400"
-                  : "text-neutral-500 dark:text-neutral-400"
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              <span>{item.label.slice(0, 4)}</span>
-              {item.badge !== undefined && item.badge > 0 && (
-                <span className="absolute top-0 right-1 h-2 w-2 rounded-full bg-blue-600" />
-              )}
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* Toast Notification */}
+      {/* Editorial Toast Notification */}
       {toast && (
-        <div className="fixed right-5 bottom-20 z-50 rounded-xl bg-neutral-900 px-4 py-2.5 text-xs font-medium text-white shadow-lg lg:bottom-6 dark:bg-white dark:text-neutral-900">
+        <div
+          role="status"
+          className="fixed right-5 bottom-6 z-50 rounded-[10px] border border-rule bg-surface px-4 py-3 text-[13px] font-medium text-ink shadow-lg"
+        >
           {toast}
         </div>
       )}

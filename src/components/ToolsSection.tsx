@@ -5,10 +5,7 @@ import {
   CheckCircle2,
   Circle,
   ExternalLink,
-  FileText,
-  Link2,
   Plus,
-  Puzzle,
   Trash2,
 } from "lucide-react";
 import type { QuickLink, QuickNote, TodoItem } from "@/lib/types";
@@ -25,7 +22,10 @@ interface ToolsSectionProps {
   onAddLink: (link: Omit<QuickLink, "id">) => void;
   onDeleteLink: (id: string) => void;
   onAddNote: () => void;
-  onUpdateNote: (id: string, patch: { title?: string; content?: string }) => void;
+  onUpdateNote: (
+    id: string,
+    patch: { title?: string; content?: string }
+  ) => void;
   onDeleteNote: (id: string) => void;
 }
 
@@ -46,15 +46,13 @@ export function ToolsSection({
   const [todoText, setTodoText] = useState("");
   const [linkTitle, setLinkTitle] = useState("");
   const [linkUrl, setLinkUrl] = useState("");
-  const [linkCategory, setLinkCategory] = useState("常用");
+  const [linkCategory, setLinkCategory] = useState("宏观数据");
   const [activeNoteId, setActiveNoteId] = useState<string>(notes[0]?.id ?? "");
 
   const activeNote =
     notes.find((n) => n.id === activeNoteId) ?? notes[0] ?? null;
 
   const doneCount = todos.filter((t) => t.done).length;
-  const progress =
-    todos.length > 0 ? Math.round((doneCount / todos.length) * 100) : 0;
 
   const handleAddTodo = (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,286 +75,242 @@ export function ToolsSection({
   };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">扩展工具箱</h1>
-        <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
-          内置待办、灵感便签与快捷导航，所有模块独立解耦，方便日后按需扩展
-        </p>
-      </div>
+    <div className="space-y-14">
+      <header className="border-b border-rule pb-6">
+        <div className="text-[13px] text-muted">
+          研究笔记 · 交易纪律复盘 · 常用宏观与看盘入口
+        </div>
+        <h1 className="font-editorial mt-2 text-[28px] font-bold leading-[1.25] text-ink sm:text-[34px]">
+          复盘与研究工具
+        </h1>
+      </header>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Daily Todos Module */}
-        <section className="rounded-2xl border bg-white p-5 shadow-xs lg:col-span-5 dark:bg-[#18191C]">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-violet-600 dark:text-violet-400" />
-              <h2 className="text-base font-semibold">今日待办清单</h2>
-            </div>
-            {doneCount > 0 && (
-              <button
-                onClick={onClearDoneTodos}
-                className="text-xs text-neutral-500 hover:text-red-600"
-              >
-                清除已完成
-              </button>
-            )}
-          </div>
+      {/* Research & Review Notebook */}
+      <section className="space-y-5">
+        <div className="flex items-baseline justify-between gap-4">
+          <h2 className="font-editorial text-[24px] font-semibold text-ink">
+            投资复盘笔记
+          </h2>
+          <button
+            type="button"
+            onClick={onAddNote}
+            className="inline-flex min-h-[40px] items-center gap-1 text-[14px] font-medium text-brand hover:underline underline-offset-4"
+          >
+            <Plus className="h-4 w-4" />
+            新建笔记
+          </button>
+        </div>
 
-          <div className="mt-3">
-            <div className="flex justify-between text-xs text-neutral-500">
-              <span>完成进度</span>
-              <span className="tabular-nums">
-                {doneCount}/{todos.length} ({progress}%)
-              </span>
-            </div>
-            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-neutral-100 dark:bg-neutral-800">
-              <div
-                className="h-full rounded-full bg-violet-600 transition-all duration-300"
-                style={{ width: `${progress}%` }}
-              />
-            </div>
-          </div>
-
-          <form onSubmit={handleAddTodo} className="mt-4 flex gap-2">
-            <input
-              type="text"
-              value={todoText}
-              onChange={(e) => setTodoText(e.target.value)}
-              placeholder="输入新待办事项..."
-              className="flex-1 rounded-xl border bg-[#FAF9F6] px-3 py-2 text-sm outline-none focus:border-blue-500 dark:bg-[#202227]"
-            />
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1 rounded-xl bg-neutral-900 px-3.5 py-2 text-sm font-medium text-white hover:bg-neutral-700 dark:bg-white dark:text-neutral-900"
-            >
-              <Plus className="h-4 w-4" />
-              添加
-            </button>
-          </form>
-
-          <div className="mt-4 space-y-1.5">
-            {todos.length === 0 ? (
-              <p className="py-6 text-center text-xs text-neutral-400">
-                今天还没有待办事项
-              </p>
-            ) : (
-              todos.map((todo) => (
-                <div
-                  key={todo.id}
-                  className="group flex items-start justify-between gap-2 rounded-xl px-2 py-2 hover:bg-neutral-50 dark:hover:bg-neutral-800/60"
-                >
-                  <button
-                    onClick={() => onToggleTodo(todo.id)}
-                    className="flex flex-1 items-start gap-2.5 text-left text-sm"
-                  >
-                    {todo.done ? (
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-                    ) : (
-                      <Circle className="mt-0.5 h-4 w-4 shrink-0 text-neutral-400" />
-                    )}
-                    <span
-                      className={
-                        todo.done
-                          ? "text-neutral-400 line-through"
-                          : "text-neutral-800 dark:text-neutral-200"
-                      }
-                    >
-                      {todo.text}
-                    </span>
-                  </button>
-                  <button
-                    onClick={() => onDeleteTodo(todo.id)}
-                    className="rounded-lg p-1 text-neutral-400 opacity-0 transition hover:text-red-600 group-hover:opacity-100"
-                    title="删除"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ))
-            )}
-          </div>
-        </section>
-
-        {/* Quick Notes Module */}
-        <section className="rounded-2xl border bg-white p-5 shadow-xs lg:col-span-7 dark:bg-[#18191C]">
-          <div className="mb-3 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <FileText className="h-4 w-4 text-amber-500" />
-              <h2 className="text-base font-semibold">灵感便签</h2>
-            </div>
-            <button
-              onClick={onAddNote}
-              className="inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-medium hover:bg-neutral-50 dark:hover:bg-neutral-800"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              新建便签
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
-            <div className="space-y-1.5 sm:col-span-4">
-              {notes.map((note) => (
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
+          <div className="divide-y divide-rule border-t border-b border-rule md:col-span-4">
+            {notes.map((note) => {
+              const selected = activeNote?.id === note.id;
+              return (
                 <button
                   key={note.id}
+                  type="button"
                   onClick={() => setActiveNoteId(note.id)}
-                  className={`block w-full rounded-xl border p-2.5 text-left transition ${
-                    activeNote?.id === note.id
-                      ? "border-blue-500 bg-blue-50/70 dark:bg-blue-500/15"
-                      : "hover:bg-neutral-50 dark:hover:bg-neutral-800/60"
+                  className={`block w-full px-3 py-3.5 text-left transition ${
+                    selected
+                      ? "bg-brand-wash text-brand"
+                      : "text-ink hover:bg-inset"
                   }`}
                 >
-                  <div className="truncate text-xs font-semibold">
-                    {note.title || "未命名便签"}
+                  <div className="truncate text-[15px] font-medium">
+                    {note.title || "未命名笔记"}
                   </div>
-                  <div className="mt-0.5 text-[11px] text-neutral-400">
+                  <div className="font-numeric mt-0.5 text-[12px] text-muted">
                     {formatRelativeTime(note.updatedAt)}
                   </div>
                 </button>
-              ))}
-            </div>
+              );
+            })}
+          </div>
 
-            <div className="sm:col-span-8">
-              {activeNote ? (
-                <div className="space-y-2.5">
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      value={activeNote.title}
-                      onChange={(e) =>
-                        onUpdateNote(activeNote.id, { title: e.target.value })
-                      }
-                      placeholder="便签标题..."
-                      className="flex-1 rounded-xl border bg-[#FAF9F6] px-3 py-1.5 text-sm font-medium outline-none focus:border-blue-500 dark:bg-[#202227]"
-                    />
-                    {notes.length > 1 && (
-                      <button
-                        onClick={() => onDeleteNote(activeNote.id)}
-                        className="rounded-xl border p-2 text-neutral-400 hover:border-red-300 hover:text-red-600"
-                        title="删除便签"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
-                  <textarea
-                    value={activeNote.content}
+          <div className="md:col-span-8">
+            {activeNote ? (
+              <div className="space-y-3 rounded-[10px] bg-inset p-5">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={activeNote.title}
                     onChange={(e) =>
-                      onUpdateNote(activeNote.id, { content: e.target.value })
+                      onUpdateNote(activeNote.id, { title: e.target.value })
                     }
-                    rows={8}
-                    placeholder="在这里随手记录想法、链接或会议笔记（自动保存）..."
-                    className="w-full rounded-xl border bg-[#FAF9F6] p-3 text-sm leading-relaxed outline-none focus:border-blue-500 dark:bg-[#202227]"
+                    placeholder="复盘标题..."
+                    className="min-h-[44px] flex-1 rounded-[6px] border border-control bg-surface px-3.5 text-[16px] font-medium text-ink"
                   />
+                  {notes.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteNote(activeNote.id)}
+                      className="inline-flex h-11 w-11 items-center justify-center rounded-[6px] border border-control bg-surface text-muted hover:text-danger"
+                      title="删除笔记"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
                 </div>
-              ) : (
-                <p className="py-8 text-center text-xs text-neutral-400">
-                  点击右上角新建第一张便签
-                </p>
-              )}
-            </div>
-          </div>
-        </section>
-
-        {/* Quick Links Module */}
-        <section className="rounded-2xl border bg-white p-5 shadow-xs lg:col-span-7 dark:bg-[#18191C]">
-          <div className="mb-4 flex items-center gap-2">
-            <Link2 className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-            <h2 className="text-base font-semibold">常用网址快捷入口</h2>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-            {links.map((item) => (
-              <div
-                key={item.id}
-                className="group relative flex items-center justify-between rounded-xl border bg-[#FAF9F6] px-3 py-2.5 transition hover:border-blue-400 dark:bg-[#202227]"
-              >
-                <a
-                  href={item.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="min-w-0 flex-1"
-                >
-                  <div className="truncate text-sm font-medium">{item.title}</div>
-                  <div className="mt-0.5 flex items-center gap-1 text-[11px] text-neutral-400">
-                    <span>{item.category}</span>
-                    <ExternalLink className="h-2.5 w-2.5" />
-                  </div>
-                </a>
-                <button
-                  onClick={() => onDeleteLink(item.id)}
-                  className="rounded-md p-1 text-neutral-400 opacity-0 hover:text-red-600 group-hover:opacity-100"
-                  title="移除"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                <textarea
+                  value={activeNote.content}
+                  onChange={(e) =>
+                    onUpdateNote(activeNote.id, { content: e.target.value })
+                  }
+                  rows={9}
+                  placeholder="记录你的宏观假设、K 线关键位、失效条件与事后复盘..."
+                  className="w-full rounded-[6px] border border-control bg-surface p-4 text-[16px] leading-[1.8] text-ink"
+                />
               </div>
-            ))}
+            ) : (
+              <p className="py-8 text-[14px] text-muted">点击右上角新建第一篇笔记</p>
+            )}
           </div>
+        </div>
+      </section>
 
-          <form
-            onSubmit={handleAddLink}
-            className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-12"
-          >
-            <input
-              type="text"
-              value={linkTitle}
-              onChange={(e) => setLinkTitle(e.target.value)}
-              placeholder="网站名"
-              className="rounded-xl border bg-[#FAF9F6] px-3 py-1.5 text-sm outline-none focus:border-blue-500 sm:col-span-3 dark:bg-[#202227]"
-            />
-            <input
-              type="text"
-              value={linkUrl}
-              onChange={(e) => setLinkUrl(e.target.value)}
-              placeholder="网址（如 https://...）"
-              className="rounded-xl border bg-[#FAF9F6] px-3 py-1.5 text-sm outline-none focus:border-blue-500 sm:col-span-5 dark:bg-[#202227]"
-            />
-            <input
-              type="text"
-              value={linkCategory}
-              onChange={(e) => setLinkCategory(e.target.value)}
-              placeholder="分类"
-              className="rounded-xl border bg-[#FAF9F6] px-3 py-1.5 text-sm outline-none focus:border-blue-500 sm:col-span-2 dark:bg-[#202227]"
-            />
+      {/* Daily Study Checklist */}
+      <section className="border-t border-rule pt-10">
+        <div className="flex items-baseline justify-between gap-4">
+          <div>
+            <h2 className="font-editorial text-[24px] font-semibold text-ink">
+              学习与观察清单
+            </h2>
+            <p className="font-numeric mt-1 text-[13px] text-muted">
+              已完成 {doneCount} / {todos.length}
+            </p>
+          </div>
+          {doneCount > 0 && (
             <button
-              type="submit"
-              className="inline-flex items-center justify-center rounded-xl bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-700 sm:col-span-2 dark:bg-white dark:text-neutral-900"
+              type="button"
+              onClick={onClearDoneTodos}
+              className="min-h-[40px] text-[13px] text-muted hover:text-danger"
             >
-              添加
+              清除已完成
             </button>
-          </form>
-        </section>
+          )}
+        </div>
 
-        {/* Future Extension Card */}
-        <section className="rounded-2xl border border-dashed bg-white/70 p-5 lg:col-span-5 dark:bg-[#18191C]/70">
-          <div className="flex items-center gap-2 text-sm font-semibold">
-            <Puzzle className="h-4 w-4 text-emerald-600" />
-            <span>预留扩展方向</span>
-          </div>
-          <p className="mt-2 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-            这个工作台采用模块化结构设计。你以后随时可以继续往这里加新功能，比如：
-          </p>
-          <ul className="mt-3 space-y-2 text-xs text-neutral-600 dark:text-neutral-400">
-            <li className="flex items-center gap-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
-              AI 每日新闻总结（自动把几十条新闻提炼成 3 分钟早报）
-            </li>
-            <li className="flex items-center gap-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              天气 / 汇率 / 股票行情 / 倒计时卡片
-            </li>
-            <li className="flex items-center gap-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-              定时监控脚本（把商品降价、服务器告警推到收件箱）
-            </li>
-            <li className="flex items-center gap-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-violet-500" />
-              简单密码保护或个人登录页（适合公开域名部署）
-            </li>
-          </ul>
-        </section>
-      </div>
+        <form onSubmit={handleAddTodo} className="reading-measure mt-5 flex gap-2.5">
+          <input
+            type="text"
+            value={todoText}
+            onChange={(e) => setTodoText(e.target.value)}
+            placeholder="添加一条学习或看盘待办..."
+            className="min-h-[44px] flex-1 rounded-[6px] border border-control bg-surface px-3.5 text-[15px] text-ink"
+          />
+          <button
+            type="submit"
+            className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] bg-brand px-4 text-[14px] font-medium text-on-brand hover:bg-brand-hover"
+          >
+            <Plus className="h-4 w-4" />
+            添加
+          </button>
+        </form>
+
+        <div className="reading-measure mt-5 divide-y divide-rule">
+          {todos.map((todo) => (
+            <div
+              key={todo.id}
+              className="group flex items-start justify-between gap-3 py-3.5"
+            >
+              <button
+                type="button"
+                onClick={() => onToggleTodo(todo.id)}
+                className="flex flex-1 items-start gap-3 text-left text-[16px] leading-[1.65]"
+              >
+                {todo.done ? (
+                  <CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-brand" />
+                ) : (
+                  <Circle className="mt-1 h-4 w-4 shrink-0 text-muted" />
+                )}
+                <span className={todo.done ? "text-muted line-through" : "text-ink"}>
+                  {todo.text}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onDeleteTodo(todo.id)}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-[6px] text-muted opacity-0 transition hover:text-danger group-hover:opacity-100"
+                title="删除"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Research Bookmarks */}
+      <section className="border-t border-rule pt-10">
+        <h2 className="font-editorial text-[24px] font-semibold text-ink">
+          常用数据与看盘入口
+        </h2>
+
+        <div className="mt-5 grid grid-cols-1 gap-x-8 divide-y divide-rule border-t border-b border-rule sm:grid-cols-2 sm:divide-y-0">
+          {links.map((item) => (
+            <div
+              key={item.id}
+              className="group flex items-center justify-between gap-3 border-b border-rule py-3.5"
+            >
+              <a
+                href={item.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-w-0 flex-1"
+              >
+                <div className="flex items-center gap-1.5 text-[16px] font-medium text-ink transition group-hover:text-brand">
+                  <span className="truncate">{item.title}</span>
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted" />
+                </div>
+                <div className="mt-0.5 text-[13px] text-muted">
+                  {item.category}
+                </div>
+              </a>
+              <button
+                type="button"
+                onClick={() => onDeleteLink(item.id)}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-[6px] text-muted opacity-0 hover:text-danger group-hover:opacity-100"
+                title="移除"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </div>
+          ))}
+        </div>
+
+        <form
+          onSubmit={handleAddLink}
+          className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-12"
+        >
+          <input
+            type="text"
+            value={linkTitle}
+            onChange={(e) => setLinkTitle(e.target.value)}
+            placeholder="网站名"
+            className="min-h-[42px] rounded-[6px] border border-control bg-surface px-3 text-[14px] text-ink sm:col-span-3"
+          />
+          <input
+            type="text"
+            value={linkUrl}
+            onChange={(e) => setLinkUrl(e.target.value)}
+            placeholder="网址（https://...）"
+            className="min-h-[42px] rounded-[6px] border border-control bg-surface px-3 text-[14px] text-ink sm:col-span-5"
+          />
+          <input
+            type="text"
+            value={linkCategory}
+            onChange={(e) => setLinkCategory(e.target.value)}
+            placeholder="分类"
+            className="min-h-[42px] rounded-[6px] border border-control bg-surface px-3 text-[14px] text-ink sm:col-span-2"
+          />
+          <button
+            type="submit"
+            className="min-h-[42px] rounded-[6px] bg-brand px-3 text-[14px] font-medium text-on-brand hover:bg-brand-hover sm:col-span-2"
+          >
+            添加
+          </button>
+        </form>
+      </section>
     </div>
   );
 }
