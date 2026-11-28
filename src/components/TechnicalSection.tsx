@@ -10,6 +10,7 @@ import {
   Play,
   RefreshCw,
   RotateCcw,
+  Scale,
   SkipForward,
 } from "lucide-react";
 import type {
@@ -88,6 +89,13 @@ export function TechnicalSection({
   const [userInvalidationNote, setUserInvalidationNote] = useState<string>("");
   const [spotlightExpanded, setSpotlightExpanded] = useState<boolean>(true);
 
+  // Pre-reveal position sizing, invalidation & cost discipline bar state
+  const [disciplineBarOpen, setDisciplineBarOpen] = useState<boolean>(false);
+  const [tradeSide, setTradeSide] = useState<"long" | "short">("long");
+  const [riskBudgetPct, setRiskBudgetPct] = useState<number>(1.0);
+  const [stopLossPriceInput, setStopLossPriceInput] = useState<string>("");
+  const [oneWayCostBps, setOneWayCostBps] = useState<number>(8);
+
   const activeStudy = useMemo(() => {
     if (mtfStudies.length === 0) return null;
     return (
@@ -118,6 +126,7 @@ export function TechnicalSection({
         setReplayCursor(activeStudy.replayCase.freezeIdx);
         setUserPick(null);
         setUserInvalidationNote("");
+        setStopLossPriceInput("");
       } else {
         setChartMode("explore");
         setReplayCursor(null);
@@ -133,6 +142,7 @@ export function TechnicalSection({
     setSelectedEventId(activeStudy.replayCase.targetEventId);
     setUserPick(null);
     setUserInvalidationNote("");
+    setStopLossPriceInput("");
   }, [activeStudy]);
 
   const handleSelectEvent = useCallback((ev: StructureEvent) => {
@@ -161,6 +171,155 @@ export function TechnicalSection({
     replayCase !== null &&
     replayCursor !== null &&
     replayCursor >= replayCase.revealEndIdx;
+
+  // Deterministic pre-reveal position sizing, stop-out loss & friction calculation
+  const freezeBarClose = useMemo(() => {
+    if (!activeTfAnalysis || !replayCase) return null;
+    const bar = activeTfAnalysis.bars[replayCase.freezeIdx];
+    return bar ? bar.close : null;
+  }, [activeTfAnalysis, replayCase]);
+
+  const disciplineCalc = useMemo(() => {
+    const roundTripCostPct = (Math.max(0, oneWayCostBps) * 2) / 100;
+    const cleanRiskPct = Math.max(0.1, Math.min(10, riskBudgetPct || 0.1));
+    if (freezeBarClose === null || freezeBarClose <= 0) {
+      return {
+        entryPrice: null as number | null,
+        stopPrice: null as number | null,
+        isStopValid: false,
+        stopDirectionError: null as string | null,
+        rawStopDistancePct: null as number | null,
+        roundTripCostPct,
+        effectiveStopDistancePct: null as number | null,
+        suggestedPositionPct: null as number | null,
+        stopOutAccountLossPct: null as number | null,
+        costAccountDragPct: null as number | null,
+        costShareOfRiskPct: null as number | null,
+        stopTriggeredOnReveal: false,
+        stopHitBarTime: null as string | null,
+      };
+    }
+
+    const parsedStop = Number(stopLossPriceInput);
+    const hasStop =
+      stopLossPriceInput.trim() !== "" &&
+      Number.isFinite(parsedStop) &&
+      parsedStop > 0;
+
+    if (!hasStop) {
+      return {
+        entryPrice: freezeBarClose,
+        stopPrice: null,
+        isStopValid: false,
+        stopDirectionError: null,
+        rawStopDistancePct: null,
+        roundTripCostPct,
+        effectiveStopDistancePct: null,
+        suggestedPositionPct: null,
+        stopOutAccountLossPct: null,
+        costAccountDragPct: null,
+        costShareOfRiskPct: null,
+        stopTriggeredOnReveal: false,
+        stopHitBarTime: null,
+      };
+    }
+
+    if (tradeSide === "long" && parsedStop >= freezeBarClose) {
+      return {
+        entryPrice: freezeBarClose,
+        stopPrice: parsedStop,
+        isStopValid: false,
+        stopDirectionError: `做多止损失效位应低于参考入场价 ${formatPrice(freezeBarClose)}`,
+        rawStopDistancePct: null,
+        roundTripCostPct,
+        effectiveStopDistancePct: null,
+        suggestedPositionPct: null,
+        stopOutAccountLossPct: null,
+        costAccountDragPct: null,
+        costShareOfRiskPct: null,
+        stopTriggeredOnReveal: false,
+        stopHitBarTime: null,
+      };
+    }
+    if (tradeSide === "short" && parsedStop <= freezeBarClose) {
+      return {
+        entryPrice: freezeBarClose,
+        stopPrice: parsedStop,
+        isStopValid: false,
+        stopDirectionError: `做空止损失效位应高于参考入场价 ${formatPrice(freezeBarClose)}`,
+        rawStopDistancePct: null,
+        roundTripCostPct,
+        effectiveStopDistancePct: null,
+        suggestedPositionPct: null,
+        stopOutAccountLossPct: null,
+        costAccountDragPct: null,
+        costShareOfRiskPct: null,
+        stopTriggeredOnReveal: false,
+        stopHitBarTime: null,
+      };
+    }
+
+    const rawStopDistancePct =
+      (Math.abs(freezeBarClose - parsedStop) / freezeBarClose) * 100;
+    const effectiveStopDistancePct = rawStopDistancePct + roundTripCostPct;
+    const suggestedPositionPct = Math.min(
+      100,
+      (cleanRiskPct / effectiveStopDistancePct) * 100
+    );
+    const stopOutAccountLossPct =
+      (suggestedPositionPct * effectiveStopDistancePct) / 100;
+    const costAccountDragPct =
+      (suggestedPositionPct * roundTripCostPct) / 100;
+    const costShareOfRiskPct =
+      stopOutAccountLossPct > 0
+        ? (costAccountDragPct / stopOutAccountLossPct) * 100
+        : 0;
+
+    // Check revealed bars (only surfaced in UI once replayFinished is true)
+    let stopTriggeredOnReveal = false;
+    let stopHitBarTime: string | null = null;
+    if (activeTfAnalysis && replayCase && replayFinished) {
+      for (
+        let idx = replayCase.freezeIdx + 1;
+        idx <= Math.min(replayCase.revealEndIdx, activeTfAnalysis.bars.length - 1);
+        idx++
+      ) {
+        const b = activeTfAnalysis.bars[idx];
+        const hit =
+          tradeSide === "long" ? b.low <= parsedStop : b.high >= parsedStop;
+        if (hit) {
+          stopTriggeredOnReveal = true;
+          stopHitBarTime = new Date(b.time * 1000).toISOString().slice(0, 16).replace("T", " ");
+          break;
+        }
+      }
+    }
+
+    return {
+      entryPrice: freezeBarClose,
+      stopPrice: parsedStop,
+      isStopValid: true,
+      stopDirectionError: null,
+      rawStopDistancePct,
+      roundTripCostPct,
+      effectiveStopDistancePct,
+      suggestedPositionPct,
+      stopOutAccountLossPct,
+      costAccountDragPct,
+      costShareOfRiskPct,
+      stopTriggeredOnReveal,
+      stopHitBarTime,
+    };
+  }, [
+    activeTfAnalysis,
+    freezeBarClose,
+    oneWayCostBps,
+    replayCase,
+    replayFinished,
+    riskBudgetPct,
+    stopLossPriceInput,
+    tradeSide,
+  ]);
 
   return (
     <div className="space-y-9">
@@ -739,6 +898,7 @@ export function TechnicalSection({
                           onClick={() => {
                             setReplayCursor(replayCase.freezeIdx);
                             setUserPick(null);
+                            setStopLossPriceInput("");
                           }}
                           className="inline-flex h-9 items-center gap-1 rounded-[6px] border border-control bg-surface px-3 text-[13px] text-ink hover:bg-inset"
                         >
@@ -802,6 +962,229 @@ export function TechnicalSection({
                       />
                     </div>
 
+                    {/* Lightweight Collapsible Pre-Reveal Discipline Bar: Position Sizing, Invalidation & Trading Cost */}
+                    <div className="rounded-[8px] border border-rule bg-surface">
+                      <button
+                        type="button"
+                        onClick={() => setDisciplineBarOpen((v) => !v)}
+                        className="flex w-full flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-left transition hover:bg-inset/60"
+                      >
+                        <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
+                          <Scale className="h-3.5 w-3.5 text-brand" />
+                          <span className="font-semibold text-ink">
+                            揭晓前置纪律：仓位、失效位与交易成本
+                          </span>
+                          <span className="font-numeric text-[11.5px] text-muted">
+                            {disciplineCalc.isStopValid &&
+                            disciplineCalc.stopOutAccountLossPct !== null
+                              ? `建议仓位 ${disciplineCalc.suggestedPositionPct?.toFixed(1)}% · 止损含双边成本将亏总资金 -${disciplineCalc.stopOutAccountLossPct.toFixed(2)}%`
+                              : `风险预算 ${riskBudgetPct.toFixed(1)}% · 单边成本 ${oneWayCostBps} bps（展开设定止损失效位）`}
+                          </span>
+                        </div>
+                        {disciplineBarOpen ? (
+                          <ChevronUp className="h-4 w-4 text-muted" />
+                        ) : (
+                          <ChevronDown className="h-4 w-4 text-muted" />
+                        )}
+                      </button>
+
+                      {disciplineBarOpen && (
+                        <div className="space-y-3 border-t border-rule px-3.5 py-3 text-[12.5px]">
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                            <div className="space-y-1">
+                              <span className="text-[11.5px] font-medium text-muted">
+                                计划方向 & 冻结参考价
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <div className="inline-flex rounded-[5px] border border-control bg-paper p-0.5 text-[11.5px]">
+                                  {(
+                                    [
+                                      ["long", "做多"],
+                                      ["short", "做空"],
+                                    ] as const
+                                  ).map(([side, label]) => (
+                                    <button
+                                      key={side}
+                                      type="button"
+                                      onClick={() => setTradeSide(side)}
+                                      className={`rounded-[4px] px-2 py-0.5 font-medium transition ${
+                                        tradeSide === side
+                                          ? "bg-brand text-on-brand"
+                                          : "text-muted hover:text-ink"
+                                      }`}
+                                    >
+                                      {label}
+                                    </button>
+                                  ))}
+                                </div>
+                                <span className="font-numeric font-semibold text-ink">
+                                  {freezeBarClose !== null
+                                    ? formatPrice(freezeBarClose)
+                                    : "—"}
+                                </span>
+                              </div>
+                            </div>
+
+                            <label className="space-y-1">
+                              <div className="flex justify-between text-[11.5px]">
+                                <span className="font-medium text-muted">
+                                  单笔风险占比上限 (%)
+                                </span>
+                                <span className="font-numeric font-semibold text-brand">
+                                  {riskBudgetPct.toFixed(1)}%
+                                </span>
+                              </div>
+                              <input
+                                type="number"
+                                min={0.1}
+                                max={10}
+                                step={0.25}
+                                value={riskBudgetPct}
+                                onChange={(e) =>
+                                  setRiskBudgetPct(
+                                    Math.max(0.1, Number(e.target.value) || 0.5)
+                                  )
+                                }
+                                className="font-numeric h-8 w-full rounded-[5px] border border-control bg-paper px-2.5 text-[12.5px] text-ink"
+                              />
+                            </label>
+
+                            <label className="space-y-1">
+                              <div className="flex items-center justify-between text-[11.5px]">
+                                <span className="font-medium text-muted">
+                                  止损失效价位
+                                </span>
+                                {freezeBarClose !== null && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const suggested =
+                                        tradeSide === "long"
+                                          ? freezeBarClose * 0.985
+                                          : freezeBarClose * 1.015;
+                                      setStopLossPriceInput(
+                                        suggested.toFixed(
+                                          freezeBarClose >= 100 ? 2 : 3
+                                        )
+                                      );
+                                    }}
+                                    className="text-[11px] font-medium text-brand hover:underline"
+                                  >
+                                    速填 ±1.5%
+                                  </button>
+                                )}
+                              </div>
+                              <input
+                                type="number"
+                                step="any"
+                                value={stopLossPriceInput}
+                                onChange={(e) =>
+                                  setStopLossPriceInput(e.target.value)
+                                }
+                                placeholder={
+                                  freezeBarClose !== null
+                                    ? `例：${formatPrice(
+                                        tradeSide === "long"
+                                          ? freezeBarClose * 0.985
+                                          : freezeBarClose * 1.015
+                                      )}`
+                                    : "输入失效价位"
+                                }
+                                className="font-numeric h-8 w-full rounded-[5px] border border-control bg-paper px-2.5 text-[12.5px] text-ink"
+                              />
+                            </label>
+
+                            <label className="space-y-1">
+                              <div className="flex justify-between text-[11.5px]">
+                                <span className="font-medium text-muted">
+                                  单边滑点+手续费 (bps)
+                                </span>
+                                <span className="font-numeric text-muted">
+                                  双边 {(oneWayCostBps * 2).toFixed(0)} bps
+                                </span>
+                              </div>
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                step={1}
+                                value={oneWayCostBps}
+                                onChange={(e) =>
+                                  setOneWayCostBps(
+                                    Math.max(0, Number(e.target.value) || 0)
+                                  )
+                                }
+                                className="font-numeric h-8 w-full rounded-[5px] border border-control bg-paper px-2.5 text-[12.5px] text-ink"
+                              />
+                            </label>
+                          </div>
+
+                          {disciplineCalc.stopDirectionError ? (
+                            <div className="rounded-[6px] bg-caution-wash px-3 py-2 text-[12px] text-caution">
+                              {disciplineCalc.stopDirectionError}
+                            </div>
+                          ) : disciplineCalc.isStopValid &&
+                            disciplineCalc.rawStopDistancePct !== null &&
+                            disciplineCalc.suggestedPositionPct !== null &&
+                            disciplineCalc.stopOutAccountLossPct !== null &&
+                            disciplineCalc.costAccountDragPct !== null &&
+                            disciplineCalc.costShareOfRiskPct !== null ? (
+                            <div className="grid grid-cols-2 gap-2 rounded-[6px] bg-inset p-3 sm:grid-cols-4 font-numeric">
+                              <div>
+                                <div className="text-[11px] text-muted">
+                                  价格止损距离
+                                </div>
+                                <div className="font-semibold text-ink">
+                                  {disciplineCalc.rawStopDistancePct.toFixed(2)}%
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[11px] text-muted">
+                                  反推最大仓位（无杠杆）
+                                </div>
+                                <div className="font-semibold text-brand">
+                                  {disciplineCalc.suggestedPositionPct.toFixed(1)}%
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[11px] text-muted">
+                                  若止损 · 亏总资金
+                                </div>
+                                <div className="font-bold text-danger">
+                                  -{disciplineCalc.stopOutAccountLossPct.toFixed(2)}%
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[11px] text-muted">
+                                  其中双边成本摩擦
+                                </div>
+                                <div
+                                  className={`font-semibold ${
+                                    disciplineCalc.costShareOfRiskPct >= 15
+                                      ? "text-caution"
+                                      : "text-ink"
+                                  }`}
+                                >
+                                  -{disciplineCalc.costAccountDragPct.toFixed(2)}%（占风险{" "}
+                                  {disciplineCalc.costShareOfRiskPct.toFixed(0)}%）
+                                </div>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="text-[12px] text-muted">
+                              输入「止损失效价位」后，自动核算含双边滑点/手续费的最大仓位与止损总资金回撤。
+                            </div>
+                          )}
+
+                          {riskBudgetPct > 2 && (
+                            <div className="rounded-[6px] bg-caution-wash px-3 py-1.5 text-[11.5px] text-caution">
+                              纪律提醒：单笔风险预算高于 2% 时，连续 5 次止损就会导致账户回撤超 10%，新手建议控制在 0.5%–1.5%。
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
                     {replayFinished && (
                       <div className="space-y-3 rounded-[8px] border border-rule bg-surface p-4">
                         <div className="flex flex-wrap items-center gap-2">
@@ -823,6 +1206,53 @@ export function TechnicalSection({
                         <div className="rounded-[6px] bg-caution-wash px-3.5 py-2.5 text-[13.5px] text-caution">
                           <strong>标准失效条件参考：</strong>
                           {replayCase.invalidationRule}
+                        </div>
+
+                        {/* Post-Reveal Position & Cost Discipline Review */}
+                        <div className="rounded-[6px] border border-rule bg-inset px-3.5 py-2.5 text-[12.5px] leading-[1.65] text-ink space-y-1">
+                          <div className="font-semibold text-brand">
+                            仓位、失效位与交易成本复盘：
+                          </div>
+                          {disciplineCalc.isStopValid &&
+                          disciplineCalc.stopPrice !== null &&
+                          disciplineCalc.stopOutAccountLossPct !== null ? (
+                            <p>
+                              你预设的{tradeSide === "long" ? "做多" : "做空"}失效位为{" "}
+                              <span className="font-numeric font-semibold">
+                                {formatPrice(disciplineCalc.stopPrice)}
+                              </span>
+                              （对应仓位{" "}
+                              <span className="font-numeric font-semibold">
+                                {disciplineCalc.suggestedPositionPct?.toFixed(1)}%
+                              </span>
+                              ，双边成本{" "}
+                              <span className="font-numeric">
+                                {(oneWayCostBps * 2).toFixed(0)} bps
+                              </span>
+                              ）。
+                              {disciplineCalc.stopTriggeredOnReveal ? (
+                                <span className="font-semibold text-danger">
+                                  后续揭晓 K 线在 {disciplineCalc.stopHitBarTime} 触及该失效位：按前置纪律止损，本次总资金可控回撤约{" "}
+                                  -{disciplineCalc.stopOutAccountLossPct.toFixed(2)}%
+                                  （含摩擦 -{disciplineCalc.costAccountDragPct?.toFixed(2)}%），避免了扛单演变为深度亏损。
+                                </span>
+                              ) : (
+                                <span className="font-semibold text-brand">
+                                  后续揭晓区间内未触及你的止损失效位；记住：止损单存在的意义不是预测不触发，而是确保即便触发，账户损失也锁死在 -
+                                  {disciplineCalc.stopOutAccountLossPct.toFixed(2)}% 内。
+                                </span>
+                              )}
+                            </p>
+                          ) : (
+                            <p className="text-muted">
+                              本次盲测未预先填写数字止损失效位。真实交易中，若揭晓前未算清“若看错会亏总资金多少 + 双边滑点摩擦”，即使看图胜率高，一次无保护反向波动也足以抹平多笔盈利。
+                            </p>
+                          )}
+                          {userInvalidationNote.trim() && (
+                            <div className="text-[12px] text-muted">
+                              你写下的文字失效条件：「{userInvalidationNote.trim()}」
+                            </div>
+                          )}
                         </div>
                       </div>
                     )}
