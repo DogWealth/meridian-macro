@@ -21,6 +21,9 @@ export interface PersonalLearningState {
     plainText: string;
     baseCurrency: "CNY" | "USD";
   } | null;
+  spacedReviews?: Record<string, unknown>;
+  savedValuations?: unknown[];
+  rebalanceLogs?: unknown[];
 }
 
 const DATA_DIR = path.join(process.cwd(), ".data");
@@ -60,6 +63,16 @@ export async function readPersonalState(): Promise<PersonalLearningState | null>
           ? parsed.transferDrafts
           : {},
       allocationCharter: parsed.allocationCharter ?? null,
+      spacedReviews:
+        parsed.spacedReviews && typeof parsed.spacedReviews === "object"
+          ? (parsed.spacedReviews as Record<string, unknown>)
+          : {},
+      savedValuations: Array.isArray(parsed.savedValuations)
+        ? parsed.savedValuations
+        : [],
+      rebalanceLogs: Array.isArray(parsed.rebalanceLogs)
+        ? parsed.rebalanceLogs
+        : [],
     };
   } catch {
     return null;
@@ -104,6 +117,18 @@ export async function savePersonalState(
         patch.allocationCharter !== undefined
           ? patch.allocationCharter
           : existing.allocationCharter,
+      spacedReviews:
+        patch.spacedReviews !== undefined
+          ? { ...(existing.spacedReviews ?? {}), ...patch.spacedReviews }
+          : existing.spacedReviews ?? {},
+      savedValuations:
+        patch.savedValuations !== undefined
+          ? patch.savedValuations
+          : existing.savedValuations ?? [],
+      rebalanceLogs:
+        patch.rebalanceLogs !== undefined
+          ? patch.rebalanceLogs
+          : existing.rebalanceLogs ?? [],
     };
 
     await fs.mkdir(DATA_DIR, { recursive: true });
