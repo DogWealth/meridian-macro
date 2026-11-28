@@ -48,10 +48,9 @@ import {
   type HistoricalRegimeId,
   type HistoricalRegimeReplayResult,
 } from "@/lib/historical-regimes";
-import {
-  HOUSEHOLD_INPUT_STORAGE_KEY,
-  REBALANCE_LOGS_STORAGE_KEY,
-} from "@/lib/portfolio-context";
+import { HOUSEHOLD_INPUT_STORAGE_KEY } from "@/lib/portfolio-context";
+import type { SavedCharterRecord } from "@/lib/personal-learning-sync";
+import { usePersonalStorage } from "./usePersonalStorage";
 import {
   QUANTIFIED_LEDGER_CASES,
   WORLD_LEDGER_SECTORS,
@@ -69,13 +68,7 @@ export interface AllocationLabPanelProps {
 type SubView = "household" | "world_ledger";
 
 const STORAGE_KEY_STATE = HOUSEHOLD_INPUT_STORAGE_KEY;
-const STORAGE_KEY_CHARTER = "dailydesk:allocation-charter:v1";
-
-interface SavedCharterRecord {
-  savedAt: string;
-  plainText: string;
-  baseCurrency: BaseCurrency;
-}
+const EMPTY_REBALANCE_LOGS: RebalanceExecutionLog[] = [];
 
 const ASSET_SLIDER_META: Array<{
   key: keyof AssetWeights;
@@ -147,7 +140,7 @@ export function AllocationLabPanel({
   >({});
   const [copiedCharter, setCopiedCharter] = useState<boolean>(false);
   const [savedCharterMeta, setSavedCharterMeta] =
-    useState<SavedCharterRecord | null>(null);
+    usePersonalStorage<SavedCharterRecord | null>("allocationCharter", null);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
 
   // World Ledger State (guard against retry loop on upstream error)
@@ -185,9 +178,7 @@ export function AllocationLabPanel({
     d.setDate(d.getDate() + 30);
     return d.toISOString().slice(0, 10);
   });
-  const [rebalanceLogs, setRebalanceLogs] = useState<RebalanceExecutionLog[]>(
-    []
-  );
+  const [rebalanceLogs, setRebalanceLogs] = usePersonalStorage("rebalanceLogs", EMPTY_REBALANCE_LOGS);
   const [rebalanceFeedback, setRebalanceFeedback] = useState<string | null>(
     null
   );
@@ -200,7 +191,7 @@ export function AllocationLabPanel({
     QUANTIFIED_LEDGER_CASES[0].variants[0].id
   );
 
-  // Hydrate saved state / charter / rebalance logs from localStorage on client mount
+  // Restore the current device's household inputs.
   useEffect(() => {
     const savedInput = readLocalStorage<HouseholdAllocationInput | null>(
       STORAGE_KEY_STATE,
@@ -224,20 +215,6 @@ export function AllocationLabPanel({
           hydrated.weights
         )
       );
-    }
-    const savedCharter = readLocalStorage<SavedCharterRecord | null>(
-      STORAGE_KEY_CHARTER,
-      null
-    );
-    if (savedCharter?.plainText) {
-      setSavedCharterMeta(savedCharter);
-    }
-    const savedLogs = readLocalStorage<RebalanceExecutionLog[]>(
-      REBALANCE_LOGS_STORAGE_KEY,
-      []
-    );
-    if (Array.isArray(savedLogs)) {
-      setRebalanceLogs(savedLogs);
     }
   }, []);
 
@@ -442,24 +419,16 @@ export function AllocationLabPanel({
   }, [result.disciplineCharter.plainText]);
 
   const handleSaveToLocal = useCallback(() => {
-    // Include portfolio-context.ts compatible aliases so cross-module readers (ValuationLabPanel) see exact investableAssets & fee
-    writeLocalStorage(STORAGE_KEY_STATE, {
-      ...input,
-      emergencyMonths: input.emergencyMonthsTarget,
-      nearTermExpenseAmount: input.nearTermObligations1to3Y,
-      nearTermExpenseCurrency: input.nearTermObligationCurrency,
-      annualFeePct: Number((input.annualFeeBps / 100).toFixed(2)),
-    });
+    writeLocalStorage(STORAGE_KEY_STATE, input);
     const record: SavedCharterRecord = {
-      savedAt: new Date().toLocaleString("zh-CN", { hour12: false }),
+      savedAt: new Date().toISOString(),
       plainText: result.disciplineCharter.plainText,
       baseCurrency: input.baseCurrency,
     };
-    writeLocalStorage(STORAGE_KEY_CHARTER, record);
-    setSavedCharterMeta(record);
-    setSaveFeedback("已保存当前参数与再平衡纪律条款至本机浏览器。");
+    setSavedCharterMeta(() => record);
+    setSaveFeedback("已保存参数与纪律条款。解锁后会同步纪律条款。");
     setTimeout(() => setSaveFeedback(null), 3000);
-  }, [input, result.disciplineCharter.plainText]);
+  }, [input, result.disciplineCharter.plainText, setSavedCharterMeta]);
 
   const handleSyncHoldingsFromInvestable = useCallback(() => {
     setActualHoldings(
@@ -496,8 +465,13 @@ export function AllocationLabPanel({
           `${r.label} +${formatCurrencyAmount(r.suggestedContributionAmount, result.input.baseCurrency)}`
       )
       .join(" / ");
+    const trades = rebalancePlan.status === "needs_sell_rebalance"
+      ? rebalancePlan.rows.filter((r) => r.residualRebalanceTradeAmount !== 0).map((r) =>
+          `${r.residualRebalanceTradeAmount > 0 ? "买" : "卖"}${r.label} ${formatCurrencyAmount(Math.abs(r.residualRebalanceTradeAmount), result.input.baseCurrency)}`
+        ).join(" / ")
+      : "";
     const entry: RebalanceExecutionLog = {
-      id: `rebal-${Date.now()}`,
+      id: `rebal-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       recordedAt: new Date().toISOString(),
       dateLabel: new Date().toISOString().slice(0, 10),
       baseCurrency: result.input.baseCurrency,
@@ -507,36 +481,32 @@ export function AllocationLabPanel({
       maxDeviationBeforePct: rebalancePlan.maxAbsDeviationBeforePct,
       maxDeviationAfterPct: rebalancePlan.maxAbsDeviationAfterContributionPct,
       status: rebalancePlan.status,
-      actionSummary: topAlloc || "本月无新增投入，仅记录偏离核对",
+      actionSummary: [topAlloc, trades].filter(Boolean).join(" · ") || "本月仅记录偏离核对",
       reasonNote:
         rebalanceReasonNote.trim() ||
         (rebalanceDecision === "executed"
-          ? "按月度新增补缺口纪律执行，避免频繁卖出产生税费摩擦。"
+          ? "执行本次投入与再平衡计划。"
           : "暂缓调仓，留待下次检查日复核偏离情况。"),
       nextCheckDate: nextCheckDate || new Date().toISOString().slice(0, 10),
     };
-    const nextLogs = [entry, ...rebalanceLogs].slice(0, 50);
-    setRebalanceLogs(nextLogs);
-    writeLocalStorage(REBALANCE_LOGS_STORAGE_KEY, nextLogs);
+    setRebalanceLogs((prev) => [entry, ...prev].slice(0, 50));
     setRebalanceReasonNote("");
-    setRebalanceFeedback("已记入本机再平衡执行台账（可在设置中同步云端）。");
+    setRebalanceFeedback("已记入再平衡台账。解锁后自动同步。");
     setTimeout(() => setRebalanceFeedback(null), 3000);
   }, [
     nextCheckDate,
     rebalanceDecision,
-    rebalanceLogs,
     rebalancePlan,
     rebalanceReasonNote,
     result.input.baseCurrency,
+    setRebalanceLogs,
   ]);
 
   const handleDeleteRebalanceLog = useCallback(
     (logId: string) => {
-      const nextLogs = rebalanceLogs.filter((l) => l.id !== logId);
-      setRebalanceLogs(nextLogs);
-      writeLocalStorage(REBALANCE_LOGS_STORAGE_KEY, nextLogs);
+      setRebalanceLogs((prev) => prev.filter((l) => l.id !== logId));
     },
-    [rebalanceLogs]
+    [setRebalanceLogs]
   );
 
   const handleResetDefault = useCallback(() => {
@@ -1184,7 +1154,7 @@ export function AllocationLabPanel({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div className="rounded-[8px] border border-brand/30 bg-brand-wash/60 p-3.5">
                 <div className="text-[11.5px] font-medium text-brand">
-                  你的组合 · 真实路径峰谷最大回撤
+                  你的组合 · 日度收盘最大回撤
                 </div>
                 <div className="font-numeric mt-1 text-[20px] font-bold text-danger">
                   {regimeReplay.portfolio.maxDrawdownPct.toFixed(1)}%
@@ -1266,6 +1236,14 @@ export function AllocationLabPanel({
             {/* Pure React Lightweight SVG Path Chart */}
             <HistoricalRegimeChart replay={regimeReplay} />
 
+            <p className="text-[13px] text-muted">
+              SPY 与 TLT 的{ccy}月度收益相关系数为{" "}
+              <strong className="font-numeric text-ink">
+                {regimeReplay.stockBondCorrelation?.toFixed(2) ?? "—"}
+              </strong>
+              {" "}（{regimeReplay.correlationMonths} 个月）。
+            </p>
+
             <div className="rounded-[8px] border border-rule bg-paper px-4 py-3 text-[13px] leading-[1.68] text-ink space-y-1">
               <div>
                 <strong className="text-brand">路径复盘结论：</strong>
@@ -1305,7 +1283,7 @@ export function AllocationLabPanel({
                   <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
                     {regimeReplay.regime.proxies.map((px) => (
                       <div
-                        key={px.key}
+                        key={px.label}
                         className="rounded-[6px] bg-paper px-3 py-2 border border-rule/70"
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -1319,12 +1297,29 @@ export function AllocationLabPanel({
                         <div className="mt-0.5 text-[11.5px] text-muted">
                           {px.methodology}
                         </div>
+                        {px.links.length > 0 && (
+                          <div className="mt-1 flex flex-wrap gap-3">
+                            {px.links.map((link) => (
+                              <a key={link.url} href={link.url} target="_blank" rel="noreferrer" className="text-brand underline">
+                                {link.label} 历史数据
+                              </a>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
                   <div className="text-[11px] text-muted">
                     {regimeReplay.regime.disclaimer}
                   </div>
+                  <ul className="space-y-1 text-[12px] text-muted">
+                    {regimeReplay.series.filter((point) => point.eventNote).map((point) => (
+                      <li key={point.date}>
+                        <time className="font-numeric text-ink" dateTime={point.date}>{point.date}</time>{" "}
+                        {point.eventNote}
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               )}
             </div>
@@ -1563,7 +1558,7 @@ export function AllocationLabPanel({
                 <span className="font-numeric text-[12px] text-muted">
                   生成日期：{result.disciplineCharter.generatedAtDate}
                   {savedCharterMeta
-                    ? ` · 本机存档于 ${savedCharterMeta.savedAt}`
+                    ? ` · 已存档 ${savedCharterMeta.savedAt.slice(0, 10)}`
                     : ""}
                 </span>
               </div>
@@ -2198,7 +2193,7 @@ export function AllocationLabPanel({
                 </h2>
               </div>
 
-              <div className="inline-flex rounded-[8px] border border-control bg-paper p-1 self-start lg:self-auto">
+              <div className="flex flex-wrap rounded-[8px] border border-control bg-paper p-1 self-start lg:self-auto">
                 {QUANTIFIED_LEDGER_CASES.map((c) => (
                   <button
                     key={c.id}
@@ -2213,9 +2208,7 @@ export function AllocationLabPanel({
                         : "text-muted hover:text-ink"
                     }`}
                   >
-                    {c.region === "US"
-                      ? "美国 · $1,000亿发债与TGA"
-                      : "中国 · ¥10,000亿国债与降准"}
+                    {c.shortTitle}
                   </button>
                 ))}
               </div>
@@ -2425,7 +2418,12 @@ export function AllocationLabPanel({
               </table>
             </div>
             <div className="text-[11.5px] text-muted">
-              口径说明：{activeQuantCase.scaleDescription}。复式记账恒等式保证每笔金融债权同时在对手方记为等额负债或资产置换。
+              {activeQuantCase.scaleDescription}
+              {activeQuantCase.source && (
+                <a href={activeQuantCase.source.url} target="_blank" rel="noreferrer" className="ml-2 text-brand underline">
+                  {activeQuantCase.source.label}
+                </a>
+              )}
             </div>
           </section>
 
@@ -2600,7 +2598,9 @@ function HistoricalRegimeChart({
   const yTicks = [minVal, Math.round((minVal + maxVal) / 2), 100, maxVal].filter(
     (v, i, arr) => arr.indexOf(v) === i
   );
-  const labelStride = pts.length > 10 ? 2 : 1;
+  const labelIndices = Array.from({ length: 7 }, (_, i) =>
+    Math.round(i * (pts.length - 1) / 6)
+  );
 
   return (
     <div className="rounded-[8px] border border-rule bg-paper p-3.5 space-y-2.5">
@@ -2710,10 +2710,8 @@ function HistoricalRegimeChart({
         )}
 
         {/* X-axis Labels */}
-        {pts.map((p, idx) => {
-          if (idx !== 0 && idx !== pts.length - 1 && idx % labelStride !== 0) {
-            return null;
-          }
+        {labelIndices.map((idx) => {
+          const p = pts[idx];
           return (
             <text
               key={p.date}

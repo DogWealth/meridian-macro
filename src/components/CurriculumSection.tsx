@@ -24,17 +24,9 @@ import type {
   CurriculumModuleId,
   StandingCurriculumChapter,
 } from "@/lib/curriculum-store";
-import { SPACED_REVIEWS_STORAGE_KEY } from "@/lib/portfolio-context";
+import type { SpacedReviewRecord } from "@/lib/personal-learning-sync";
+import { usePersonalStorage } from "./usePersonalStorage";
 import { PrimerSection, type CrossNavigationTarget } from "./PrimerSection";
-
-export interface SpacedReviewRecord {
-  chapterKey: string;
-  chapterTitle: string;
-  firstCompletedAt: string;
-  dueAt: string;
-  delayedCompletedAt?: string;
-  delayedDraft?: string;
-}
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -48,7 +40,8 @@ export interface CurriculumSectionProps {
   onJumpToTarget: (target: CrossNavigationTarget) => void;
 }
 
-const TRANSFER_DRAFTS_KEY = "dailydesk:transfer-drafts:v1";
+const EMPTY_DRAFTS: Record<string, string> = {};
+const EMPTY_REVIEWS: Record<string, SpacedReviewRecord> = {};
 
 export function CurriculumSection({
   briefings,
@@ -59,7 +52,8 @@ export function CurriculumSection({
   onToggleMastered,
   onJumpToTarget,
 }: CurriculumSectionProps) {
-  const isChapterDeepLink = Boolean(highlightAnchorId?.startsWith("chapter:"));
+  const isReviewDeepLink = highlightAnchorId?.startsWith("review:") ?? false;
+  const isChapterDeepLink = Boolean(highlightAnchorId?.startsWith("chapter:")) || isReviewDeepLink;
   const [subView, setSubView] = useState<"spine" | "primer">(
     highlightAnchorId && !isChapterDeepLink ? "primer" : "spine"
   );
@@ -71,17 +65,14 @@ export function CurriculumSection({
     CurriculumModuleId | "all"
   >("all");
   const [selectedChapterKey, setSelectedChapterKey] = useState<string>(() =>
-    highlightAnchorId?.startsWith("chapter:")
-      ? highlightAnchorId.slice("chapter:".length)
+    isChapterDeepLink && highlightAnchorId
+      ? highlightAnchorId.slice(highlightAnchorId.indexOf(":") + 1)
       : "inflation-slowdown-real-rates"
   );
   const [userPickedChapter, setUserPickedChapter] = useState(isChapterDeepLink);
 
-  // Interactive transfer question state keyed by chapterKey (persisted to localStorage!)
-  const [transferDrafts, setTransferDrafts] = useState<Record<string, string>>(
-    {}
-  );
-  const [draftsHydrated, setDraftsHydrated] = useState(false);
+  const [transferDrafts, setTransferDrafts] =
+    usePersonalStorage("transferDrafts", EMPTY_DRAFTS);
   const [transferHintsOpen, setTransferHintsOpen] = useState<
     Record<string, boolean>
   >({});
@@ -89,11 +80,8 @@ export function CurriculumSection({
     Record<string, boolean>
   >({});
 
-  // Spaced Transfer Review (隔周换素材复答) persisted under SPACED_REVIEWS_STORAGE_KEY
-  const [spacedReviews, setSpacedReviews] = useState<
-    Record<string, SpacedReviewRecord>
-  >({});
-  const [reviewsHydrated, setReviewsHydrated] = useState(false);
+  const [spacedReviews, setSpacedReviews] =
+    usePersonalStorage("spacedReviews", EMPTY_REVIEWS);
   const [delayedOpenMap, setDelayedOpenMap] = useState<Record<string, boolean>>(
     {}
   );
@@ -103,44 +91,6 @@ export function CurriculumSection({
   const [delayedRevealedMap, setDelayedRevealedMap] = useState<
     Record<string, boolean>
   >({});
-
-  // Hydrate transfer question drafts & spaced reviews from localStorage on mount
-  useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(TRANSFER_DRAFTS_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === "object") {
-          setTransferDrafts(parsed as Record<string, string>);
-        }
-      }
-      const rawReviews = window.localStorage.getItem(SPACED_REVIEWS_STORAGE_KEY);
-      if (rawReviews) {
-        const parsedReviews = JSON.parse(rawReviews);
-        if (parsedReviews && typeof parsedReviews === "object") {
-          setSpacedReviews(parsedReviews as Record<string, SpacedReviewRecord>);
-        }
-      }
-    } catch {
-      // ignore localStorage read errors
-    } finally {
-      setDraftsHydrated(true);
-      setReviewsHydrated(true);
-    }
-  }, []);
-
-  // Persist spaced reviews to localStorage
-  useEffect(() => {
-    if (!reviewsHydrated) return;
-    try {
-      window.localStorage.setItem(
-        SPACED_REVIEWS_STORAGE_KEY,
-        JSON.stringify(spacedReviews)
-      );
-    } catch {
-      // ignore localStorage write errors
-    }
-  }, [spacedReviews, reviewsHydrated]);
 
   const scheduleSpacedReview = useCallback(
     (ch: StandingCurriculumChapter) => {
@@ -162,51 +112,34 @@ export function CurriculumSection({
         };
       });
     },
-    []
+    [setSpacedReviews]
   );
 
   const updateDelayedDraft = useCallback(
-    (ch: StandingCurriculumChapter, text: string) => {
-      const now = new Date();
+    (chapterKey: string, text: string) => {
       setSpacedReviews((prev) => {
-        const existing = prev[ch.chapterKey];
-        return {
-          ...prev,
-          [ch.chapterKey]: {
-            chapterKey: ch.chapterKey,
-            chapterTitle: ch.title,
-            firstCompletedAt: existing?.firstCompletedAt ?? now.toISOString(),
-            dueAt:
-              existing?.dueAt ??
-              new Date(now.getTime() + SEVEN_DAYS_MS).toISOString(),
-            delayedCompletedAt: existing?.delayedCompletedAt,
-            delayedDraft: text,
-          },
-        };
+        const existing = prev[chapterKey];
+        if (!existing || existing.delayedCompletedAt) return prev;
+        return { ...prev, [chapterKey]: { ...existing, delayedDraft: text } };
       });
     },
-    []
+    [setSpacedReviews]
   );
 
   const markDelayedReviewComplete = useCallback(
-    (ch: StandingCurriculumChapter) => {
-      const nowIso = new Date().toISOString();
+    (chapterKey: string) => {
       setSpacedReviews((prev) => {
-        const existing = prev[ch.chapterKey];
+        const existing = prev[chapterKey];
+        const now = new Date();
+        if (!existing?.delayedDraft?.trim() || existing.delayedCompletedAt ||
+            Date.parse(existing.dueAt) > now.getTime()) return prev;
         return {
           ...prev,
-          [ch.chapterKey]: {
-            chapterKey: ch.chapterKey,
-            chapterTitle: ch.title,
-            firstCompletedAt: existing?.firstCompletedAt ?? nowIso,
-            dueAt: existing?.dueAt ?? nowIso,
-            delayedDraft: existing?.delayedDraft ?? "",
-            delayedCompletedAt: nowIso,
-          },
+          [chapterKey]: { ...existing, delayedCompletedAt: now.toISOString() },
         };
       });
     },
-    []
+    [setSpacedReviews]
   );
 
   const spacedQueueSummary = useMemo(() => {
@@ -237,36 +170,25 @@ export function CurriculumSection({
     setUserPickedChapter(true);
     setDelayedOpenMap((prev) => ({ ...prev, [chapterKey]: true }));
     window.setTimeout(() => {
-      const el = document.getElementById("delayed-transfer-card");
+      const el = document.getElementById("review:" + chapterKey);
       if (el) {
         el.scrollIntoView({ behavior: "smooth", block: "center" });
       }
     }, 100);
   };
 
-  // Persist transfer question drafts to localStorage
-  useEffect(() => {
-    if (!draftsHydrated) return;
-    try {
-      window.localStorage.setItem(
-        TRANSFER_DRAFTS_KEY,
-        JSON.stringify(transferDrafts)
-      );
-    } catch {
-      // ignore localStorage write errors
-    }
-  }, [transferDrafts, draftsHydrated]);
-
   // Handle deep-link anchors: "chapter:<key>" stays in spine & selects that chapter; other anchors jump to primer
   useEffect(() => {
     if (!highlightAnchorId) return;
-    if (highlightAnchorId.startsWith("chapter:")) {
-      const targetKey = highlightAnchorId.slice("chapter:".length).trim();
+    const openReview = highlightAnchorId.startsWith("review:");
+    if (openReview || highlightAnchorId.startsWith("chapter:")) {
+      const targetKey = highlightAnchorId.slice(highlightAnchorId.indexOf(":") + 1).trim();
       if (targetKey) {
         setSubView("spine");
         setSelectedModuleId("all");
         setSelectedChapterKey(targetKey);
         setUserPickedChapter(true);
+        if (openReview) setDelayedOpenMap((prev) => ({ ...prev, [targetKey]: true }));
       }
       return;
     }
@@ -522,11 +444,11 @@ export function CurriculumSection({
                     待复答 {spacedQueueSummary.pendingCount}
                   </span>
                   <span className="font-numeric rounded-[4px] bg-inset px-2 py-0.5 text-[12px] text-muted">
-                    已通过 {spacedQueueSummary.completed.length}
+                    已复答 {spacedQueueSummary.completed.length}
                   </span>
                 </div>
 
-                {activeChapter?.delayedTransferQuestion && (
+                {activeChapter?.delayedTransferQuestion && spacedReviews[activeChapter.chapterKey] && (
                   <button
                     type="button"
                     onClick={() => jumpToDelayedReview(activeChapter.chapterKey)}
@@ -1193,6 +1115,7 @@ export function CurriculumSection({
 
                           <button
                             type="button"
+                            disabled={!transferDrafts[activeChapter.chapterKey]?.trim() && !transferRevealed[activeChapter.chapterKey]}
                             onClick={() => {
                               const nextVal =
                                 !transferRevealed[activeChapter.chapterKey];
@@ -1202,13 +1125,15 @@ export function CurriculumSection({
                               }));
                               if (nextVal) {
                                 scheduleSpacedReview(activeChapter);
+                                const completionId = "chapter:" + activeChapter.chapterKey;
+                                if (!masteredLessonIds.includes(completionId)) onToggleMastered(completionId);
                               }
                             }}
-                            className="inline-flex min-h-[38px] items-center rounded-[6px] bg-brand px-4 text-[13px] font-medium text-on-brand transition hover:bg-brand-hover"
+                            className="inline-flex min-h-[38px] items-center rounded-[6px] bg-brand px-4 text-[13px] font-medium text-on-brand transition hover:bg-brand-hover disabled:opacity-45"
                           >
                             {transferRevealed[activeChapter.chapterKey]
                               ? "收起迁移解析"
-                              : "揭晓参考解析（自动排入 7 日复答）"}
+                              : "提交迁移题并看解析"}
                           </button>
                         </div>
 
@@ -1241,7 +1166,7 @@ export function CurriculumSection({
                     </section>
 
                     {/* Delayed Spaced Transfer Review (隔周换素材迁移复答) */}
-                    {activeChapter.delayedTransferQuestion && (() => {
+                    {activeChapter.delayedTransferQuestion && spacedReviews[activeChapter.chapterKey] && (() => {
                       const dq = activeChapter.delayedTransferQuestion;
                       const reviewRec = spacedReviews[activeChapter.chapterKey];
                       const isDelayedOpen = Boolean(
@@ -1267,7 +1192,7 @@ export function CurriculumSection({
 
                       return (
                         <section
-                          id="delayed-transfer-card"
+                          id={"review:" + activeChapter.chapterKey}
                           className="scroll-mt-24 rounded-[10px] border border-brand/35 bg-inset/75 p-6"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1279,7 +1204,7 @@ export function CurriculumSection({
                                 </span>
                                 {isDelayedDone ? (
                                   <span className="rounded-[4px] bg-brand-wash px-2 py-0.5 font-semibold text-brand">
-                                    已通过隔周复答 ✓
+                                    已完成隔周复答
                                   </span>
                                 ) : isDueNow ? (
                                   <span className="rounded-[4px] bg-caution-wash px-2 py-0.5 font-semibold text-caution">
@@ -1287,7 +1212,7 @@ export function CurriculumSection({
                                   </span>
                                 ) : reviewRec ? (
                                   <span className="font-numeric rounded-[4px] bg-surface px-2 py-0.5 text-muted">
-                                    7 日计划：约 {daysLeft} 天后到期（可提前检验）
+                                    约 {daysLeft} 天后可提交复答
                                   </span>
                                 ) : (
                                   <span className="rounded-[4px] bg-surface px-2 py-0.5 text-muted">
@@ -1333,13 +1258,9 @@ export function CurriculumSection({
                               </p>
 
                               <textarea
-                                value={reviewRec?.delayedDraft ?? ""}
-                                onChange={(e) =>
-                                  updateDelayedDraft(
-                                    activeChapter,
-                                    e.target.value
-                                  )
-                                }
+                                value={reviewRec.delayedDraft ?? ""}
+                                readOnly={isDelayedDone}
+                                onChange={(e) => updateDelayedDraft(activeChapter.chapterKey, e.target.value)}
                                 rows={3}
                                 placeholder="不翻回上文，用本章核心恒等式与边界条件写下你的跨情境推导（自动持久化）..."
                                 className="w-full rounded-[6px] border border-control bg-surface p-3.5 text-[15px] leading-[1.7] text-ink placeholder:text-muted/70"
@@ -1366,6 +1287,7 @@ export function CurriculumSection({
 
                                 <button
                                   type="button"
+                                  disabled={!isDelayedDone && (!isDueNow || !reviewRec.delayedDraft?.trim())}
                                   onClick={() => {
                                     const nextRev =
                                       !delayedRevealedMap[
@@ -1376,14 +1298,14 @@ export function CurriculumSection({
                                       [activeChapter.chapterKey]: nextRev,
                                     }));
                                     if (nextRev) {
-                                      markDelayedReviewComplete(activeChapter);
+                                      markDelayedReviewComplete(activeChapter.chapterKey);
                                     }
                                   }}
-                                  className="inline-flex min-h-[38px] items-center rounded-[6px] bg-brand px-4 text-[13px] font-medium text-on-brand transition hover:bg-brand-hover"
+                                  className="inline-flex min-h-[38px] items-center rounded-[6px] bg-brand px-4 text-[13px] font-medium text-on-brand transition hover:bg-brand-hover disabled:opacity-45"
                                 >
                                   {delayedRevealedMap[activeChapter.chapterKey]
                                     ? "收起复答解析"
-                                    : "揭晓复答解析 & 标记通过"}
+                                    : isDelayedDone ? "查看复答解析" : "提交复答并看解析"}
                                 </button>
                               </div>
 

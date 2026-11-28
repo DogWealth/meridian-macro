@@ -861,7 +861,8 @@ export function TrackRecordSection({
             return (
               <article
                 key={record.id}
-                className="rounded-[12px] border border-rule bg-surface p-6 sm:p-7"
+                id={`track-record:${record.id}`}
+                className="scroll-mt-24 rounded-[12px] border border-rule bg-surface p-6 sm:p-7 target:border-brand"
               >
                 {/* Card Header */}
                 <div className="flex flex-wrap items-start justify-between gap-3">

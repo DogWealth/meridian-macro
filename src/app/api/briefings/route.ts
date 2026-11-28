@@ -40,6 +40,8 @@ function summarizeBriefing(b: DailyBriefing) {
     assets: b.assets,
     readingMinutes: b.readingMinutes,
     editorialOpenQuestion: b.editorialOpenQuestion,
+    primerChapterKey: b.primerChapter?.chapterKey,
+    primerChapterTitle: b.primerChapter?.title,
     evidenceCount: b.evidence.length,
     evidence: b.evidence.map((ev) => ({
       id: ev.id,

@@ -36,9 +36,24 @@ function validateManualVerificationPayload(
   return null;
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
     const dataset = await listTrackRecords();
+    if (request.nextUrl.searchParams.get("mode") === "summary") {
+      const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format();
+      const due = dataset.records.flatMap((record) => {
+        if (record.status !== "pending") return [];
+        const date = record.dueDate.match(/^\d{4}-\d{2}-\d{2}/)?.[0] ?? record.verifier.eventDate;
+        return date && date <= today ? [{ record, date }] : [];
+      }).sort((a, b) =>
+        Number(a.record.origin === "builtin_demo") - Number(b.record.origin === "builtin_demo") ||
+        a.date.localeCompare(b.date)
+      )[0]?.record;
+      return NextResponse.json(
+        { stats: dataset.stats, dueRecord: due ? { id: due.id, title: due.title } : null },
+        { headers: { "Cache-Control": "no-store" } }
+      );
+    }
     return NextResponse.json(dataset, {
       headers: { "Cache-Control": "no-store" },
     });

@@ -31,6 +31,13 @@ import {
   mergeNewsSources,
 } from "@/lib/default-sources";
 import { readLocalStorage, writeLocalStorage } from "@/lib/format";
+import {
+  acknowledgePersonalStorageChanges,
+  pendingPersonalStorageChanges,
+  restorePersonalStorage,
+  subscribePersonalStorage,
+  type SpacedReviewRecord,
+} from "@/lib/personal-learning-sync";
 import type {
   DailyBriefing,
   DailyEarningsReport,
@@ -51,6 +58,7 @@ import type { PersonalLearningState } from "@/lib/personal-state-store";
 import type { CrossNavigationTarget } from "./PrimerSection";
 import { BriefingSection } from "./BriefingSection";
 import { MacroPulseStrip } from "./MacroPulseStrip";
+import { usePersonalStorage } from "./usePersonalStorage";
 
 function SectionLoadingCard({ label }: { label: string }) {
   return (
@@ -119,10 +127,14 @@ interface BriefingSummaryRow {
   assets?: string[];
   readingMinutes?: number;
   editorialOpenQuestion?: string;
+  primerChapterKey?: string;
+  primerChapterTitle?: string;
   evidence?: DailyBriefing["evidence"];
   verifiedFacts?: DailyBriefing["verifiedFacts"];
   publishedAt: string;
 }
+
+const EMPTY_SPACED_REVIEWS: Record<string, SpacedReviewRecord> = {};
 
 function summaryRowToStub(row: BriefingSummaryRow): DailyBriefing {
   return {
@@ -190,6 +202,9 @@ export function DailyDeskApp() {
   const [trackRecordPending, setTrackRecordPending] = useState<number | null>(
     null
   );
+  const [dueRecord, setDueRecord] = useState<{ id: string; title: string } | null>(null);
+  const [latestChapter, setLatestChapter] = useState<{ key: string; title?: string } | null>(null);
+  const [spacedReviews] = usePersonalStorage("spacedReviews", EMPTY_SPACED_REVIEWS);
 
   // Personal Passcode Lock & Cross-Device Cloud Sync State
   const [authRequired, setAuthRequired] = useState(false);
@@ -200,7 +215,11 @@ export function DailyDeskApp() {
   const [passcodeError, setPasscodeError] = useState<string | null>(null);
   const [unlocking, setUnlocking] = useState(false);
   const [cloudSyncAt, setCloudSyncAt] = useState<string | null>(null);
-  const cloudHydratedRef = useRef(false);
+  const [cloudReady, setCloudReady] = useState(false);
+  const [storageChangeKey, setStorageChangeKey] = useState("");
+  const lastSyncedLegacyRef = useRef("");
+  const cloudWriteQueue = useRef<Promise<void>>(Promise.resolve());
+  const cloudSession = useRef(0);
   const [pendingAnchorId, setPendingAnchorId] = useState<string | null>(null);
   const [highlightAnchorId, setHighlightAnchorId] = useState<string | null>(
     null
@@ -319,6 +338,7 @@ export function DailyDeskApp() {
             setAllocationSubView("world_ledger");
           } else {
             setLabSubTab("earnings");
+            setEarningsViewMode(urlSub === "earnings_daily" ? "daily_lesson" : undefined);
           }
         }
       }
@@ -371,6 +391,7 @@ export function DailyDeskApp() {
               setAllocationSubView("world_ledger");
             } else {
               setLabSubTab("earnings");
+              setEarningsViewMode(urlSub === "earnings_daily" ? "daily_lesson" : undefined);
             }
           }
         }
@@ -383,6 +404,7 @@ export function DailyDeskApp() {
       if (urlHash) {
         setPendingAnchorId(urlHash);
       } else {
+        setPendingAnchorId(null);
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
     };
@@ -416,19 +438,29 @@ export function DailyDeskApp() {
   useEffect(() => {
     if (!pendingAnchorId || briefingsLoading) return;
     const targetId = pendingAnchorId;
-    const timer = window.setTimeout(() => {
+    const observer = new MutationObserver(scrollToTarget);
+    const timeout = window.setTimeout(() => setPendingAnchorId(null), 10_000);
+    function scrollToTarget() {
       const el = document.getElementById(targetId);
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "start" });
-        setHighlightAnchorId(targetId);
-        window.setTimeout(() => {
-          setHighlightAnchorId((prev) => (prev === targetId ? null : prev));
-        }, 2400);
-      }
+      if (!el) return;
+      observer.disconnect();
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+      setHighlightAnchorId(targetId);
       setPendingAnchorId(null);
-    }, 90);
-    return () => window.clearTimeout(timer);
+    }
+    observer.observe(document.body, { childList: true, subtree: true });
+    scrollToTarget();
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(timeout);
+    };
   }, [pendingAnchorId, activeTab, selectedBriefingId, briefingsLoading]);
+
+  useEffect(() => {
+    if (!highlightAnchorId) return;
+    const timer = window.setTimeout(() => setHighlightAnchorId(null), 2400);
+    return () => window.clearTimeout(timer);
+  }, [highlightAnchorId]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -543,6 +575,10 @@ export function DailyDeskApp() {
           storageMode: StorageMode;
         };
         const rows = data.briefings ?? [];
+        const latest = rows[0];
+        setLatestChapter(latest?.primerChapterKey
+          ? { key: latest.primerChapterKey, title: latest.primerChapterTitle }
+          : null);
         if (data.storageMode) setStorageMode(data.storageMode);
 
         // Fetch full payload only for the active edition (or latest)
@@ -590,20 +626,27 @@ export function DailyDeskApp() {
 
   const fetchTrackRecordPending = useCallback(async () => {
     try {
-      const res = await fetch("/api/track-record", { cache: "no-store" });
+      const res = await fetch("/api/track-record?mode=summary", { cache: "no-store" });
       if (!res.ok) return;
       const data = (await res.json()) as {
         stats?: { pending?: number };
+        dueRecord?: { id: string; title: string } | null;
       };
       if (typeof data.stats?.pending === "number") {
         setTrackRecordPending(data.stats.pending);
       }
+      setDueRecord(data.dueRecord ?? null);
     } catch {
       // Non-fatal: badge falls back gracefully
     }
   }, []);
 
+  const updateTrackRecordStats = useCallback((stats: { pending: number }) => {
+    setTrackRecordPending(stats.pending);
+  }, []);
+
   const hydrateCloudState = useCallback(async () => {
+    const session = cloudSession.current;
     try {
       const res = await fetch("/api/personal-state", { cache: "no-store" });
       if (!res.ok) return;
@@ -611,30 +654,40 @@ export function DailyDeskApp() {
         state: PersonalLearningState | null;
         unlocked: boolean;
       };
-      if (data.unlocked && data.state) {
+      if (!data.unlocked || session !== cloudSession.current) return;
+      restorePersonalStorage(data.state);
+      if (data.state) {
         const s = data.state;
         if (s.attempts && Object.keys(s.attempts).length > 0) {
-          setAttempts((prev) => ({ ...prev, ...s.attempts }));
+          setAttempts((prev) => {
+            const merged = { ...prev, ...s.attempts };
+            for (const [id, local] of Object.entries(prev)) {
+              if (local.submittedAnswer !== undefined && s.attempts[id]?.submittedAnswer === undefined) {
+                merged[id] = { ...s.attempts[id], ...local };
+              }
+            }
+            return merged;
+          });
         }
         if (Array.isArray(s.masteredLessonIds) && s.masteredLessonIds.length > 0) {
           setMasteredLessonIds((prev) =>
             Array.from(new Set([...prev, ...s.masteredLessonIds]))
           );
         }
-        if (Array.isArray(s.notes) && s.notes.length > 0) {
+        if (Array.isArray(s.notes)) {
           setNotes(s.notes);
         }
-        if (Array.isArray(s.todos) && s.todos.length > 0) {
+        if (Array.isArray(s.todos)) {
           setTodos(s.todos);
         }
-        if (Array.isArray(s.links) && s.links.length > 0) {
+        if (Array.isArray(s.links)) {
           setLinks(s.links);
         }
         setCloudSyncAt(s.updatedAt);
       }
-      cloudHydratedRef.current = true;
+      setCloudReady(true);
     } catch {
-      cloudHydratedRef.current = true;
+      // A later manual sync or reconnection retries hydration.
     }
   }, []);
 
@@ -680,7 +733,7 @@ export function DailyDeskApp() {
       setPasscodeInput("");
       setLockModalOpen(false);
       await hydrateCloudState();
-      notify("个人口令已解锁（30 天免重复输入），云端同步已开启");
+      notify("个人口令已解锁（30 天免重复输入）");
     } catch {
       setPasscodeError("网络异常，暂时无法验证口令。");
     } finally {
@@ -691,8 +744,9 @@ export function DailyDeskApp() {
   const handleLockDevice = async () => {
     try {
       await fetch("/api/auth/unlock", { method: "DELETE" });
+      cloudSession.current++;
       setAuthUnlocked(false);
-      cloudHydratedRef.current = false;
+      setCloudReady(false);
       setLockModalOpen(false);
       notify("已锁定当前设备为只读模式");
     } catch {
@@ -703,28 +757,44 @@ export function DailyDeskApp() {
   const pushPersonalStateNow = useCallback(
     async (silent = true) => {
       if (!authUnlocked) return;
-      try {
-        const res = await fetch("/api/personal-state", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            attempts,
-            masteredLessonIds,
-            notes,
-            todos,
-            links,
-          }),
-        });
-        if (res.ok) {
-          const data = (await res.json()) as { state?: PersonalLearningState };
-          if (data.state?.updatedAt) setCloudSyncAt(data.state.updatedAt);
-          if (!silent) notify("个人学习进度与笔记已同步至云端");
-        }
-      } catch {
-        if (!silent) notify("云端同步失败，已保留在本地浏览器");
+      if (!cloudReady) {
+        if (!silent) await hydrateCloudState();
+        return;
       }
+      const session = cloudSession.current;
+      const localProgress = { attempts, masteredLessonIds, notes, todos, links };
+      const progressKey = JSON.stringify(localProgress);
+      const send = async () => {
+        if (session !== cloudSession.current) return;
+        const storageChanges = pendingPersonalStorageChanges();
+        const sendProgress = progressKey !== lastSyncedLegacyRef.current;
+        if (!sendProgress && !Object.keys(storageChanges).length && silent) return;
+        try {
+          const res = await fetch("/api/personal-state", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...(sendProgress ? localProgress : {}),
+              storageChanges,
+            }),
+          });
+          if (!res.ok) throw new Error(`Sync failed (${res.status})`);
+          const data = (await res.json()) as { state?: PersonalLearningState };
+          if (!data.state || session !== cloudSession.current) return;
+          lastSyncedLegacyRef.current = progressKey;
+          acknowledgePersonalStorageChanges(storageChanges);
+          restorePersonalStorage(data.state);
+          setCloudSyncAt(data.state.updatedAt);
+          if (!silent) notify("个人学习进度与记录已同步至云端");
+        } catch {
+          if (!silent) notify("云端同步失败，已保留在本地浏览器");
+        }
+      };
+      const job = cloudWriteQueue.current.then(send);
+      cloudWriteQueue.current = job.catch(() => {});
+      await job;
     },
-    [authUnlocked, attempts, masteredLessonIds, notes, todos, links, notify]
+    [authUnlocked, cloudReady, hydrateCloudState, attempts, masteredLessonIds, notes, todos, links, notify]
   );
 
   const fetchEarnings = useCallback(
@@ -737,13 +807,13 @@ export function DailyDeskApp() {
           reports: DailyEarningsReport[];
         };
         setEarningsReports(data.reports ?? []);
-        setEarningsInitialized(true);
         if (!silent)
           notify(`已同步 ${data.reports?.length ?? 0} 期每日财报精读课`);
       } catch {
         if (!silent) notify("刷新财报精读课失败，请稍后重试");
       } finally {
         setEarningsLoading(false);
+        setEarningsInitialized(true);
       }
     },
     [notify]
@@ -826,28 +896,37 @@ export function DailyDeskApp() {
     if (!hydrated) return;
     void fetchBriefings(true, selectedBriefingId);
     void fetchInbox();
-    void fetchTrackRecordPending();
     void checkAuthStatus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hydrated]);
 
-  // Debounced cross-device cloud sync when unlocked
   useEffect(() => {
-    if (!hydrated || !authUnlocked || !cloudHydratedRef.current) return;
+    if (hydrated && activeTab === "briefing") void fetchTrackRecordPending();
+  }, [activeTab, fetchTrackRecordPending, hydrated]);
+
+  useEffect(() => {
+    return subscribePersonalStorage(() =>
+      setStorageChangeKey(JSON.stringify(pendingPersonalStorageChanges()))
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!authUnlocked) return;
+    const onOnline = () => {
+      if (cloudReady) void pushPersonalStateNow();
+      else void hydrateCloudState();
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [authUnlocked, cloudReady, hydrateCloudState, pushPersonalStateNow]);
+
+  useEffect(() => {
+    if (!hydrated || !authUnlocked || !cloudReady) return;
     const timer = window.setTimeout(() => {
       void pushPersonalStateNow(true);
     }, 1200);
     return () => window.clearTimeout(timer);
-  }, [
-    hydrated,
-    authUnlocked,
-    attempts,
-    masteredLessonIds,
-    notes,
-    todos,
-    links,
-    pushPersonalStateNow,
-  ]);
+  }, [hydrated, authUnlocked, cloudReady, storageChangeKey, pushPersonalStateNow]);
 
   // Lazy load RSS news on first visit to News tab
   useEffect(() => {
@@ -949,7 +1028,7 @@ export function DailyDeskApp() {
     const urlSub =
       sub === "allocation" && allocView === "world_ledger"
         ? "world_ledger"
-        : sub;
+        : sub === "earnings" && targetEarningsView === "daily_lesson" ? "earnings_daily" : sub;
     syncUrl("lab", selectedBriefingId, undefined, urlSub);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -1325,6 +1404,58 @@ export function DailyDeskApp() {
     (selectedBriefingId
       ? briefings.find((b) => b.id === selectedBriefingId)
       : briefings[0]) ?? null;
+
+  const latestBriefing = briefings[0];
+  const latestAttempt = latestBriefing && attempts[latestBriefing.id];
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format();
+  const dueSpacedReview = Object.values(spacedReviews)
+    .filter((review) => !review.delayedCompletedAt && Date.parse(review.dueAt) <= Date.now())
+    .sort((a, b) => a.dueAt.localeCompare(b.dueAt))[0];
+  const dueReflection = Object.values(attempts)
+    .filter((attempt) => attempt.nextReviewDate && attempt.nextReviewDate <= today && briefings.some(b => b.id === attempt.briefingId))
+    .sort((a, b) => (a.nextReviewDate ?? "").localeCompare(b.nextReviewDate ?? ""))[0];
+  const companionKey = latestBriefing?.primerChapter?.chapterKey ?? latestChapter?.key;
+  let focus: { label: string; detail: string; target: CrossNavigationTarget } | null = null;
+  if (latestBriefing) {
+    const briefingId = latestBriefing.id;
+    if (!latestAttempt?.completedAt || !latestAttempt.userAnswer.trim()) {
+      focus = {
+        label: "读最新研报并提交首答",
+        detail: latestBriefing.headline,
+        target: { tab: "briefing", briefingId, anchorId: latestAttempt?.userAnswer.trim() ? "study" : "hero" },
+      };
+    } else if (companionKey && !masteredLessonIds.includes("chapter:" + companionKey) && !spacedReviews[companionKey]) {
+      focus = {
+        label: "完成配套课的迁移题",
+        detail: latestBriefing.primerChapter?.title ?? latestChapter?.title ?? "用一组新素材检验研报里的因果机制。",
+        target: { tab: "primer", briefingId, anchorId: "chapter:" + companionKey },
+      };
+    } else if (dueSpacedReview) {
+      focus = {
+        label: "完成一条到期复答",
+        detail: dueSpacedReview.chapterTitle,
+        target: { tab: "primer", anchorId: "review:" + dueSpacedReview.chapterKey },
+      };
+    } else if (dueReflection) {
+      focus = {
+        label: "复查之前的判断",
+        detail: attempts[dueReflection.briefingId].watchNote || "核对最新证据并更新下次复查日。",
+        target: { tab: "briefing", briefingId: dueReflection.briefingId, anchorId: "daily-reflection" },
+      };
+    } else if (dueRecord) {
+      focus = {
+        label: "回访一条待核验观点",
+        detail: dueRecord.title,
+        target: { tab: "track-record", anchorId: "track-record:" + dueRecord.id },
+      };
+    } else if (!latestAttempt.watchNote.trim() || !latestAttempt.nextReviewDate) {
+      focus = {
+        label: "记下判断与下次复查日",
+        detail: "写清什么证据会改变你的判断。",
+        target: { tab: "briefing", briefingId, anchorId: "daily-reflection" },
+      };
+    }
+  }
 
   const isUtilityTab =
     activeTab === "news" || activeTab === "tools" || activeTab === "settings";
@@ -1728,55 +1859,46 @@ export function DailyDeskApp() {
         {/* Pillar 1: Today (Macro Pulse Strip + Quick Desk Ribbon + Full Dual-AI Briefing) */}
         {activeTab === "briefing" && (
           <div className="space-y-8">
+            {latestBriefing && (
+              <section aria-label="今日日课" className="rounded-[10px] border border-rule bg-surface p-5 sm:p-6">
+                <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-rule pb-3">
+                  <h2 className="font-editorial text-[22px] font-semibold text-ink">今日日课</h2>
+                  <p className="text-[12px] text-muted">研报 · 迁移题 · 核验 · 复盘　约 15–25 分钟</p>
+                </div>
+                <div className="flex flex-col gap-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="line-clamp-2 font-semibold text-ink">{focus?.detail ?? "本期复盘已记录"}</p>
+                  </div>
+                  {focus && (
+                    <button
+                      type="button"
+                      onClick={() => handleJumpToTarget(focus.target)}
+                      className="inline-flex min-h-10 shrink-0 items-center gap-2 self-start rounded-[6px] bg-brand px-4 text-[13px] font-medium text-on-brand hover:bg-brand-hover sm:self-center"
+                    >
+                      {focus.label}
+                      <ArrowRight className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-rule pt-3 text-[13px]">
+                  <button type="button" onClick={() => openLab("earnings", undefined, "daily_lesson")} className="inline-flex items-center gap-1.5 text-muted hover:text-brand">
+                    <FileSpreadsheet className="h-3.5 w-3.5" />
+                    最新财报课
+                  </button>
+                  <button type="button" onClick={() => navigateTo("track-record")} className="inline-flex items-center gap-1.5 text-muted hover:text-brand">
+                    <ClipboardCheck className="h-3.5 w-3.5" />
+                    回访账本{pendingWatchCount > 0 && `（${pendingWatchCount} 待验）`}
+                  </button>
+                  <button type="button" onClick={() => handleJumpToTarget({ tab: "briefing", briefingId: latestBriefing.id, anchorId: "daily-reflection" })} className="text-muted hover:text-brand">
+                    本期复盘
+                  </button>
+                </div>
+              </section>
+            )}
+
             <MacroPulseStrip
               onOpenWorldLedger={() => openLab("allocation", "world_ledger")}
             />
-
-            {/* Compact Editorial Desk Shortcuts */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-y border-rule py-3 text-[13px]">
-              <span className="font-medium text-muted">今日工作台直达</span>
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-                <button
-                  type="button"
-                  onClick={() => openLab("earnings", undefined, "daily_lesson")}
-                  className="inline-flex items-center gap-1.5 text-ink transition hover:text-brand"
-                >
-                  <FileSpreadsheet className="h-3.5 w-3.5 text-brand" />
-                  <span>18:30 财报精读课</span>
-                  <ArrowRight className="h-3 w-3 text-muted" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openLab("technical")}
-                  className="inline-flex items-center gap-1.5 text-ink transition hover:text-brand"
-                >
-                  <TrendingUp className="h-3.5 w-3.5 text-brand" />
-                  <span>盘面盲测与订单流</span>
-                  <ArrowRight className="h-3 w-3 text-muted" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openLab("allocation", "household")}
-                  className="inline-flex items-center gap-1.5 text-ink transition hover:text-brand"
-                >
-                  <Scale className="h-3.5 w-3.5 text-brand" />
-                  <span>家庭配置沙盘</span>
-                  <ArrowRight className="h-3 w-3 text-muted" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigateTo("track-record")}
-                  className="inline-flex items-center gap-1.5 text-ink transition hover:text-brand"
-                >
-                  <ClipboardCheck className="h-3.5 w-3.5 text-brand" />
-                  <span>
-                    观点回访账本
-                    {pendingWatchCount > 0 ? `（${pendingWatchCount} 待验）` : ""}
-                  </span>
-                  <ArrowRight className="h-3 w-3 text-muted" />
-                </button>
-              </div>
-            </div>
 
             <BriefingSection
               briefings={briefings}
@@ -1799,7 +1921,7 @@ export function DailyDeskApp() {
             briefings={briefings}
             selectedBriefingId={selectedBriefingId}
             onSelectBriefingId={handleSelectBriefing}
-            highlightAnchorId={highlightAnchorId || pendingAnchorId}
+            highlightAnchorId={pendingAnchorId || highlightAnchorId}
             masteredLessonIds={masteredLessonIds}
             onToggleMastered={handleToggleMastered}
             onJumpToTarget={handleJumpToTarget}
@@ -1888,7 +2010,7 @@ export function DailyDeskApp() {
               briefings={briefings}
               onJumpToTarget={handleJumpToTarget}
               onNotify={notify}
-              onStatsChange={(stats) => setTrackRecordPending(stats.pending)}
+              onStatsChange={updateTrackRecordStats}
             />
           </div>
         )}

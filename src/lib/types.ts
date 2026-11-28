@@ -732,7 +732,9 @@ export interface DailyBriefing {
 export interface DrillUserAttempt {
   briefingId: string;
   userAnswer: string;
+  submittedAnswer?: string;
   watchNote: string;
+  nextReviewDate?: string;
   revealed: boolean;
   completedAt?: string;
 }

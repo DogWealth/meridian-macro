@@ -1,39 +1,17 @@
-import type {
-  AssetWeights,
-  BaseCurrency,
-  HouseholdAllocationInput,
-} from "./allocation-engine";
+﻿import covidObservations from "../data/historical-replay-2020.json";
+import inflationObservations from "../data/historical-replay-2022.json";
+import type { AssetWeights, BaseCurrency, HouseholdAllocationInput } from "./allocation-engine";
 
 export type HistoricalRegimeId = "covid_2020_q1" | "inflation_2022_double_kill";
 
-export interface HistoricalProxySpec {
-  key: keyof AssetWeights | "fx";
+interface HistoricalProxySpec {
   label: string;
   proxyTicker: string;
-  nativeCurrency: "USD" | "CNY" | "BASE" | "FX";
   methodology: string;
+  links: { label: string; url: string }[];
 }
 
-export interface HistoricalRegimePoint {
-  date: string;
-  label: string;
-  /** Elapsed fraction of a year from regime start (used for exact time-prorated fee drag) */
-  elapsedYears: number;
-  /** Event annotation at key crisis turning points */
-  eventNote?: string;
-  /** Normalized cumulative total-return index in each proxy's native currency (start = 100.0) */
-  usEquityUsd: number;
-  cnHkEquityCny: number;
-  shortBondUsd: number;
-  longBondUsd: number;
-  goldUsd: number;
-  cashNative: number;
-  /** Historical USD/CNY reference exchange rate (1 USD = ? CNY) */
-  usdCny: number;
-}
-
-export interface HistoricalRegimeDefinition {
-  id: HistoricalRegimeId;
+interface HistoricalRegimeDefinition {
   title: string;
   shortTitle: string;
   periodLabel: string;
@@ -42,10 +20,11 @@ export interface HistoricalRegimeDefinition {
   keyLesson: string;
   disclaimer: string;
   proxies: HistoricalProxySpec[];
-  points: HistoricalRegimePoint[];
+  observations: (string | number)[][];
+  events: Record<string, string>;
 }
 
-export interface ReplayPathPoint {
+interface ReplayPathPoint {
   date: string;
   label: string;
   eventNote?: string;
@@ -56,7 +35,7 @@ export interface ReplayPathPoint {
   portfolioDrawdownPct: number;
 }
 
-export interface ReplayStats {
+interface ReplayStats {
   endingNav: number;
   totalReturnPct: number;
   maxDrawdownPct: number;
@@ -73,6 +52,8 @@ export interface HistoricalRegimeReplayResult {
   portfolio: ReplayStats;
   pureUsEquity: ReplayStats;
   classic6040: ReplayStats;
+  stockBondCorrelation: number | null;
+  correlationMonths: number;
   attribution: {
     localAssetReturnPct: number;
     fxContributionPct: number;
@@ -85,618 +66,195 @@ export interface HistoricalRegimeReplayResult {
   takeaway: string;
 }
 
-export const HISTORICAL_REGIMES: Record<
-  HistoricalRegimeId,
-  HistoricalRegimeDefinition
-> = {
+const yahooHistory = (symbol: string) => ({
+  label: symbol,
+  url: "https://finance.yahoo.com/quote/" + encodeURIComponent(symbol) + "/history/",
+});
+
+const proxies: HistoricalProxySpec[] = [
+  { label: "美股", proxyTicker: "SPY", methodology: "标普 500 ETF，美元复权收盘价。", links: [yahooHistory("SPY")] },
+  { label: "A / 港股", proxyTicker: "510300.SS / 2800.HK", methodology: "沪深 300 ETF 与盈富基金按期初 50/50 持有。分别使用人民币与港币复权收盘价，再折算到所选本位币。", links: [yahooHistory("510300.SS"), yahooHistory("2800.HK")] },
+  { label: "短期美债", proxyTicker: "SHY", methodology: "1–3 年期美国国债 ETF，美元复权收盘价。", links: [yahooHistory("SHY")] },
+  { label: "长期美债", proxyTicker: "TLT", methodology: "20 年以上美国国债 ETF，美元复权收盘价。", links: [yahooHistory("TLT")] },
+  { label: "黄金", proxyTicker: "GLD", methodology: "黄金 ETF，美元复权收盘价。", links: [yahooHistory("GLD")] },
+  { label: "现金", proxyTicker: "本位币现金", methodology: "教学假设为零利息现金。", links: [] },
+  { label: "汇率", proxyTicker: "USD/CNY · HKD/CNY", methodology: "FRED DEXCHUS（每美元人民币数）与 Yahoo Finance HKDCNY=X 日线参考价。", links: [
+    { label: "FRED DEXCHUS", url: "https://fred.stlouisfed.org/series/DEXCHUS" },
+    yahooHistory("HKDCNY=X"),
+  ] },
+];
+
+const cadenceNote = "按交易所本地交易日对齐，休市或缺值时沿用该市场上一笔观察。回撤使用日度收盘轨迹，相关性使用月末收益。";
+const disclaimer = "使用冻结的历史收盘样本和期初固定配比。费用按实际经过日期年化折算，两条对照基准采用零额外费用。样本用于学习历史风险。";
+
+export const HISTORICAL_REGIMES: Record<HistoricalRegimeId, HistoricalRegimeDefinition> = {
   covid_2020_q1: {
-    id: "covid_2020_q1",
     title: "2020 Q1 全球美元流动性与信用冲击",
     shortTitle: "2020 Q1 流动性冲击",
-    periodLabel: "2020-01 至 2020-06（含 3 月流动性极值节点）",
-    cadenceNote: "月末节点 + 2020-03-19 股债金同杀日 & 2020-03-23 美股极值低点",
-    macroContext:
-      "新冠疫情冲击引发全球停摆与美元融资挤兑（Dash for Cash）：3 月中旬各类风险与避险资产短暂同跌补保证金，随后美联储宣布无限量 QE 与紧急信贷工具，长债与黄金大涨、权益深 V 修复。",
-    keyLesson:
-      "流动性休克最剧烈的 1–2 周内，相关性会短暂趋近于 1（连黄金与长债都会被抛售换美元）；唯有安全垫现金与短债能让你熬到政策拐点，而不在极值低点被动割肉。",
-    disclaimer:
-      "基于公开代理指数月度/关键极值节点总回报轨迹复算，仅用于历史宏观机制与回撤耐受教学，不构成任何未来收益预测。",
-    proxies: [
-      {
-        key: "usEquityPct",
-        label: "美股",
-        proxyTicker: "SPY (USD 总回报代理)",
-        nativeCurrency: "USD",
-        methodology: "SPDR S&P 500 ETF 含股息总回报归一化路径（美元计价）",
-      },
-      {
-        key: "cnHkEquityPct",
-        label: "A / 港股",
-        proxyTicker: "沪深300 / 恒生 50-50 混合代理",
-        nativeCurrency: "CNY",
-        methodology: "沪深300与恒生指数等权区间总回报参考路径（人民币近似口径）",
-      },
-      {
-        key: "shortBondPct",
-        label: "短期美债",
-        proxyTicker: "SHY (1–3Y 美债 USD 代理)",
-        nativeCurrency: "USD",
-        methodology: "iShares 1–3 年期美国国债 ETF 总回报轨迹",
-      },
-      {
-        key: "longBondPct",
-        label: "长期美债",
-        proxyTicker: "TLT (20+Y 美债 USD 代理)",
-        nativeCurrency: "USD",
-        methodology: "iShares 20+ 年期美国国债 ETF 总回报轨迹（高久期衰退避险垫）",
-      },
-      {
-        key: "goldPct",
-        label: "黄金",
-        proxyTicker: "GLD (现货黄金 USD 代理)",
-        nativeCurrency: "USD",
-        methodology: "SPDR Gold Shares 美元金价轨迹（体现 3/19 短暂流动性抛售与后续反弹）",
-      },
-      {
-        key: "cashPct",
-        label: "现金 / 货基",
-        proxyTicker: "本位币短期限货币基金代理",
-        nativeCurrency: "BASE",
-        methodology: "按本位币低波货币基金同期近似收益（无汇率错配）",
-      },
-      {
-        key: "fx",
-        label: "汇率基准",
-        proxyTicker: "USD/CNY (FRED DEXCHUS / CFETS 参考)",
-        nativeCurrency: "FX",
-        methodology: "2020-01 起点 6.96 → 3/23 避险冲高 7.11 → 6 月末 7.07",
-      },
-    ],
-    points: [
-      {
-        date: "2020-01-01",
-        label: "20/01初",
-        elapsedYears: 0,
-        eventNote: "回放起点（净值 100.0）",
-        usEquityUsd: 100.0,
-        cnHkEquityCny: 100.0,
-        shortBondUsd: 100.0,
-        longBondUsd: 100.0,
-        goldUsd: 100.0,
-        cashNative: 100.0,
-        usdCny: 6.96,
-      },
-      {
-        date: "2020-01-31",
-        label: "20/01末",
-        elapsedYears: 1 / 12,
-        usEquityUsd: 99.9,
-        cnHkEquityCny: 95.6,
-        shortBondUsd: 100.5,
-        longBondUsd: 107.6,
-        goldUsd: 104.5,
-        cashNative: 100.1,
-        usdCny: 6.94,
-      },
-      {
-        date: "2020-02-29",
-        label: "20/02末",
-        elapsedYears: 2 / 12,
-        eventNote: "海外疫情扩散，全球股市转跌",
-        usEquityUsd: 92.0,
-        cnHkEquityCny: 94.5,
-        shortBondUsd: 101.4,
-        longBondUsd: 114.6,
-        goldUsd: 104.0,
-        cashNative: 100.3,
-        usdCny: 6.99,
-      },
-      {
-        date: "2020-03-19",
-        label: "03/19挤兑",
-        elapsedYears: 2.6 / 12,
-        eventNote: "美元流动性挤兑高峰：股、金、长债短暂同步遭抛售变现",
-        usEquityUsd: 74.7,
-        cnHkEquityCny: 82.8,
-        shortBondUsd: 102.0,
-        longBondUsd: 110.2,
-        goldUsd: 96.8,
-        cashNative: 100.4,
-        usdCny: 7.1,
-      },
-      {
-        date: "2020-03-23",
-        label: "03/23低点",
-        elapsedYears: 2.75 / 12,
-        eventNote: "美股阶段极值低点（SPY -30.4%），同日美联储宣布无限量 QE",
-        usEquityUsd: 69.6,
-        cnHkEquityCny: 81.2,
-        shortBondUsd: 102.8,
-        longBondUsd: 121.6,
-        goldUsd: 102.5,
-        cashNative: 100.4,
-        usdCny: 7.11,
-      },
-      {
-        date: "2020-03-31",
-        label: "20/03末",
-        elapsedYears: 3 / 12,
-        usEquityUsd: 80.5,
-        cnHkEquityCny: 86.4,
-        shortBondUsd: 102.9,
-        longBondUsd: 121.8,
-        goldUsd: 103.8,
-        cashNative: 100.4,
-        usdCny: 7.08,
-      },
-      {
-        date: "2020-04-30",
-        label: "20/04末",
-        elapsedYears: 4 / 12,
-        eventNote: "信用利差回落，风险与避险资产分化修复",
-        usEquityUsd: 90.7,
-        cnHkEquityCny: 91.0,
-        shortBondUsd: 103.0,
-        longBondUsd: 123.3,
-        goldUsd: 110.9,
-        cashNative: 100.5,
-        usdCny: 7.06,
-      },
-      {
-        date: "2020-05-31",
-        label: "20/05末",
-        elapsedYears: 5 / 12,
-        usEquityUsd: 95.0,
-        cnHkEquityCny: 87.8,
-        shortBondUsd: 103.1,
-        longBondUsd: 121.2,
-        goldUsd: 113.8,
-        cashNative: 100.5,
-        usdCny: 7.13,
-      },
-      {
-        date: "2020-06-30",
-        label: "20/06末",
-        elapsedYears: 6 / 12,
-        eventNote: "半年期收官：长债 +21.5%、黄金 +17.1%、SPY 大幅收复失地",
-        usEquityUsd: 96.7,
-        cnHkEquityCny: 94.0,
-        shortBondUsd: 103.1,
-        longBondUsd: 121.5,
-        goldUsd: 117.1,
-        cashNative: 100.5,
-        usdCny: 7.07,
-      },
-    ],
+    periodLabel: "2019-12-31 至 2020-06-30",
+    cadenceNote,
+    macroContext: "疫情初期，美元融资压力和资产抛售同时加剧。回放覆盖 3 月冲击与二季度的市场修复。",
+    keyLesson: "先看股、债、金在哪几天同时下跌，再比较各自在整段危机中的回撤。短期流动性压力和较长期的资产表现是两个不同的观察窗口。",
+    disclaimer,
+    proxies,
+    observations: covidObservations,
+    events: {
+      "2020-03-18": "美元融资压力加剧，观察股、债、金同时承压的交易日。",
+      "2020-03-23": "美联储宣布扩大资产购买与信贷支持，观察此后的修复路径。",
+    },
   },
-
   inflation_2022_double_kill: {
-    id: "inflation_2022_double_kill",
-    title: "2022 高通胀加息周期与股债双杀",
-    shortTitle: "2022 高通胀股债双杀",
-    periodLabel: "2022-01 至 2022-12（完整 12 个月轨迹）",
-    cadenceNote: "月度收盘总回报代理轨迹（含 2022-09/10 股债双杀低点与汇率飙升）",
-    macroContext:
-      "美国 CPI 飙升至 9.1%，美联储全年激进加息 +425 bps 并启动 QT 缩表。传统“股跌债涨”相关性彻底翻转：美股全年 -18.2%、20+Y 长债暴跌 -31.2%（经典 60/40 遭遇历史级回撤）；同期美元兑人民币从 6.37 升至 6.90（盘中一度 7.30），为人民币本位持有美元资产提供了显著汇率缓冲。",
-    keyLesson:
-      "长久期国债不是无条件避风港：面对通胀+加息冲击，长债与股票同向深跌；本位币切换（CNY vs USD）会彻底改变同一组合的真实体感回撤。",
-    disclaimer:
-      "基于公开代理指数 2022 年月度总回报轨迹与同期 USD/CNY 参考汇率复算，仅用于历史久期与汇率机制教学，不构成未来收益预测。",
-    proxies: [
-      {
-        key: "usEquityPct",
-        label: "美股",
-        proxyTicker: "SPY (USD 总回报代理)",
-        nativeCurrency: "USD",
-        methodology: "SPDR S&P 500 ETF 2022 年月度总回报轨迹（全年约 -18.2%）",
-      },
-      {
-        key: "cnHkEquityPct",
-        label: "A / 港股",
-        proxyTicker: "沪深300 / 恒生 50-50 混合代理",
-        nativeCurrency: "CNY",
-        methodology: "沪深300与恒生指数等权 2022 年月度轨迹（10 月深跌后年末修复）",
-      },
-      {
-        key: "shortBondPct",
-        label: "短期美债",
-        proxyTicker: "SHY (1–3Y 美债 USD 代理)",
-        nativeCurrency: "USD",
-        methodology: "iShares 1–3 年期美国国债 ETF 总回报轨迹（低久期抗跌约 -3.9%）",
-      },
-      {
-        key: "longBondPct",
-        label: "长期美债",
-        proxyTicker: "TLT (20+Y 美债 USD 代理)",
-        nativeCurrency: "USD",
-        methodology: "iShares 20+ 年期美国国债 ETF 总回报轨迹（全年暴跌约 -31.2%）",
-      },
-      {
-        key: "goldPct",
-        label: "黄金",
-        proxyTicker: "GLD (现货黄金 USD 代理)",
-        nativeCurrency: "USD",
-        methodology: "SPDR Gold Shares 2022 年美元轨迹（高实际利率下全年横盘约 -0.4%）",
-      },
-      {
-        key: "cashPct",
-        label: "现金 / 货基",
-        proxyTicker: "本位币短期限货币基金代理",
-        nativeCurrency: "BASE",
-        methodology: "按本位币低波货币基金同期近似正收益（约 +1.9%）",
-      },
-      {
-        key: "fx",
-        label: "汇率基准",
-        proxyTicker: "USD/CNY (FRED DEXCHUS / CFETS 参考)",
-        nativeCurrency: "FX",
-        methodology: "2022-01 起点 6.37 → 10 月末 7.30 (+14.6%) → 年末 6.90 (+8.3%)",
-      },
-    ],
-    points: [
-      {
-        date: "2022-01-01",
-        label: "22/01初",
-        elapsedYears: 0,
-        eventNote: "回放起点（净值 100.0，USD/CNY 6.37）",
-        usEquityUsd: 100.0,
-        cnHkEquityCny: 100.0,
-        shortBondUsd: 100.0,
-        longBondUsd: 100.0,
-        goldUsd: 100.0,
-        cashNative: 100.0,
-        usdCny: 6.37,
-      },
-      {
-        date: "2022-01-31",
-        label: "22/01",
-        elapsedYears: 1 / 12,
-        usEquityUsd: 94.7,
-        cnHkEquityCny: 96.4,
-        shortBondUsd: 99.3,
-        longBondUsd: 96.1,
-        goldUsd: 98.2,
-        cashNative: 100.0,
-        usdCny: 6.36,
-      },
-      {
-        date: "2022-02-28",
-        label: "22/02",
-        elapsedYears: 2 / 12,
-        eventNote: "俄乌冲突推升能源与大宗价格",
-        usEquityUsd: 91.9,
-        cnHkEquityCny: 94.3,
-        shortBondUsd: 98.9,
-        longBondUsd: 94.5,
-        goldUsd: 104.2,
-        cashNative: 100.0,
-        usdCny: 6.31,
-      },
-      {
-        date: "2022-03-31",
-        label: "22/03",
-        elapsedYears: 3 / 12,
-        eventNote: "美联储启动首次加息，长债加速下跌",
-        usEquityUsd: 95.4,
-        cnHkEquityCny: 89.2,
-        shortBondUsd: 97.5,
-        longBondUsd: 89.4,
-        goldUsd: 105.7,
-        cashNative: 100.1,
-        usdCny: 6.34,
-      },
-      {
-        date: "2022-04-30",
-        label: "22/04",
-        elapsedYears: 4 / 12,
-        eventNote: "人民币快速贬值，股债同步下挫",
-        usEquityUsd: 87.0,
-        cnHkEquityCny: 85.1,
-        shortBondUsd: 97.0,
-        longBondUsd: 81.0,
-        goldUsd: 103.5,
-        cashNative: 100.1,
-        usdCny: 6.61,
-      },
-      {
-        date: "2022-05-31",
-        label: "22/05",
-        elapsedYears: 5 / 12,
-        usEquityUsd: 87.2,
-        cnHkEquityCny: 86.7,
-        shortBondUsd: 97.6,
-        longBondUsd: 79.2,
-        goldUsd: 100.2,
-        cashNative: 100.2,
-        usdCny: 6.67,
-      },
-      {
-        date: "2022-06-30",
-        label: "22/06",
-        elapsedYears: 6 / 12,
-        eventNote: "美联储单次加息 75 bps，CPI 见顶 9.1%",
-        usEquityUsd: 80.0,
-        cnHkEquityCny: 91.6,
-        shortBondUsd: 97.0,
-        longBondUsd: 78.2,
-        goldUsd: 98.5,
-        cashNative: 100.3,
-        usdCny: 6.7,
-      },
-      {
-        date: "2022-07-31",
-        label: "22/07",
-        elapsedYears: 7 / 12,
-        usEquityUsd: 87.4,
-        cnHkEquityCny: 85.1,
-        shortBondUsd: 97.4,
-        longBondUsd: 80.1,
-        goldUsd: 96.2,
-        cashNative: 100.5,
-        usdCny: 6.74,
-      },
-      {
-        date: "2022-08-31",
-        label: "22/08",
-        elapsedYears: 8 / 12,
-        eventNote: "Jackson Hole 鹰派讲话打破提前降息幻想",
-        usEquityUsd: 83.8,
-        cnHkEquityCny: 83.8,
-        shortBondUsd: 96.6,
-        longBondUsd: 76.4,
-        goldUsd: 93.3,
-        cashNative: 100.7,
-        usdCny: 6.89,
-      },
-      {
-        date: "2022-09-30",
-        label: "22/09",
-        elapsedYears: 9 / 12,
-        eventNote: "美股年内月末低点（-23.9%），英债危机波及全球利率",
-        usEquityUsd: 76.1,
-        cnHkEquityCny: 74.8,
-        shortBondUsd: 95.5,
-        longBondUsd: 70.1,
-        goldUsd: 90.6,
-        cashNative: 100.9,
-        usdCny: 7.12,
-      },
-      {
-        date: "2022-10-31",
-        label: "22/10",
-        elapsedYears: 10 / 12,
-        eventNote: "长债（-34.1%）与港/A股同步触底，USD/CNY 飙升至 7.30",
-        usEquityUsd: 82.3,
-        cnHkEquityCny: 66.2,
-        shortBondUsd: 95.2,
-        longBondUsd: 65.9,
-        goldUsd: 89.1,
-        cashNative: 101.2,
-        usdCny: 7.3,
-      },
-      {
-        date: "2022-11-30",
-        label: "22/11",
-        elapsedYears: 11 / 12,
-        eventNote: "美国 CPI 拐头回落 + 中国防疫优化，中概与黄金反弹",
-        usEquityUsd: 86.8,
-        cnHkEquityCny: 78.5,
-        shortBondUsd: 95.8,
-        longBondUsd: 70.6,
-        goldUsd: 96.4,
-        cashNative: 101.5,
-        usdCny: 7.09,
-      },
-      {
-        date: "2022-12-31",
-        label: "22/12",
-        elapsedYears: 1,
-        eventNote: "全年收官：SPY -18.2% · TLT -31.2% · USD/CNY +8.3%",
-        usEquityUsd: 81.8,
-        cnHkEquityCny: 81.0,
-        shortBondUsd: 96.1,
-        longBondUsd: 68.8,
-        goldUsd: 99.6,
-        cashNative: 101.9,
-        usdCny: 6.9,
-      },
-    ],
+    title: "2022 股债双杀与美元走强",
+    shortTitle: "2022 股债双杀",
+    periodLabel: "2021-12-31 至 2022-12-30",
+    cadenceNote,
+    macroContext: "通胀上行与政策加息压低了多类资产价格。切换本位币可以核对美元走强如何影响同一组合的收益。",
+    keyLesson: "比较股票与长债的月度收益相关性，同时看久期、汇率、现金三项各贡献了多少。一个历史区间的相关性只描述这段样本。",
+    disclaimer,
+    proxies,
+    observations: inflationObservations,
+    events: {
+      "2022-03-16": "美联储启动本轮加息。",
+      "2022-10-31": "对照秋季美元兑人民币变化与同一组合的本位币回报。",
+    },
   },
 };
 
-function round2(n: number): number {
-  if (!Number.isFinite(n)) return 0;
-  const r = Math.round(n * 100) / 100;
-  return r === 0 ? 0 : r;
+function round2(value: number): number {
+  return Math.round(value * 100) / 100 || 0;
 }
 
-function normalizeReplayWeights(w: AssetWeights): AssetWeights {
-  const sum =
-    w.usEquityPct +
-    w.cnHkEquityPct +
-    w.shortBondPct +
-    w.longBondPct +
-    w.goldPct +
-    w.cashPct;
+type AssetIndex = [number, number, number, number, number, number, number];
+
+function normalizeReplayWeights(weights: AssetWeights): AssetWeights {
+  const keys = Object.keys(weights) as (keyof AssetWeights)[];
+  const sum = keys.reduce((total, key) => total + Math.max(0, weights[key]), 0);
   if (sum <= 0) {
-    return {
-      usEquityPct: 0,
-      cnHkEquityPct: 0,
-      shortBondPct: 0,
-      longBondPct: 0,
-      goldPct: 0,
-      cashPct: 100,
-    };
+    return { usEquityPct: 0, cnHkEquityPct: 0, shortBondPct: 0, longBondPct: 0, goldPct: 0, cashPct: 100 };
   }
-  const s = 100 / sum;
+  return Object.fromEntries(keys.map(key => [key, Math.max(0, weights[key]) * 100 / sum])) as unknown as AssetWeights;
+}
+
+function computeSeriesStats(points: Array<{ date: string; nav: number }>): ReplayStats {
+  const start = points[0];
+  let peak = start;
+  let bestPeak = start;
+  let trough = start;
+  let maxDrawdown = 0;
+  for (const point of points) {
+    if (point.nav > peak.nav) peak = point;
+    const drawdown = point.nav / peak.nav - 1;
+    if (drawdown < maxDrawdown) {
+      maxDrawdown = drawdown;
+      bestPeak = peak;
+      trough = point;
+    }
+  }
+  const endingNav = points[points.length - 1].nav;
   return {
-    usEquityPct: round2(w.usEquityPct * s),
-    cnHkEquityPct: round2(w.cnHkEquityPct * s),
-    shortBondPct: round2(w.shortBondPct * s),
-    longBondPct: round2(w.longBondPct * s),
-    goldPct: round2(w.goldPct * s),
-    cashPct: round2(w.cashPct * s),
+    endingNav: round2(endingNav),
+    totalReturnPct: round2((endingNav / start.nav - 1) * 100),
+    maxDrawdownPct: round2(maxDrawdown * 100),
+    peakDate: bestPeak.date,
+    troughDate: trough.date,
   };
 }
 
-function computeSeriesStats(
-  points: Array<{ date: string; nav: number }>
-): ReplayStats {
-  if (points.length === 0) {
-    return {
-      endingNav: 100,
-      totalReturnPct: 0,
-      maxDrawdownPct: 0,
-      peakDate: "",
-      troughDate: "",
-    };
+function calculateCorrelation(pairs: [number, number][]): number | null {
+  if (pairs.length < 3) return null;
+  const meanX = pairs.reduce((sum, [x]) => sum + x, 0) / pairs.length;
+  const meanY = pairs.reduce((sum, [, y]) => sum + y, 0) / pairs.length;
+  let covariance = 0;
+  let varianceX = 0;
+  let varianceY = 0;
+  for (const [x, y] of pairs) {
+    covariance += (x - meanX) * (y - meanY);
+    varianceX += (x - meanX) ** 2;
+    varianceY += (y - meanY) ** 2;
   }
-  let runningPeak = points[0].nav;
-  let runningPeakDate = points[0].date;
-  let maxDd = 0;
-  let bestPeakDate = points[0].date;
-  let worstTroughDate = points[0].date;
-
-  for (const pt of points) {
-    if (pt.nav > runningPeak) {
-      runningPeak = pt.nav;
-      runningPeakDate = pt.date;
-    }
-    const dd = runningPeak > 0 ? ((pt.nav - runningPeak) / runningPeak) * 100 : 0;
-    if (dd < maxDd) {
-      maxDd = dd;
-      bestPeakDate = runningPeakDate;
-      worstTroughDate = pt.date;
-    }
-  }
-
-  const endNav = points[points.length - 1].nav;
-  return {
-    endingNav: round2(endNav),
-    totalReturnPct: round2(endNav - 100),
-    maxDrawdownPct: round2(maxDd),
-    peakDate: bestPeakDate,
-    troughDate: worstTroughDate,
-  };
+  return varianceX > 0 && varianceY > 0 ? round2(covariance / Math.sqrt(varianceX * varianceY)) : null;
 }
 
 export function runHistoricalRegimeReplay(
   regimeId: HistoricalRegimeId,
-  input: Pick<
-    HouseholdAllocationInput,
-    "baseCurrency" | "weights" | "annualFeeBps"
-  >
+  input: Pick<HouseholdAllocationInput, "baseCurrency" | "weights" | "annualFeeBps">
 ): HistoricalRegimeReplayResult {
   const regime = HISTORICAL_REGIMES[regimeId];
-  const baseCurrency: BaseCurrency = input.baseCurrency === "USD" ? "USD" : "CNY";
+  const [first] = regime.observations;
+  const startTime = Date.parse(String(first[0]));
+  const fxStart = Number(first[8]);
+  const baseCurrency = input.baseCurrency === "USD" ? "USD" : "CNY";
   const annualFeeBps = Math.max(0, Math.min(400, Number(input.annualFeeBps) || 0));
-  const annualFeeRate = annualFeeBps / 10_000;
   const w = normalizeReplayWeights(input.weights);
-  const startFx = regime.points[0].usdCny;
+  const portfolioValue = ([stock, aStock, hkStock, shortBond, longBond, gold, cash]: AssetIndex) =>
+    (w.usEquityPct * stock + w.cnHkEquityPct * (aStock + hkStock) / 2 +
+      w.shortBondPct * shortBond + w.longBondPct * longBond + w.goldPct * gold + w.cashPct * cash) / 100;
 
-  // Convert each proxy sleeve at point p into baseCurrency (buy-and-hold path from 100.0)
-  const computePortfolioAt = (
-    p: HistoricalRegimePoint,
-    applyFx: boolean,
-    applyFee: boolean
-  ): number => {
-    const usdToBaseRatio =
-      !applyFx
-        ? 1
-        : baseCurrency === "CNY"
-          ? p.usdCny / startFx
-          : 1;
-    const cnyToBaseRatio =
-      !applyFx
-        ? 1
-        : baseCurrency === "USD"
-          ? startFx / p.usdCny
-          : 1;
-
-    const grossNav =
-      (w.usEquityPct / 100) * (p.usEquityUsd * usdToBaseRatio) +
-      (w.cnHkEquityPct / 100) * (p.cnHkEquityCny * cnyToBaseRatio) +
-      (w.shortBondPct / 100) * (p.shortBondUsd * usdToBaseRatio) +
-      (w.longBondPct / 100) * (p.longBondUsd * usdToBaseRatio) +
-      (w.goldPct / 100) * (p.goldUsd * usdToBaseRatio) +
-      (w.cashPct / 100) * p.cashNative;
-
-    const feeFactor = applyFee ? Math.pow(1 - annualFeeRate, p.elapsedYears) : 1;
-    return grossNav * feeFactor;
-  };
-
-  let runningPeak = 100;
-  const series: ReplayPathPoint[] = regime.points.map((p) => {
-    const usdToBase = baseCurrency === "CNY" ? p.usdCny / startFx : 1;
-    const portfolioNav = round2(computePortfolioAt(p, true, true));
-    const pureUsEquityNav = round2(p.usEquityUsd * usdToBase);
-    const classic6040Nav = round2(
-      (0.6 * p.usEquityUsd + 0.4 * p.longBondUsd) * usdToBase
-    );
-
-    if (portfolioNav > runningPeak) {
-      runningPeak = portfolioNav;
-    }
-    const portfolioDrawdownPct = round2(
-      runningPeak > 0 ? ((portfolioNav - runningPeak) / runningPeak) * 100 : 0
-    );
+  let peak = 100;
+  const months = new Map<string, [number, number]>();
+  const observations = regime.observations.map(row => {
+    // Archive column order: date, SPY, 510300.SS, 2800.HK, SHY, TLT, GLD, HKDCNY=X, DEXCHUS.
+    const [dateValue, ...values] = row;
+    const date = String(dateValue);
+    const [stock, aStock, hkStock, shortBond, longBond, gold] = values.slice(0, 6)
+      .map((value, i) => Number(value) / Number(first[i + 1]) * 100);
+    const usdCny = Number(values[7]);
+    const usdFactor = baseCurrency === "CNY" ? usdCny / fxStart : 1;
+    const cnyFactor = baseCurrency === "USD" ? fxStart / usdCny : 1;
+    const hkdFactor = Number(values[6]) / Number(first[7]) * cnyFactor;
+    const localNav = portfolioValue([stock, aStock, hkStock, shortBond, longBond, gold, 100]);
+    const grossNav = portfolioValue([
+      stock * usdFactor, aStock * cnyFactor, hkStock * hkdFactor,
+      shortBond * usdFactor, longBond * usdFactor, gold * usdFactor, 100,
+    ]);
+    const elapsedYears = (Date.parse(date) - startTime) / (365.25 * 86_400_000);
+    const portfolioNav = grossNav * (1 - annualFeeBps / 10_000) ** elapsedYears;
+    peak = Math.max(peak, portfolioNav);
+    months.set(date.slice(0, 7), [stock * usdFactor, longBond * usdFactor]);
 
     return {
-      date: p.date,
-      label: p.label,
-      eventNote: p.eventNote,
-      usdCny: p.usdCny,
+      date,
+      label: date.slice(2, 7).replace("-", "/"),
+      eventNote: regime.events[date],
+      usdCny,
+      localNav,
+      grossNav,
       portfolioNav,
-      pureUsEquityNav,
-      classic6040Nav,
-      portfolioDrawdownPct,
+      pureUsEquityNav: stock * usdFactor,
+      classic6040Nav: (0.6 * stock + 0.4 * longBond) * usdFactor,
+      portfolioDrawdownPct: round2((portfolioNav / peak - 1) * 100),
     };
   });
 
-  const portfolio = computeSeriesStats(
-    series.map((s) => ({ date: s.date, nav: s.portfolioNav }))
+  const portfolio = computeSeriesStats(observations.map(({ date, portfolioNav }) => ({ date, nav: portfolioNav })));
+  const pureUsEquity = computeSeriesStats(observations.map(({ date, pureUsEquityNav }) => ({ date, nav: pureUsEquityNav })));
+  const classic6040 = computeSeriesStats(observations.map(({ date, classic6040Nav }) => ({ date, nav: classic6040Nav })));
+  const monthEnds = [...months.values()];
+  const monthlyReturns = monthEnds.slice(1).map(([x, y], i): [number, number] =>
+    [x / monthEnds[i][0] - 1, y / monthEnds[i][1] - 1]
   );
-  const pureUsEquity = computeSeriesStats(
-    series.map((s) => ({ date: s.date, nav: s.pureUsEquityNav }))
-  );
-  const classic6040 = computeSeriesStats(
-    series.map((s) => ({ date: s.date, nav: s.classic6040Nav }))
-  );
-
-  const lastPt = regime.points[regime.points.length - 1];
-  const localEndNav = computePortfolioAt(lastPt, false, false);
-  const grossBaseEndNav = computePortfolioAt(lastPt, true, false);
-  const netBaseEndNav = computePortfolioAt(lastPt, true, true);
-
-  const localAssetReturnPct = round2(localEndNav - 100);
-  const fxContributionPct = round2(grossBaseEndNav - localEndNav);
-  const feeDragPct = round2(netBaseEndNav - grossBaseEndNav);
-  const totalReturnPct = round2(netBaseEndNav - 100);
-  const usdCnyChangePct = round2(((lastPt.usdCny - startFx) / startFx) * 100);
-
-  const takeaway =
-    regimeId === "covid_2020_q1"
-      ? `2020 Q1 路径回放中，你的当前配比峰谷最大回撤为 ${portfolio.maxDrawdownPct.toFixed(1)}%（低点 ${portfolio.troughDate}），对比纯美股 ${pureUsEquity.maxDrawdownPct.toFixed(1)}% 与经典 60/40 的 ${classic6040.maxDrawdownPct.toFixed(1)}%。期末 ${baseCurrency} 净回报 ${totalReturnPct >= 0 ? "+" : ""}${totalReturnPct.toFixed(1)}%（汇率贡献 ${fxContributionPct >= 0 ? "+" : ""}${fxContributionPct.toFixed(1)}%）。`
-      : `2022 股债双杀周期中，你的当前配比峰谷最大回撤为 ${portfolio.maxDrawdownPct.toFixed(1)}%（低点 ${portfolio.troughDate}），对比经典 60/40 的 ${classic6040.maxDrawdownPct.toFixed(1)}%。按 ${baseCurrency} 本位币计价期末回报 ${totalReturnPct >= 0 ? "+" : ""}${totalReturnPct.toFixed(1)}%，其中同期 USD/CNY 变动 ${usdCnyChangePct >= 0 ? "+" : ""}${usdCnyChangePct.toFixed(1)}% 带来了 ${fxContributionPct >= 0 ? "+" : ""}${fxContributionPct.toFixed(1)}% 的真实汇率折算效应。`;
-
+  const end = observations[observations.length - 1];
   return {
     regime,
     baseCurrency,
     annualFeeBps,
     normalizedWeights: w,
-    series,
+    series: observations,
     portfolio,
     pureUsEquity,
     classic6040,
+    stockBondCorrelation: calculateCorrelation(monthlyReturns),
+    correlationMonths: monthlyReturns.length,
     attribution: {
-      localAssetReturnPct,
-      fxContributionPct,
-      feeDragPct,
-      totalReturnPct,
-      usdCnyStart: startFx,
-      usdCnyEnd: lastPt.usdCny,
-      usdCnyChangePct,
+      localAssetReturnPct: round2(end.localNav - 100),
+      fxContributionPct: round2(end.grossNav - end.localNav),
+      feeDragPct: round2(end.portfolioNav - end.grossNav),
+      totalReturnPct: portfolio.totalReturnPct,
+      usdCnyStart: fxStart,
+      usdCnyEnd: end.usdCny,
+      usdCnyChangePct: round2((end.usdCny / fxStart - 1) * 100),
     },
-    takeaway,
+    takeaway: "按 " + baseCurrency + " 计价，组合从 " + portfolio.peakDate + " 至 " + portfolio.troughDate +
+      " 的日度收盘最大回撤为 " + portfolio.maxDrawdownPct.toFixed(2) + "%。用同一持有口径对照纯美股与股债组合。",
   };
 }

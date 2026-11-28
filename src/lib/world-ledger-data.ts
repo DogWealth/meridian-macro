@@ -631,9 +631,11 @@ export interface QuantifiedLedgerCase {
   id: string;
   region: "US" | "CN";
   title: string;
+  shortTitle: string;
   unitLabel: string;
   currencyPrefix: string;
   scaleDescription: string;
+  source?: { label: string; url: string };
   teachingPoint: string;
   variants: QuantifiedLedgerVariant[];
 }
@@ -715,14 +717,49 @@ export function verifyQuantifiedLedgerVariant(
   };
 }
 
+function remittanceVariant(
+  id: string,
+  amount: number,
+  centralBank: string,
+  treasury: string
+): QuantifiedLedgerVariant {
+  return {
+    id,
+    label: "央行向财政划付利润",
+    summary: "把已披露的累计划付金额按一次结算复算。央行负债端增加国库存款，同时减少可分配利润。财政端增加存款，同时确认收入。",
+    keyLiquidityVerdict: "国库存款增加。仅看划款环节，银行准备金和居民、企业存款均不变。",
+    sectors: [
+      {
+        sectorId: "government",
+        sectorName: treasury,
+        assetChanges: [{ item: "央行国库存款", delta: amount, counterparty: centralBank }],
+        liabilityChanges: [],
+        equityDelta: amount,
+        equityNote: "收到央行利润上缴",
+        liquidityTakeaway: "财政获得可用于后续支出的国库资金。",
+      },
+      {
+        sectorId: "central_bank",
+        sectorName: centralBank,
+        assetChanges: [],
+        liabilityChanges: [{ item: "国库存款负债", delta: amount, counterparty: treasury }],
+        equityDelta: -amount,
+        equityNote: "划出可分配利润",
+        liquidityTakeaway: "央行总资产在这笔结算中不变。",
+      },
+    ],
+  };
+}
+
 export const QUANTIFIED_LEDGER_CASES: QuantifiedLedgerCase[] = [
   {
     id: "us_tga_100b_reconciliation",
     region: "US",
     title: "美国案例：财政部净发债 $1,000 亿并回补 TGA 账户（双资金源配平对照）",
+    shortTitle: "美国 · 发债与 TGA",
     unitLabel: "十亿美元 ($B)",
     currencyPrefix: "$",
-    scaleDescription: "每笔金额单位为 $1B（十亿美元），$100B = 1,000 亿美元",
+    scaleDescription: "课堂算例，假设发行额相同，用两种资金来源对照。每笔金额单位为十亿美元。",
     teachingPoint:
       "同样是财政部净发债 $100B 回补 TGA，如果由货币基金 (MMF) 动用美联储 ON RRP 买单，银行准备金纹丝不动；如果由私营储户提款买单，商业银行准备金直接蒸发 -$100B！看懂复式记账就能避免被“发债必抽水”的口号误导。",
     variants: [
@@ -930,9 +967,10 @@ export const QUANTIFIED_LEDGER_CASES: QuantifiedLedgerCase[] = [
     id: "cn_fiscal_1t_rrr_credit",
     region: "CN",
     title: "中国案例：财政增发 ¥10,000 亿国债 + 央行降准与银行信用派生对照",
+    shortTitle: "中国 · 发债与降准",
     unitLabel: "亿元 (¥)",
     currencyPrefix: "¥",
-    scaleDescription: "每笔金额单位为亿元，10,000 亿元 = 1 万亿元人民币",
+    scaleDescription: "课堂算例，发债、降准和放贷金额均为设定值。每笔金额单位为亿元人民币。",
     teachingPoint:
       "用复式记账拆穿常见误区：发国债本身先抽走银行超额准备金、降准只是把“冻结的法定准备金”解锁为“可用超额准备金”（基础货币总量不变！）；唯有当财政把钱花给实体、且商业银行把钱贷出去时，广义货币 M2 才真正派生增长。",
     variants: [
@@ -941,7 +979,7 @@ export const QUANTIFIED_LEDGER_CASES: QuantifiedLedgerCase[] = [
         label: "阶段 1：发债 ¥10,000 亿 + 降准释放 ¥5,000 亿（M2 尚未增加）",
         summary:
           "商业银行动用超额准备金认购 ¥10,000 亿新发国债，资金划入央行国库存款；同期央行下调法定存款准备金率，将 ¥5,000 亿法定准备金转为超额准备金以对冲流动性缺口。",
-        keyLiquidityVerdict: "央行基础货币总量不变（结构切换） · 实体 M2 变动 ¥0 亿",
+        keyLiquidityVerdict: "缴款使银行准备金及基础货币减少 ¥10,000 亿，降准调整准备金结构。实体 M2 变动 ¥0 亿。",
         sectors: [
           {
             sectorId: "government",
@@ -996,7 +1034,7 @@ export const QUANTIFIED_LEDGER_CASES: QuantifiedLedgerCase[] = [
               },
             ],
             equityDelta: 0,
-            liquidityTakeaway: "超额准备金净变动 -¥5,000 亿（缴款 -10,000 + 降准释放 +5,000），银行间资金面平稳承接发债。",
+            liquidityTakeaway: "超额准备金净变动 -¥5,000 亿（缴款 -10,000 + 降准释放 +5,000），法定准备金另减 ¥5,000 亿。",
           },
           {
             sectorId: "central_bank",
@@ -1056,7 +1094,7 @@ export const QUANTIFIED_LEDGER_CASES: QuantifiedLedgerCase[] = [
         summary:
           "财政将 ¥10,000 亿国库资金全额拨付实体项目（形成企业存款并回流银行准备金）；随后商业银行依托充裕准备金向实体新增 ¥15,000 亿贷款（贷款创造等额存款）。",
         keyLiquidityVerdict:
-          "央行总资产不变 · 私人部门净金融资产 +¥10,000 亿（等于财政赤字） · 广义货币 M2 增加 +¥25,000 亿",
+          "财政拨款使准备金回流 ¥10,000 亿。私人部门净金融资产增加 ¥10,000 亿，广义货币 M2 增加 ¥25,000 亿。",
         sectors: [
           {
             sectorId: "government",
@@ -1163,6 +1201,36 @@ export const QUANTIFIED_LEDGER_CASES: QuantifiedLedgerCase[] = [
         ],
       },
     ],
+  },
+  {
+    id: "us_fed_remittances_2022",
+    region: "US",
+    title: "美联储 2022 年向财政部划付利润 760.31 亿美元",
+    shortTitle: "美国 · 2022 利润上缴",
+    unitLabel: "十亿美元 ($B)",
+    currencyPrefix: "$",
+    scaleDescription: "2022 年累计实际披露金额。分录按收付合并口径复算划款环节，单位为十亿美元。",
+    source: {
+      label: "美联储年报 · 储备银行收支表",
+      url: "https://www.federalreserve.gov/publications/2023-ar-payment-system-and-reserve-bank-oversight.htm",
+    },
+    teachingPoint: "对照财政发债案例。两笔交易都可能增加国库存款，各自对应的负债与净值变动可以逐项核对。",
+    variants: [remittanceVariant("fed_remit_2022", 76.031, "美联储", "美国财政部")],
+  },
+  {
+    id: "cn_pboc_remittances_2022",
+    region: "CN",
+    title: "人民银行 2022 年前三季度向财政上缴结存利润 1.13 万亿元",
+    shortTitle: "中国 · 2022 利润上缴",
+    unitLabel: "亿元 (¥)",
+    currencyPrefix: "¥",
+    scaleDescription: "2022 年前三季度累计实际披露金额。分录按收付合并口径复算划款环节，单位为亿元人民币。",
+    source: {
+      label: "人民银行 2022 年第三季度货币政策执行报告",
+      url: "https://www.pbc.gov.cn/zhengcehuobisi/125207/125227/125957/4584071/41e6caf3396f4e96b37f400bfa148b6d/2022111619490056498.pdf",
+    },
+    teachingPoint: "区分央行先把利润划入国库、财政随后支出这两个环节。第一个环节增加了财政存款。",
+    variants: [remittanceVariant("pboc_remit_2022", 11_300, "中国人民银行", "中央财政")],
   },
 ];
 

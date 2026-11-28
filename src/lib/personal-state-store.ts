@@ -1,5 +1,11 @@
 import fs from "fs/promises";
 import path from "path";
+import {
+  applyPersonalStorageChanges,
+  type PersonalStorageChanges,
+  type SavedCharterRecord,
+  type SpacedReviewRecord,
+} from "./personal-learning-sync";
 import type {
   DrillUserAttempt,
   QuickLink,
@@ -16,15 +22,15 @@ export interface PersonalLearningState {
   todos: TodoItem[];
   links: QuickLink[];
   transferDrafts: Record<string, string>;
-  allocationCharter?: {
-    savedAt: string;
-    plainText: string;
-    baseCurrency: "CNY" | "USD";
-  } | null;
-  spacedReviews?: Record<string, unknown>;
+  allocationCharter?: SavedCharterRecord | null;
+  spacedReviews?: Record<string, SpacedReviewRecord>;
   savedValuations?: unknown[];
   rebalanceLogs?: unknown[];
 }
+
+export type PersonalStatePatch = Partial<Omit<PersonalLearningState, "version" | "updatedAt">> & {
+  storageChanges?: PersonalStorageChanges;
+};
 
 const DATA_DIR = path.join(process.cwd(), ".data");
 const STATE_PATH = path.join(DATA_DIR, "personal-state.json");
@@ -35,6 +41,27 @@ function enqueueWrite<T>(fn: () => Promise<T>): Promise<T> {
   const next = writeQueue.then(fn, fn);
   writeQueue = next.catch(() => {});
   return next;
+}
+
+function mergeAttempts(
+  existing: Record<string, DrillUserAttempt>,
+  incoming: Record<string, DrillUserAttempt>
+): Record<string, DrillUserAttempt> {
+  const merged = new Map(Object.entries(existing));
+  for (const [id, attempt] of Object.entries(incoming)) {
+    const previous = merged.get(id);
+    const answer = previous?.submittedAnswer;
+    merged.set(id, {
+      ...previous,
+      ...attempt,
+      ...(answer !== undefined ? {
+        submittedAnswer: answer,
+        userAnswer: answer,
+        completedAt: previous?.completedAt,
+      } : {}),
+    });
+  }
+  return Object.fromEntries(merged);
 }
 
 export async function readPersonalState(): Promise<PersonalLearningState | null> {
@@ -65,7 +92,7 @@ export async function readPersonalState(): Promise<PersonalLearningState | null>
       allocationCharter: parsed.allocationCharter ?? null,
       spacedReviews:
         parsed.spacedReviews && typeof parsed.spacedReviews === "object"
-          ? (parsed.spacedReviews as Record<string, unknown>)
+          ? parsed.spacedReviews
           : {},
       savedValuations: Array.isArray(parsed.savedValuations)
         ? parsed.savedValuations
@@ -80,7 +107,7 @@ export async function readPersonalState(): Promise<PersonalLearningState | null>
 }
 
 export async function savePersonalState(
-  patch: Partial<Omit<PersonalLearningState, "version" | "updatedAt">>
+  patch: PersonalStatePatch
 ): Promise<PersonalLearningState> {
   return enqueueWrite(async () => {
     const existing = (await readPersonalState()) ?? {
@@ -95,12 +122,12 @@ export async function savePersonalState(
       allocationCharter: null,
     };
 
-    const merged: PersonalLearningState = {
+    const merged = applyPersonalStorageChanges<PersonalLearningState>({
       version: 1,
       updatedAt: new Date().toISOString(),
       attempts:
         patch.attempts !== undefined
-          ? { ...existing.attempts, ...patch.attempts }
+          ? mergeAttempts(existing.attempts, patch.attempts)
           : existing.attempts,
       masteredLessonIds:
         patch.masteredLessonIds !== undefined
@@ -129,7 +156,7 @@ export async function savePersonalState(
         patch.rebalanceLogs !== undefined
           ? patch.rebalanceLogs
           : existing.rebalanceLogs ?? [],
-    };
+    }, patch.storageChanges ?? {});
 
     await fs.mkdir(DATA_DIR, { recursive: true });
     const tmpPath = `${STATE_PATH}.tmp.${process.pid}.${Date.now()}`;

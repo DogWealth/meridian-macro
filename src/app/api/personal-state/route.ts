@@ -6,7 +6,7 @@ import {
 import {
   readPersonalState,
   savePersonalState,
-  type PersonalLearningState,
+  type PersonalStatePatch,
 } from "@/lib/personal-state-store";
 
 export const dynamic = "force-dynamic";
@@ -34,9 +34,7 @@ export async function PUT(request: NextRequest) {
   }
 
   try {
-    const body = (await request.json()) as Partial<
-      Omit<PersonalLearningState, "version" | "updatedAt">
-    >;
+    const body = (await request.json()) as PersonalStatePatch;
     const saved = await savePersonalState(body);
     return NextResponse.json(
       { ok: true, state: saved },

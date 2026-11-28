@@ -1609,6 +1609,7 @@ export function BriefingSection({
                 <textarea
                   autoFocus
                   value={attempt.userAnswer}
+                  readOnly={attempt.submittedAnswer !== undefined}
                   onChange={(e) =>
                     onSaveAttempt(activeBriefing.id, {
                       userAnswer: e.target.value,
@@ -1632,22 +1633,27 @@ export function BriefingSection({
                       </button>
                     )}
                     <span className="text-[12px] text-muted">
-                      {hasDraft ? "已自动保存草稿" : "输入后自动保存"}
+                      {attempt.submittedAnswer !== undefined ? "首答已锁定" : hasDraft ? "已保存草稿" : "输入后自动保存"}
                     </span>
                   </div>
 
                   <button
                     type="button"
                     aria-expanded={attempt.revealed}
-                    onClick={() =>
+                    disabled={!hasDraft && !attempt.revealed}
+                    onClick={() => {
+                      const reveal = !attempt.revealed;
                       onSaveAttempt(activeBriefing.id, {
-                        revealed: !attempt.revealed,
-                        completedAt: new Date().toISOString(),
-                      })
-                    }
-                    className="inline-flex min-h-[40px] items-center rounded-[6px] bg-brand px-4 text-[13px] font-medium text-on-brand transition hover:bg-brand-hover"
+                        revealed: reveal,
+                        ...(reveal && attempt.submittedAnswer === undefined && hasDraft ? {
+                          completedAt: new Date().toISOString(),
+                          submittedAnswer: attempt.userAnswer.trim(),
+                        } : {}),
+                      });
+                    }}
+                    className="inline-flex min-h-[40px] items-center rounded-[6px] bg-brand px-4 text-[13px] font-medium text-on-brand transition hover:bg-brand-hover disabled:opacity-45"
                   >
-                    {attempt.revealed ? "收起参考解析" : "查看参考解析"}
+                    {attempt.revealed ? "收起参考解析" : attempt.submittedAnswer !== undefined ? "查看参考解析" : "提交首答并看解析"}
                   </button>
                 </div>
 
@@ -1759,10 +1765,14 @@ export function BriefingSection({
               })}
             </div>
 
-            <div className="reading-measure mt-6">
-              <label className="block text-[13px] font-medium text-muted">
-                我的个人观察与交易纪律备忘（本机自动保存）
-              </label>
+          </section>
+        )}
+
+        <section id="daily-reflection" className="mt-14 scroll-mt-24 border-t border-rule pt-8">
+          <h2 className="font-editorial text-[24px] font-semibold text-ink">今日复盘</h2>
+          <div className="reading-measure mt-4 grid gap-4 sm:grid-cols-[1fr_auto]">
+            <label className="block text-[13px] font-medium text-muted">
+              我的判断与改判条件
               <input
                 type="text"
                 value={attempt.watchNote}
@@ -1771,12 +1781,21 @@ export function BriefingSection({
                     watchNote: e.target.value,
                   })
                 }
-                placeholder="例如：若实际收益率回落但信用利差走阔、RSP 跑输 SPY，不追高硬件反弹..."
+                placeholder="我会看哪条证据，什么结果会改变判断？"
                 className="mt-2 min-h-[42px] w-full rounded-[6px] border border-control bg-surface px-3.5 text-[14px] text-ink placeholder:text-muted/70"
               />
-            </div>
-          </section>
-        )}
+            </label>
+            <label className="block text-[13px] font-medium text-muted">
+              下次复查
+              <input
+                type="date"
+                value={attempt.nextReviewDate ?? ""}
+                onChange={(e) => onSaveAttempt(activeBriefing.id, { nextReviewDate: e.target.value })}
+                className="mt-2 block min-h-[42px] w-full rounded-[6px] border border-control bg-surface px-3 text-[14px] text-ink"
+              />
+            </label>
+          </div>
+        </section>
       </article>
 
       {/* Right Sticky Editorial TOC (>=1280px) */}
