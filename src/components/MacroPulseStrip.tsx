@@ -13,7 +13,7 @@ import type {
   MacroFreshness,
   MacroPulseMetric,
   MacroPulseSnapshot,
-} from "@/lib/macro-pulse";
+} from "@/lib/world-ledger-data";
 import { formatRelativeTime } from "@/lib/format";
 
 export interface MacroPulseStripProps {

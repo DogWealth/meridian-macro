@@ -35,7 +35,7 @@ import {
   WORLD_LEDGER_SHOCKS,
   type MacroPulseMetric,
   type MacroPulseSnapshot,
-} from "@/lib/macro-pulse";
+} from "@/lib/world-ledger-data";
 import { readLocalStorage, writeLocalStorage } from "@/lib/format";
 
 export interface AllocationLabPanelProps {
