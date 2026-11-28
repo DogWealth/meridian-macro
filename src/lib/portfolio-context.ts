@@ -5,6 +5,11 @@
   type HouseholdAllocationInput,
 } from "./allocation-engine";
 import { readLocalStorage } from "./format";
+export {
+  REBALANCE_LOGS_STORAGE_KEY,
+  SAVED_VALUATIONS_STORAGE_KEY,
+  SPACED_REVIEWS_STORAGE_KEY,
+} from "./personal-learning-sync";
 
 export interface SavedHouseholdProfile {
   source: "saved_sandbox" | "unconfigured";
@@ -21,9 +26,6 @@ export interface SavedHouseholdProfile {
 }
 
 export const HOUSEHOLD_INPUT_STORAGE_KEY = "dailydesk:allocation-sandbox-input:v1";
-export const REBALANCE_LOGS_STORAGE_KEY = "dailydesk:rebalance-logs:v1";
-export const SPACED_REVIEWS_STORAGE_KEY = "dailydesk:spaced-reviews:v1";
-export const SAVED_VALUATIONS_STORAGE_KEY = "dailydesk:saved-valuations:v1";
 
 export function readSavedHouseholdProfile(): SavedHouseholdProfile {
   const saved = readLocalStorage<Partial<HouseholdAllocationInput> & {
@@ -52,6 +54,7 @@ export function readSavedHouseholdProfile(): SavedHouseholdProfile {
   const input = sanitizeAllocationInput({
     ...ALLOCATION_PRESETS[0].input,
     ...saved,
+    rebalanceRule: saved.rebalanceRule ?? ALLOCATION_PRESETS[0].input.rebalanceRule,
     emergencyMonthsTarget: saved.emergencyMonthsTarget ?? saved.emergencyMonths ?? 0,
     nearTermObligations1to3Y: saved.nearTermObligations1to3Y ?? saved.nearTermExpenseAmount ?? 0,
     nearTermObligationCurrency: saved.nearTermObligationCurrency ?? saved.nearTermExpenseCurrency ?? saved.baseCurrency ?? "CNY",

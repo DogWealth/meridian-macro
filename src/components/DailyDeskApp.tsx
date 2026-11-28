@@ -203,6 +203,7 @@ export function DailyDeskApp() {
     null
   );
   const [dueRecord, setDueRecord] = useState<{ id: string; title: string } | null>(null);
+  const previousTrackFetchTab = useRef<NavTab | null>(null);
   const [latestChapter, setLatestChapter] = useState<{ key: string; title?: string } | null>(null);
   const [spacedReviews] = usePersonalStorage("spacedReviews", EMPTY_SPACED_REVIEWS);
 
@@ -901,7 +902,12 @@ export function DailyDeskApp() {
   }, [hydrated]);
 
   useEffect(() => {
-    if (hydrated && activeTab === "briefing") void fetchTrackRecordPending();
+    if (!hydrated) return;
+    if (previousTrackFetchTab.current === null ||
+        (activeTab === "briefing" && previousTrackFetchTab.current !== activeTab)) {
+      void fetchTrackRecordPending();
+    }
+    previousTrackFetchTab.current = activeTab;
   }, [activeTab, fetchTrackRecordPending, hydrated]);
 
   useEffect(() => {
@@ -2171,7 +2177,9 @@ export function DailyDeskApp() {
                       : "当前为本地开发环境（未设置服务器口令，默认开放写入与同步）。"}
                   </p>
                   <p className="mt-1.5">
-                    你的回访账本写入、研报答题首答、体系课掌握标记、复盘笔记与清单均已开启服务端云同步，手机与电脑随时无缝接续。
+                    {cloudReady
+                      ? "跨设备同步答题、复答、笔记、估值快照与再平衡记录。"
+                      : "等待连接云端，当前修改会先保存在此设备。"}
                   </p>
                   {cloudSyncAt && (
                     <p className="font-numeric mt-2 text-[12px] text-brand">

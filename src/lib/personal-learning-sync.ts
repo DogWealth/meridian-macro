@@ -1,9 +1,8 @@
 import { readLocalStorage, writeLocalStorage } from "./format";
-import {
-  REBALANCE_LOGS_STORAGE_KEY,
-  SAVED_VALUATIONS_STORAGE_KEY,
-  SPACED_REVIEWS_STORAGE_KEY,
-} from "./portfolio-context";
+
+export const REBALANCE_LOGS_STORAGE_KEY = "dailydesk:rebalance-logs:v1";
+export const SPACED_REVIEWS_STORAGE_KEY = "dailydesk:spaced-reviews:v1";
+export const SAVED_VALUATIONS_STORAGE_KEY = "dailydesk:saved-valuations:v1";
 
 export interface SpacedReviewRecord {
   chapterKey: string;
