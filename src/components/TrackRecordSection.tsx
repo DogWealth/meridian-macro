@@ -890,7 +890,9 @@ export function TrackRecordSection({
 
                       <span className="rounded-[4px] bg-inset px-2 py-0.5 text-muted">
                         {record.origin === "builtin_demo"
-                          ? "首课 FRED 锁窗实测示范"
+                          ? record.verifier.kind === "fred_us_cpi_dfii10"
+                            ? "美国线 FRED 锁窗标杆"
+                            : "中国线官方宏观标杆"
                           : record.origin === "briefing_watch"
                             ? `研报观察清单 · ${record.editionDate ?? ""}`
                             : "个人原话锁定"}
@@ -949,7 +951,9 @@ export function TrackRecordSection({
                               record.status === "pending" ? "" : record.status,
                             sourceName: record.verifier.dataSourceLabel,
                             sourceUrl:
-                              record.verification?.sourceUrls[0] ?? "",
+                              record.verification?.sourceUrls[0] ??
+                              record.verifier.officialLinks?.[0]?.url ??
+                              "",
                             frequencyAndUnit:
                               record.verifier.kind === "cn_nbs_cpi_manual"
                                 ? "中国国家统计局月度 CPI 同比/环比（%）"
@@ -1056,7 +1060,24 @@ export function TrackRecordSection({
                         </dd>
                       </div>
                       <div className="border-t border-rule pt-2 text-[12px] text-muted">
-                        核验源：{record.verifier.dataSourceLabel}
+                        <div>核验源：{record.verifier.dataSourceLabel}</div>
+                        {record.verifier.officialLinks &&
+                          record.verifier.officialLinks.length > 0 && (
+                            <div className="mt-1.5 flex flex-wrap gap-3">
+                              {record.verifier.officialLinks.map((lnk, li) => (
+                                <a
+                                  key={li}
+                                  href={lnk.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 font-medium text-brand hover:underline underline-offset-4"
+                                >
+                                  <span>{lnk.label}</span>
+                                  <ExternalLink className="h-3 w-3" />
+                                </a>
+                              ))}
+                            </div>
+                          )}
                       </div>
                     </dl>
                   </div>
@@ -1493,6 +1514,38 @@ export function TrackRecordSection({
                     </button>
                   </div>
                 </div>
+
+                {/* Post-Verification Cognitive Loop CTA -> Back to Standing Chapter Delayed Transfer Review */}
+                {record.chapterKey &&
+                  (record.status === "confirmed" ||
+                    record.status === "falsified" ||
+                    record.status === "premise_untriggered") && (
+                    <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-brand/35 bg-brand-wash/45 px-4 py-3 text-[13px]">
+                      <div className="text-ink">
+                        <span className="font-semibold text-brand">
+                          闭环检验已完成（{meta.label}）
+                        </span>
+                        <span className="ml-2 text-muted">
+                          趁真实数据反馈仍在记忆高点，用全新素材复测底层机制。
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onJumpToTarget({
+                            tab: "primer",
+                            anchorId: `chapter:${record.chapterKey}`,
+                          })
+                        }
+                        className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-[6px] bg-brand px-3.5 font-medium text-on-brand transition hover:bg-brand-hover"
+                      >
+                        <span>
+                          带着这次真实结果，回到对应常设章做隔周迁移复答
+                        </span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
               </article>
             );
           })}

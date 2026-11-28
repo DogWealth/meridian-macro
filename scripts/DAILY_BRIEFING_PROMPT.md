@@ -29,7 +29,9 @@ node scripts/collect-evidence.mjs
 - **前导课教材章初稿（`primerChapter`）**：
   - **优先复用常设精编章 `chapterKey`**：先检查 `.data/curriculum-chapters.json` 与以下已内置常设精编章清单；若本期核心经济学原理命中同类机制，**优先复用对应 `chapterKey`** 并设 `reuseMode: "updated_case"`，只更新本期谜题、案例回扣与研报衔接问题（系统会自动把本期真实新闻案例挂载到该常设章名下，越滚越厚）：
     - `inflation-slowdown-real-rates`（`M2.1` · 通胀与实际利率：CPI 同比放缓、基数效应、费雪恒等式与 TIPS 实际利率 `DFII10`）
-    - `reserves-credit-creation`（`M3.1` · 央行准备金与信用创造：降准/QE、商业银行扩表、社融信贷与资产负债表衰退）
+    - `reserves-credit-creation`（`M3.1` · 央行准备金与信用创造：降准/QE、商业银行扩表、社融/M1-M2 剪刀差与资产负债表衰退）
+    - `fiscal-deficits-term-premium`（`M4.1` · 财政赤字与利率定价：国债净供给与期限溢价、卡莱茨基利润恒等式与挤出效应）
+    - `bop-fx-carry-transmission`（`M5.1` · 国际收支与汇率传导：经常账户+资本金融账户恒等式、利差与出口商结汇意愿、跨境套息平仓）
     - `valuation-discount-vs-cashflow`（`M6.1` · 资产估值与周期错配：贴现率与现金流久期、股债相关性切换与风格轮动）
   - 若本期为全新主题，再新编章节并设 `reuseMode: "original"`。
   - 标准结构：`title` + `subtitle` + `puzzleLead`（真实新闻反常现象谜题）+ `learningGoals`（2~3 条）+ **3 个连贯小节 `sections`**（稳定 `id` 如 `sec-expectations` / `sec-valuation` / `sec-diagnosis`，连贯正文 + 至少 1 个 `formulaBlock` + 1 个标注“课堂假设算例”的 `workedExample` 或 `comparisonTable`）+ `caseStudy`（回扣本期冻结包，附 `missingEvidenceNote` 说明缺口）+ 1 个选读 `advancedBox` + **2 道 `readingQuestions`**（`targetAnchor` 指向 `"debate"` 或 `"watch"`）+ **3~6 个 `terms`**（供页边/行内术语注与跨期术语索引使用）。
@@ -70,7 +72,7 @@ node scripts/publish-briefing.mjs .data/packets/briefing-YYYY-MM-DD.json
 ## 第 6 步：常设课程章持久化与可核验回访规则规范（v2.1 增量纪律）
 1. **常设经济学理论章永不随 120 期研报滚出丢失**：
    - `POST /api/briefings` 发布成功后会自动将 `primerChapter` 按 `chapterKey` 同步归档到独立存储 `.data/curriculum-chapters.json`（对外暴露 `/api/curriculum`）。
-   - 撰写新期 `primerChapter` 前，优先检索 `.data/curriculum-chapters.json` 与内置常设精编章 `chapterKey` 清单（`inflation-slowdown-real-rates` [`M2.1`]、`reserves-credit-creation` [`M3.1`]、`valuation-discount-vs-cashflow` [`M6.1`]）以及 6 大课程模块（`M1` 微观供需弹性 → `M2` 通胀与实际利率 → `M3` 央行准备金与信用创造 → `M4` 财政赤字与利率定价 → `M5` 国际收支与汇率传导 → `M6` 资产估值与周期错配）。命中同类机制时务必沿用精确 `chapterKey` 与 `reuseMode: "updated_case"`，自动挂载真实案例并保留内置章的迁移题、反例边界与金融史对照；新增理论章应尽量附带明确的「换素材迁移思考」「最强反例边界」与真实历史框架对照。
+   - 撰写新期 `primerChapter` 前，优先检索 `.data/curriculum-chapters.json` 与内置常设精编章 `chapterKey` 清单（`inflation-slowdown-real-rates` [`M2.1`]、`reserves-credit-creation` [`M3.1`]、`fiscal-deficits-term-premium` [`M4.1`]、`bop-fx-carry-transmission` [`M5.1`]、`valuation-discount-vs-cashflow` [`M6.1`]）以及 6 大课程模块（`M1` 微观供需弹性 → `M2` 通胀与实际利率 → `M3` 央行准备金与信用创造 → `M4` 财政赤字与利率定价 → `M5` 国际收支与汇率传导 → `M6` 资产估值与周期错配）。命中同类机制时务必沿用精确 `chapterKey` 与 `reuseMode: "updated_case"`，自动挂载真实案例并保留内置章的迁移题、隔周复答题、反例边界与金融史对照；新增理论章应尽量附带明确的「换素材迁移思考」「最强反例边界」与真实历史框架对照。
 2. **观察清单（`watchList`）必须可程序化或按官方原件核验**：
    - 每次发布 `briefing` 时，`watchList` 会自动同步入库 `.data/track-record.json`（对外暴露 `/api/track-record`），并永久锁定原话（`hypothesis / premise / criterion / falsificationRule`）防止事后改口。
    - 撰写 `watchList` 时必须明确写清：
