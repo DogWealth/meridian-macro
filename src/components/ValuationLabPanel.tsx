@@ -33,6 +33,11 @@ import {
   type SavedHouseholdProfile,
 } from "@/lib/portfolio-context";
 import {
+  readPersonalStorageSnapshot,
+  subscribePersonalStorage,
+  writePersonalStorage,
+} from "@/lib/personal-learning-sync";
+import {
   PORTFOLIO_RISK_FACTORS,
   evaluateHouseholdPortfolioExposure,
   evaluatePortfolioOverlap,
@@ -262,8 +267,7 @@ export function ValuationLabPanel({
       }
     };
     const handleStorage = (event: StorageEvent) => {
-      if (event.key === null || event.key === HOUSEHOLD_INPUT_STORAGE_KEY ||
-          event.key === SAVED_VALUATIONS_STORAGE_KEY) syncSavedData();
+      if (event.key === HOUSEHOLD_INPUT_STORAGE_KEY) syncSavedData();
     };
     syncSavedData();
     try {
@@ -278,7 +282,9 @@ export function ValuationLabPanel({
     }
     window.addEventListener("storage", handleStorage);
     window.addEventListener("focus", syncSavedData);
+    const unsubscribe = subscribePersonalStorage(syncSavedData);
     return () => {
+      unsubscribe();
       window.removeEventListener("storage", handleStorage);
       window.removeEventListener("focus", syncSavedData);
     };
@@ -432,9 +438,10 @@ export function ValuationLabPanel({
   const updateJournal = (update: (current: SavedValuationSnapshot[]) => SavedValuationSnapshot[]) => {
     try {
       const next = update(readSavedValuations());
-      localStorage.setItem(SAVED_VALUATIONS_STORAGE_KEY, JSON.stringify(next));
-      setSavedValuations(next);
-      window.dispatchEvent(new StorageEvent("storage", { key: SAVED_VALUATIONS_STORAGE_KEY }));
+      writePersonalStorage("savedValuations", next);
+      if (readPersonalStorageSnapshot("savedValuations") !== JSON.stringify(next)) {
+        throw new Error("Could not persist valuation snapshots");
+      }
       return true;
     } catch {
       setJournalStatus({ text: "浏览器未能写入估值日志。", error: true });
@@ -478,7 +485,7 @@ export function ValuationLabPanel({
     if (updateJournal((current) => [snap, ...current])) {
       setUserThesis("");
       setJournalExpanded(true);
-      setJournalStatus({ text: "已保存估值快照。" });
+      setJournalStatus({ text: "已保存估值快照。解锁后自动同步。" });
     }
   };
 

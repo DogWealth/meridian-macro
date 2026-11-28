@@ -107,7 +107,7 @@ export function applyPersonalStorageChanges<T extends PersonalStorageState>(
     } else {
       const timestamp = field === "savedValuations" ? "savedAt" : "recordedAt";
       const dateOf = (entry: unknown) => String((entry as Record<string, unknown>)?.[timestamp] ?? "");
-      next[field] = [...entries.values()].sort((a, b) => dateOf(b).localeCompare(dateOf(a))).slice(0, 50);
+      next[field] = [...entries.values()].sort((a, b) => dateOf(b).localeCompare(dateOf(a)));
     }
   }
   const charter = changes.allocationCharter;
