@@ -172,6 +172,16 @@ export function BriefingSection({
   const [showDrillEditor, setShowDrillEditor] = useState(false);
   const [showDrillHint, setShowDrillHint] = useState(false);
 
+  const [dismissedArchiveNoticeId, setDismissedArchiveNoticeId] = useState<
+    string | null
+  >(null);
+
+  const isMissingArchivedEdition = Boolean(
+    selectedId &&
+      briefings.length > 0 &&
+      !briefings.some((b) => b.id === selectedId)
+  );
+
   const activeBriefing = useMemo(() => {
     if (briefings.length === 0) return null;
     if (selectedId) {
@@ -482,6 +492,43 @@ export function BriefingSection({
       <article className="mx-auto w-full max-w-[832px]">
         {/* ==================== HERO & DATA STRIP ==================== */}
         <section id="hero" className="scroll-mt-24">
+          {isMissingArchivedEdition &&
+            selectedId &&
+            dismissedArchiveNoticeId !== selectedId && (
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-caution/40 bg-caution-wash px-4 py-3 text-[13px] leading-[1.6] text-caution">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>
+                    所选历史期（
+                    <code className="font-numeric font-semibold">
+                      {selectedId}
+                    </code>
+                    ）已滚出 120 期热存档，当前为你展示最新一期（
+                    <span className="font-numeric font-semibold">
+                      {activeBriefing.editionDate}
+                    </span>
+                    ）。常设教材章与冻结证据快照仍可在「体系课」中查阅。
+                  </span>
+                </div>
+                <div className="flex shrink-0 items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => onJumpToTarget({ tab: "primer" })}
+                    className="font-semibold underline underline-offset-4"
+                  >
+                    去体系课查快照
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDismissedArchiveNoticeId(selectedId)}
+                    className="text-muted hover:text-ink"
+                  >
+                    知道了
+                  </button>
+                </div>
+              </div>
+            )}
+
           <div className="flex flex-wrap items-center justify-between gap-y-2 text-[13px] text-muted">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <span className="font-numeric font-medium text-ink">

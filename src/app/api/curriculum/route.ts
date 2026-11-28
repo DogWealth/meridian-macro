@@ -1,21 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  isPersonalWriteAuthorized,
+  UNAUTHORIZED_WRITE_MESSAGE,
+} from "@/lib/personal-auth";
+import {
   listCurriculumData,
   upsertStandingChapter,
   type StandingCurriculumChapter,
 } from "@/lib/curriculum-store";
 
 export const dynamic = "force-dynamic";
-
-function isAuthorized(request: NextRequest): boolean {
-  const secret = process.env.BRIEFING_SECRET || process.env.WEBHOOK_SECRET;
-  if (!secret) return true;
-  const headerSecret =
-    request.headers.get("x-briefing-secret") ||
-    request.headers.get("x-webhook-secret") ||
-    request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-  return headerSecret === secret;
-}
 
 export async function GET() {
   try {
@@ -35,9 +29,9 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  if (!isAuthorized(request)) {
+  if (!isPersonalWriteAuthorized(request)) {
     return NextResponse.json(
-      { error: "课程写入密钥校验失败" },
+      { error: UNAUTHORIZED_WRITE_MESSAGE },
       { status: 401 }
     );
   }

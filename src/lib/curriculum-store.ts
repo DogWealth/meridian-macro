@@ -54,11 +54,21 @@ export interface CurriculumHistoricalAnchor {
   modernTakeaway: string;
 }
 
+export interface FrozenEvidenceItem {
+  id: string;
+  text: string;
+  metric?: string;
+  source?: string;
+  url?: string;
+  period?: string;
+}
+
 export interface AttachedBriefingCase {
   briefingId: string;
   editionDate: string;
   headline: string;
   caseNote?: string;
+  evidenceSnapshot?: FrozenEvidenceItem[];
 }
 
 export interface StandingCurriculumChapter {
@@ -633,7 +643,19 @@ const LOCAL_FILE_PATH = path.join(
 
 const globalCurriculum = globalThis as unknown as {
   __dailyDeskCurriculum?: StandingCurriculumChapter[];
+  __dailyDeskCurriculumWriteChain?: Promise<void>;
 };
+
+function enqueueCurriculumWrite<T>(task: () => Promise<T>): Promise<T> {
+  const base =
+    globalCurriculum.__dailyDeskCurriculumWriteChain ?? Promise.resolve();
+  const next = base.then(task, task);
+  globalCurriculum.__dailyDeskCurriculumWriteChain = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
 
 async function redisRequest(command: unknown[]): Promise<unknown> {
   const url = process.env.UPSTASH_REDIS_REST_URL!;
@@ -656,7 +678,7 @@ async function redisRequest(command: unknown[]): Promise<unknown> {
 
 async function atomicWriteJson(filePath: string, data: unknown): Promise<void> {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
   await fs.writeFile(tmpPath, JSON.stringify(data, null, 2), "utf-8");
   await fs.rename(tmpPath, filePath);
 }
@@ -721,6 +743,25 @@ function mapTopicToModule(topicId: PrimerTopicId): CurriculumModuleId {
     default:
       return "mod-valuation-cycle-mismatch";
   }
+}
+
+function buildEvidenceSnapshot(b: DailyBriefing): FrozenEvidenceItem[] {
+  const evMap = new Map(
+    (b.evidence ?? []).map((ev) => [ev.id, ev] as const)
+  );
+  return (b.verifiedFacts ?? []).slice(0, 4).map((fact) => {
+    const firstEv = fact.evidenceIds
+      .map((eid) => evMap.get(eid))
+      .find(Boolean);
+    return {
+      id: fact.id,
+      text: fact.text,
+      metric: fact.metric || fact.metricSpec?.value,
+      source: firstEv?.source,
+      url: firstEv?.url,
+      period: firstEv?.period || fact.metricSpec?.period,
+    };
+  });
 }
 
 function briefingChapterToStanding(
@@ -794,6 +835,7 @@ function briefingChapterToStanding(
         editionDate: b.editionDate,
         headline: b.headline,
         caseNote: ch.caseStudy?.title,
+        evidenceSnapshot: buildEvidenceSnapshot(b),
       },
     ],
     source: "briefing_sync",
@@ -857,6 +899,7 @@ function mergeChapterLists(
       editionDate: b.editionDate,
       headline: b.headline,
       caseNote: b.primerChapter.caseStudy?.title,
+      evidenceSnapshot: buildEvidenceSnapshot(b),
     };
 
     if (existing) {
@@ -906,64 +949,70 @@ function mergeChapterLists(
 }
 
 export async function listCurriculumData(): Promise<CurriculumDataset> {
-  const [stored, briefings] = await Promise.all([
-    readStoredChapters(),
-    listBriefings(),
-  ]);
+  return enqueueCurriculumWrite(async () => {
+    const [stored, briefings] = await Promise.all([
+      readStoredChapters(),
+      listBriefings(),
+    ]);
 
-  const { merged, changed } = mergeChapterLists(stored, briefings);
-  if (changed) {
-    await writeStoredChapters(merged).catch(() => {});
-  }
+    const { merged, changed } = mergeChapterLists(stored, briefings);
+    if (changed) {
+      await writeStoredChapters(merged).catch(() => {});
+    }
 
-  const termIds = new Set<string>();
-  let syncedCases = 0;
-  for (const ch of merged) {
-    syncedCases += ch.attachedCases.length;
-    for (const t of ch.terms) termIds.add(t.id);
-  }
+    const termIds = new Set<string>();
+    let syncedCases = 0;
+    for (const ch of merged) {
+      syncedCases += ch.attachedCases.length;
+      for (const t of ch.terms) termIds.add(t.id);
+    }
 
-  return {
-    modules: CURRICULUM_MODULES,
-    chapters: merged,
-    stats: {
-      totalModules: CURRICULUM_MODULES.length,
-      publishedChapters: merged.filter((c) => c.status === "published").length,
-      syncedBriefingCases: syncedCases,
-      totalTerms: termIds.size,
-    },
-    storageMode: getStorageMode(),
-  };
+    return {
+      modules: CURRICULUM_MODULES,
+      chapters: merged,
+      stats: {
+        totalModules: CURRICULUM_MODULES.length,
+        publishedChapters: merged.filter((c) => c.status === "published").length,
+        syncedBriefingCases: syncedCases,
+        totalTerms: termIds.size,
+      },
+      storageMode: getStorageMode(),
+    };
+  });
 }
 
 export async function syncBriefingChapterToCurriculum(
   briefing: DailyBriefing
 ): Promise<void> {
   if (!briefing.primerChapter) return;
-  const stored = await readStoredChapters();
-  const { merged, changed } = mergeChapterLists(stored, [briefing]);
-  if (changed) {
-    await writeStoredChapters(merged);
-  }
+  await enqueueCurriculumWrite(async () => {
+    const stored = await readStoredChapters();
+    const { merged, changed } = mergeChapterLists(stored, [briefing]);
+    if (changed) {
+      await writeStoredChapters(merged);
+    }
+  });
 }
 
 export async function upsertStandingChapter(
   incoming: StandingCurriculumChapter
 ): Promise<StandingCurriculumChapter> {
-  const stored = await readStoredChapters();
-  const idx = stored.findIndex((c) => c.chapterKey === incoming.chapterKey);
-  const normalized: StandingCurriculumChapter = {
-    ...incoming,
-    source: incoming.source || "manual",
-    updatedAt: new Date().toISOString(),
-  };
+  return enqueueCurriculumWrite(async () => {
+    const stored = await readStoredChapters();
+    const idx = stored.findIndex((c) => c.chapterKey === incoming.chapterKey);
+    const normalized: StandingCurriculumChapter = {
+      ...incoming,
+      source: incoming.source || "manual",
+      updatedAt: new Date().toISOString(),
+    };
 
-  if (idx === -1) {
-    await writeStoredChapters([...stored, normalized]);
-  } else {
-    const next = [...stored];
-    next[idx] = normalized;
-    await writeStoredChapters(next);
-  }
-  return normalized;
+    if (idx === -1) {
+      await writeStoredChapters([...stored, normalized]);
+    } else {
+      const next = [...stored];
+      next[idx] = normalized;
+      await writeStoredChapters(next);
+    }
+    return normalized;
+  });
 }
