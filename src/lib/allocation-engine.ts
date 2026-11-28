@@ -1166,7 +1166,7 @@ function buildDisciplineCharter(
   const title = `个人家庭资产配置与再平衡纪律书（${ccy} 本位币）`;
   const plainText = [
     `# ${title}`,
-    `生成日期：${today} · 参考汇率 USD/CNY=${bs.usdToCnyRate.toFixed(2)} · 来源：DailyDesk 家庭资产配置沙盘`,
+    `生成日期：${today} · 参考汇率 USD/CNY=${bs.usdToCnyRate.toFixed(2)} · 来源：Meridian 家庭资产配置沙盘`,
     "",
     ...clauses.map((c) => `${c.heading}\n${c.body}`),
     "",

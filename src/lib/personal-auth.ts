@@ -38,7 +38,7 @@ export function verifyPasscode(candidate: string): boolean {
   return safeEqual(candidate.trim(), secret);
 }
 
-export function createAuthCookieHeader(): string {
+export function createAuthCookieHeader(isSecure = false): string {
   const secret = getConfiguredSecret();
   const token = secret ? deriveCookieToken(secret) : "dev-open";
   const parts = [
@@ -48,11 +48,26 @@ export function createAuthCookieHeader(): string {
     "SameSite=Lax",
     `Max-Age=${COOKIE_MAX_AGE_SECONDS}`,
   ];
+  if (isSecure) parts.push("Secure");
   return parts.join("; ");
 }
 
-export function clearAuthCookieHeader(): string {
-  return `${AUTH_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+export function clearAuthCookieHeader(isSecure = false): string {
+  const parts = [
+    `${AUTH_COOKIE_NAME}=`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Lax",
+    "Max-Age=0",
+  ];
+  if (isSecure) parts.push("Secure");
+  return parts.join("; ");
+}
+
+export function isHttpsRequest(request: NextRequest): boolean {
+  const forwarded = request.headers.get("x-forwarded-proto");
+  if (forwarded) return forwarded.split(",")[0].trim().toLowerCase() === "https";
+  return request.url.startsWith("https://");
 }
 
 export function isPersonalWriteAuthorized(request: NextRequest): boolean {

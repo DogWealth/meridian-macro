@@ -8,7 +8,7 @@ import {
 } from "./accounting-glossary";
 
 const SEC_HEADERS = {
-  "User-Agent": "DailyDeskFinanceStudy/1.0 (contact@dailydesk.local)",
+  "User-Agent": "MeridianMacro/1.0 (contact@meridianmacro.org)",
   Accept: "application/json, text/xml, text/html, */*",
 };
 

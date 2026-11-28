@@ -10,9 +10,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "宏观投资日课 · DailyDesk",
+  title: "经纬日课 · Meridian",
   description:
-    "中美宏观与股债双 AI（Gemini × GPT）每日财经早刊、传导链图解与进阶投资学习工作台",
+    "中美宏观与跨市场双 AI（Gemini × GPT）每日财经早刊、常设经济学体系课、财报估值、家庭配置与观点回访工作台",
 };
 
 const THEME_INIT_SCRIPT = `

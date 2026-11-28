@@ -3,6 +3,7 @@ import {
   clearAuthCookieHeader,
   createAuthCookieHeader,
   isAuthConfigured,
+  isHttpsRequest,
   isPersonalWriteAuthorized,
   verifyPasscode,
 } from "@/lib/personal-auth";
@@ -37,7 +38,7 @@ export async function POST(request: NextRequest) {
       { ok: true, authRequired: isAuthConfigured(), unlocked: true },
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );
-    res.headers.set("Set-Cookie", createAuthCookieHeader());
+    res.headers.set("Set-Cookie", createAuthCookieHeader(isHttpsRequest(request)));
     return res;
   } catch {
     return NextResponse.json(
@@ -47,11 +48,11 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function DELETE() {
+export async function DELETE(request: NextRequest) {
   const res = NextResponse.json(
     { ok: true, authRequired: isAuthConfigured(), unlocked: !isAuthConfigured() },
     { status: 200, headers: { "Cache-Control": "no-store" } }
   );
-  res.headers.set("Set-Cookie", clearAuthCookieHeader());
+  res.headers.set("Set-Cookie", clearAuthCookieHeader(isHttpsRequest(request)));
   return res;
 }

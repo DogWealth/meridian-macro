@@ -1007,7 +1007,7 @@ export function OrderflowLab() {
             想在 Windows 上看更重度的「历史流动性热力图（Bookmap 同款）」？
           </div>
           <p className="text-[13px] leading-[1.6] text-muted">
-            推荐直接安装开源 Rust 原生桌面端 <strong>FlowSurface</strong>（免 API Key 直连 Binance/Bybit/OKX/Hyperliquid，自带全量历史盘口热力图、阶梯盘口与足迹图），与 DailyDesk 的教学复盘形成完美双轨。
+            推荐直接安装开源 Rust 原生桌面端 <strong>FlowSurface</strong>（免 API Key 直连 Binance/Bybit/OKX/Hyperliquid，自带全量历史盘口热力图、阶梯盘口与足迹图），与 Meridian 的教学复盘形成完美双轨。
           </p>
         </div>
         <a

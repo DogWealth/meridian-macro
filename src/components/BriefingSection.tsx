@@ -302,7 +302,7 @@ export function BriefingSection({
     return (
       <div className="mx-auto max-w-[680px] border-t-2 border-brand py-14">
         <p className="text-[13px] tracking-wider text-muted uppercase">
-          DailyDesk · 财经早刊
+          Meridian · 经纬早刊
         </p>
         <h1 className="font-editorial mt-3 text-3xl font-bold leading-snug text-ink">
           尚无已发布的双 AI 研报

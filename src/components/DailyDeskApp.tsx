@@ -1348,7 +1348,7 @@ export function DailyDeskApp() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `dailydesk-finance-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `meridian-macro-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
     notify("已导出个人学习与配置备份");
@@ -1510,10 +1510,10 @@ export function DailyDeskApp() {
             className="flex items-baseline gap-2.5 text-left transition hover:opacity-80"
           >
             <span className="font-editorial text-lg font-bold tracking-tight text-ink sm:text-xl">
-              宏观投资日课
+              经纬日课
             </span>
-            <span className="hidden font-numeric text-xs tracking-wider text-muted uppercase lg:inline">
-              DailyDesk
+            <span className="hidden font-numeric text-xs tracking-[0.16em] text-muted uppercase lg:inline">
+              Meridian
             </span>
           </button>
 
