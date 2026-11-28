@@ -205,11 +205,129 @@ export interface EconomicsLesson {
 
 export type TechnicalSchoolId =
   | "price_action"
+  | "ict"
+  | "orderflow"
   | "moving_average"
   | "wyckoff_volume"
   | "momentum";
 
 export type TechnicalBias = "bullish" | "neutral" | "bearish";
+
+export type TimeframeKey = "1W" | "1D" | "1H" | "15m";
+
+export interface OhlcBar {
+  time: number; // Unix seconds
+  label: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  ema20?: number | null;
+}
+
+export type StructureEventKind =
+  | "SWING_HIGH"
+  | "SWING_LOW"
+  | "EQH"
+  | "EQL"
+  | "SWEEP_HIGH"
+  | "SWEEP_LOW"
+  | "BOS_UP"
+  | "BOS_DOWN"
+  | "MSS_UP"
+  | "MSS_DOWN"
+  | "FVG_BULL"
+  | "FVG_BEAR"
+  | "OB_BULL"
+  | "OB_BEAR";
+
+export interface StructureEvent {
+  id: string;
+  kind: StructureEventKind;
+  timeframe: TimeframeKey;
+  direction: TechnicalBias;
+  occurredIdx: number;
+  occurredTime: number;
+  confirmedIdx: number;
+  confirmedTime: number;
+  price: number;
+  zoneLow?: number;
+  zoneHigh?: number;
+  mitigatedIdx?: number | null;
+  shortLabel: string;
+  title: string;
+  essenceSummary: string;
+  paView: string;
+  ictView: string;
+  orderflowView: string;
+  invalidation: string;
+}
+
+export interface TimeframeAnalysis {
+  timeframe: TimeframeKey;
+  roleTitle: string;
+  roleDesc: string;
+  bars: OhlcBar[];
+  events: StructureEvent[];
+  rangeHigh: number;
+  rangeLow: number;
+  equilibrium: number;
+  zoneStatus: "premium" | "equilibrium" | "discount";
+  trendBias: TechnicalBias;
+  atr14: number | null;
+  summary: string;
+  dataCoverageNote: string;
+}
+
+export interface ReplayQuizCase {
+  id: string;
+  symbol: string;
+  timeframe: TimeframeKey;
+  freezeIdx: number;
+  revealEndIdx: number;
+  targetEventId: string;
+  keyLevelPrice: number;
+  keyLevelLabel: string;
+  promptQuestion: string;
+  bullishCondition: string;
+  bearishCondition: string;
+  invalidationRule: string;
+  expectedOutcome: "continuation" | "rejection" | "range";
+  outcomeSummary: string;
+  threeSchoolBreakdown: {
+    essence: string;
+    pa: string;
+    ict: string;
+    orderflow: string;
+  };
+}
+
+export interface UnifiedStudyLesson {
+  headline: string;
+  underlyingEssence: string;
+  paLens: string;
+  ictLens: string;
+  orderflowLens: string;
+  commonPitfall: string;
+  keyLevels: string;
+  invalidation: string;
+}
+
+export interface MultiTimeframeMarketStudy {
+  symbol: string;
+  name: string;
+  market: "美股" | "A股" | "港股" | "加密永续";
+  asOf: string;
+  price: number;
+  change1dPct: number | null;
+  hasOrderflowData: boolean;
+  orderflowSourceNote: string;
+  timeframes: Partial<Record<TimeframeKey, TimeframeAnalysis>>;
+  featuredEvent: StructureEvent | null;
+  unifiedLesson: UnifiedStudyLesson;
+  replayCase: ReplayQuizCase | null;
+}
 
 export interface TechnicalCandle {
   date: string;

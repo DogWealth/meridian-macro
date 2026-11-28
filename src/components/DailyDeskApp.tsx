@@ -14,8 +14,8 @@ import type {
   DailyBriefing,
   DrillUserAttempt,
   InboxMessage,
-  MarketTechnicalSnapshot,
   MessagePriority,
+  MultiTimeframeMarketStudy,
   NavTab,
   NewsItem,
   NewsSource,
@@ -76,12 +76,10 @@ export function DailyDeskApp() {
   const [briefingsLoading, setBriefingsLoading] = useState(true);
   const [briefingsError, setBriefingsError] = useState<string | null>(null);
 
-  const [liveMarkets, setLiveMarkets] = useState<MarketTechnicalSnapshot[]>([]);
-  const [liveMarketsFetchedAt, setLiveMarketsFetchedAt] = useState<
-    string | null
-  >(null);
-  const [liveMarketsLoading, setLiveMarketsLoading] = useState(false);
-  const [liveMarketsInitialized, setLiveMarketsInitialized] = useState(false);
+  const [mtfStudies, setMtfStudies] = useState<MultiTimeframeMarketStudy[]>([]);
+  const [mtfFetchedAt, setMtfFetchedAt] = useState<string | null>(null);
+  const [mtfLoading, setMtfLoading] = useState(false);
+  const [mtfInitialized, setMtfInitialized] = useState(false);
 
   const [news, setNews] = useState<NewsItem[]>([]);
   const [sourceStatuses, setSourceStatuses] = useState<SourceFetchStatus[]>([]);
@@ -223,25 +221,25 @@ export function DailyDeskApp() {
     [notify]
   );
 
-  const fetchLiveMarkets = useCallback(
+  const fetchMtfStudies = useCallback(
     async (silent = false) => {
-      setLiveMarketsLoading(true);
+      setMtfLoading(true);
       try {
-        const res = await fetch("/api/market", { cache: "no-store" });
-        if (!res.ok) throw new Error("market fetch failed");
+        const res = await fetch("/api/market/mtf", { cache: "no-store" });
+        if (!res.ok) throw new Error("mtf market fetch failed");
         const data = (await res.json()) as {
-          markets: MarketTechnicalSnapshot[];
+          studies: MultiTimeframeMarketStudy[];
           fetchedAt: string;
         };
-        setLiveMarkets(data.markets ?? []);
-        setLiveMarketsFetchedAt(data.fetchedAt ?? new Date().toISOString());
-        setLiveMarketsInitialized(true);
+        setMtfStudies(data.studies ?? []);
+        setMtfFetchedAt(data.fetchedAt ?? new Date().toISOString());
+        setMtfInitialized(true);
         if (!silent)
-          notify(`已同步 ${data.markets?.length ?? 0} 个主流指数日线行情`);
+          notify(`已同步 ${data.studies?.length ?? 0} 个标的四周期结构数据`);
       } catch {
-        if (!silent) notify("刷新实时行情失败，请稍后重试");
+        if (!silent) notify("刷新多周期行情失败，请稍后重试");
       } finally {
-        setLiveMarketsLoading(false);
+        setMtfLoading(false);
       }
     },
     [notify]
@@ -311,24 +309,13 @@ export function DailyDeskApp() {
     void fetchNews(sources, true);
   }, [hydrated, activeTab, newsInitialized, newsLoading, fetchNews, sources]);
 
-  // Lazy load live market OHLCV on first visit to Technical tab
+  // Lazy load Multi-Timeframe PA/ICT studies on first visit to Technical tab
   useEffect(() => {
-    if (
-      !hydrated ||
-      activeTab !== "technical" ||
-      liveMarketsInitialized ||
-      liveMarketsLoading
-    ) {
+    if (!hydrated || activeTab !== "technical" || mtfInitialized || mtfLoading) {
       return;
     }
-    void fetchLiveMarkets(true);
-  }, [
-    hydrated,
-    activeTab,
-    liveMarketsInitialized,
-    liveMarketsLoading,
-    fetchLiveMarkets,
-  ]);
+    void fetchMtfStudies(true);
+  }, [hydrated, activeTab, mtfInitialized, mtfLoading, fetchMtfStudies]);
 
   useEffect(() => {
     if (!hydrated || autoRefreshMinutes <= 0) return;
@@ -337,7 +324,7 @@ export function DailyDeskApp() {
       void fetchBriefings(true);
       void fetchInbox();
       if (newsInitialized) void fetchNews(sources, true);
-      if (liveMarketsInitialized) void fetchLiveMarkets(true);
+      if (mtfInitialized) void fetchMtfStudies(true);
     }, ms);
     return () => clearInterval(id);
   }, [
@@ -345,11 +332,11 @@ export function DailyDeskApp() {
     autoRefreshMinutes,
     fetchBriefings,
     fetchNews,
-    fetchLiveMarkets,
+    fetchMtfStudies,
     fetchInbox,
     sources,
     newsInitialized,
-    liveMarketsInitialized,
+    mtfInitialized,
   ]);
 
   const navigateTo = (tab: NavTab) => {
@@ -823,7 +810,7 @@ export function DailyDeskApp() {
                 [
                   ["primer", "研报前导课（小白经济学）"],
                   ["briefing", "今日双 AI 研报"],
-                  ["technical", "盘面技析（四大流派）"],
+                  ["technical", "盘面技析（PA / ICT / 订单流）"],
                   ["news", "财经新闻库"],
                   ["tools", "复盘与工具"],
                   [
@@ -898,13 +885,13 @@ export function DailyDeskApp() {
         )}
 
         {activeTab === "technical" && (
-          <div className="mx-auto max-w-[920px]">
+          <div className="mx-auto max-w-[1160px]">
             <TechnicalSection
               briefing={activeBriefingForTech}
-              liveMarkets={liveMarkets}
-              liveFetchedAt={liveMarketsFetchedAt}
-              loading={liveMarketsLoading}
-              onRefreshLive={() => void fetchLiveMarkets(false)}
+              mtfStudies={mtfStudies}
+              mtfFetchedAt={mtfFetchedAt}
+              loading={mtfLoading}
+              onRefreshMtf={() => void fetchMtfStudies(false)}
             />
           </div>
         )}
