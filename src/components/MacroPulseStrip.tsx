@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
   ChevronDown,
@@ -20,20 +20,25 @@ export interface MacroPulseStripProps {
   onOpenWorldLedger?: () => void;
 }
 
+const CORE_ANCHOR_IDS = ["us_real_10y", "us_hy_oas", "usdcny", "wti"] as const;
+
 const FRESHNESS_META: Record<
   MacroFreshness,
-  { label: string; badgeCls: string }
+  { label: string; shortTag: string; badgeCls: string }
 > = {
   live: {
     label: "实时原口径",
+    shortTag: "实时",
     badgeCls: "bg-brand-wash text-brand",
   },
   cached: {
     label: "6h 缓存",
+    shortTag: "缓存",
     badgeCls: "bg-inset text-muted",
   },
   fallback_reference: {
     label: "参考锚/降级",
+    shortTag: "锚/降级",
     badgeCls: "bg-caution-wash text-caution",
   },
 };
@@ -43,7 +48,7 @@ export function MacroPulseStrip({ onOpenWorldLedger }: MacroPulseStripProps) {
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useState<boolean>(false);
+  const [expandedAll, setExpandedAll] = useState<boolean>(false);
   const [selectedMetric, setSelectedMetric] =
     useState<MacroPulseMetric | null>(null);
 
@@ -67,7 +72,6 @@ export function MacroPulseStrip({ onOpenWorldLedger }: MacroPulseStripProps) {
         throw new Error(data.error || "未能获取慢变量快照");
       }
       setSnapshot(data.snapshot);
-      // Keep selected metric refreshed if drawer is open
       setSelectedMetric((prev) => {
         if (!prev) return null;
         for (const g of data.snapshot!.groups) {
@@ -89,6 +93,27 @@ export function MacroPulseStrip({ onOpenWorldLedger }: MacroPulseStripProps) {
   useEffect(() => {
     void loadPulse(false);
   }, [loadPulse]);
+
+  const { coreAnchors, totalMetricCount } = useMemo(() => {
+    if (!snapshot) {
+      return { coreAnchors: [] as Array<{ groupTitle: string; metric: MacroPulseMetric }>, totalMetricCount: 14 };
+    }
+    const allMetrics: Array<{ groupTitle: string; metric: MacroPulseMetric }> = [];
+    for (const g of snapshot.groups) {
+      for (const m of g.metrics) {
+        allMetrics.push({ groupTitle: g.title, metric: m });
+      }
+    }
+    const picked: Array<{ groupTitle: string; metric: MacroPulseMetric }> = [];
+    for (const id of CORE_ANCHOR_IDS) {
+      const found = allMetrics.find((item) => item.metric.id === id);
+      if (found) picked.push(found);
+    }
+    return {
+      coreAnchors: picked,
+      totalMetricCount: allMetrics.length || 14,
+    };
+  }, [snapshot]);
 
   return (
     <section
@@ -112,7 +137,25 @@ export function MacroPulseStrip({ onOpenWorldLedger }: MacroPulseStripProps) {
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setExpandedAll((v) => !v)}
+            className="inline-flex h-7 items-center gap-1 rounded-[5px] border border-control bg-paper px-2.5 text-[12px] font-medium text-ink transition hover:bg-inset"
+          >
+            {expandedAll ? (
+              <>
+                收起为核心 4 锚
+                <ChevronUp className="h-3.5 w-3.5 text-muted" />
+              </>
+            ) : (
+              <>
+                展开全部 {totalMetricCount} 项慢变量
+                <ChevronDown className="h-3.5 w-3.5 text-muted" />
+              </>
+            )}
+          </button>
+
           {onOpenWorldLedger && (
             <button
               type="button"
@@ -123,6 +166,7 @@ export function MacroPulseStrip({ onOpenWorldLedger }: MacroPulseStripProps) {
               <ArrowRight className="h-3 w-3" />
             </button>
           )}
+
           <button
             type="button"
             onClick={() => void loadPulse(true)}
@@ -135,48 +179,91 @@ export function MacroPulseStrip({ onOpenWorldLedger }: MacroPulseStripProps) {
             />
             <span className="hidden sm:inline">刷新</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setCollapsed((v) => !v)}
-            aria-label={collapsed ? "展开慢变量脉搏" : "收起慢变量脉搏"}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-[5px] border border-rule bg-paper text-muted transition hover:bg-inset hover:text-ink"
-          >
-            {collapsed ? (
-              <ChevronDown className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronUp className="h-3.5 w-3.5" />
-            )}
-          </button>
         </div>
       </div>
 
-      {!collapsed && (
-        <div className="p-3 sm:p-4 space-y-3">
-          {loading && !snapshot ? (
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
-              {[1, 2, 3, 4].map((i) => (
-                <div
-                  key={i}
-                  className="h-24 animate-pulse rounded-[8px] bg-inset"
-                />
-              ))}
-            </div>
-          ) : error && !snapshot ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] bg-caution-wash px-3.5 py-2.5 text-[12.5px] text-caution">
-              <span>
-                慢变量脉搏暂时无法加载（{error}），已保持诚实降级不编造数字。
-              </span>
-              <button
-                type="button"
-                onClick={() => void loadPulse(true)}
-                className="rounded border border-caution/40 px-2.5 py-1 text-[12px] font-medium hover:bg-paper/40"
-              >
-                重试
-              </button>
-            </div>
-          ) : snapshot ? (
-            <>
-              {/* 4 Quiet Newspaper-Style Groups */}
+      <div className="p-3 sm:p-3.5 space-y-3">
+        {loading && !snapshot ? (
+          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+            {[1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="h-16 animate-pulse rounded-[8px] bg-inset"
+              />
+            ))}
+          </div>
+        ) : error && !snapshot ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] bg-caution-wash px-3.5 py-2.5 text-[12.5px] text-caution">
+            <span>
+              慢变量脉搏暂时无法加载（{error}），已保持诚实降级不编造数字。
+            </span>
+            <button
+              type="button"
+              onClick={() => void loadPulse(true)}
+              className="rounded border border-caution/40 px-2.5 py-1 text-[12px] font-medium hover:bg-paper/40"
+            >
+              重试
+            </button>
+          </div>
+        ) : snapshot ? (
+          <>
+            {/* Default Slim Mode: 4 Core Anchors (1 per group) */}
+            {!expandedAll ? (
+              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+                {coreAnchors.map(({ groupTitle, metric }) => {
+                  const isSelected = selectedMetric?.id === metric.id;
+                  const fresh = FRESHNESS_META[metric.freshness];
+                  return (
+                    <button
+                      key={metric.id}
+                      type="button"
+                      onClick={() =>
+                        setSelectedMetric((prev) =>
+                          prev?.id === metric.id ? null : metric
+                        )
+                      }
+                      className={`rounded-[8px] border px-3 py-2.5 text-left transition ${
+                        isSelected
+                          ? "border-brand bg-brand-wash/70"
+                          : "border-rule bg-paper/70 hover:bg-inset/80"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1 text-[11px]">
+                        <span className="truncate font-semibold text-brand">
+                          {groupTitle}
+                        </span>
+                        <span
+                          className={`rounded px-1 py-0 text-[9.5px] font-medium ${fresh.badgeCls}`}
+                        >
+                          {fresh.shortTag}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex items-baseline justify-between gap-1.5">
+                        <span className="truncate text-[12.5px] font-medium text-ink">
+                          {metric.shortLabel}
+                        </span>
+                        <span
+                          className={`font-numeric shrink-0 text-[14px] font-bold ${
+                            metric.value === null ? "text-caution" : "text-ink"
+                          }`}
+                        >
+                          {metric.displayValue}
+                        </span>
+                      </div>
+                      <div className="font-numeric mt-0.5 flex items-center justify-between gap-1 text-[10.5px] text-muted">
+                        <span className="truncate">
+                          {metric.frequency} · {metric.asOfDate}
+                        </span>
+                        {metric.deltaDisplay && (
+                          <span className="shrink-0">{metric.deltaDisplay}</span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              /* Expanded Full Mode: All 4 Groups / 14 Metrics */
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 {snapshot.groups.map((group) => (
                   <div
@@ -240,11 +327,7 @@ export function MacroPulseStrip({ onOpenWorldLedger }: MacroPulseStripProps) {
                                 <span
                                   className={`rounded px-1 py-0 text-[9.5px] font-medium ${fresh.badgeCls}`}
                                 >
-                                  {metric.freshness === "live"
-                                    ? "实时"
-                                    : metric.freshness === "cached"
-                                      ? "缓存"
-                                      : "锚"}
+                                  {fresh.shortTag}
                                 </span>
                               </div>
                             </div>
@@ -255,105 +338,111 @@ export function MacroPulseStrip({ onOpenWorldLedger }: MacroPulseStripProps) {
                   </div>
                 ))}
               </div>
+            )}
 
-              {/* Inline Verifiable Metric Detail Drawer */}
-              {selectedMetric && (
-                <div className="rounded-[8px] border border-brand/40 bg-inset p-4 text-[13px] leading-[1.65]">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="space-y-0.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-ink text-[14px]">
-                          {selectedMetric.name}
-                        </span>
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
-                            FRESHNESS_META[selectedMetric.freshness].badgeCls
-                          }`}
-                        >
-                          {FRESHNESS_META[selectedMetric.freshness].label}
-                        </span>
-                        <span className="font-numeric text-[11.5px] text-muted">
-                          代码：{selectedMetric.sourceCode} · 频率：
-                          {selectedMetric.frequency} · 截至：
-                          {selectedMetric.asOfDate}
-                        </span>
-                      </div>
-                      <div className="font-numeric text-[12px] text-muted">
-                        当前读数：
-                        <strong className="text-ink">
-                          {selectedMetric.displayValue}
-                        </strong>{" "}
-                        （单位：{selectedMetric.unit}
-                        {selectedMetric.deltaDisplay
-                          ? ` · ${selectedMetric.deltaDisplay}`
-                          : ""}
-                        ）
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedMetric(null)}
-                      aria-label="关闭指标详情"
-                      className="rounded p-1 text-muted hover:bg-surface hover:text-ink"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-
-                  <div className="mt-2.5 grid grid-cols-1 gap-2.5 border-t border-rule pt-2.5 md:grid-cols-2">
-                    <div>
-                      <span className="font-semibold text-brand">原口径定义：</span>
-                      <span className="text-ink">{selectedMetric.methodology}</span>
-                    </div>
-                    <div>
-                      <span className="font-semibold text-brand">慢变量作用：</span>
-                      <span className="text-ink">{selectedMetric.macroRole}</span>
-                    </div>
-                  </div>
-
-                  {selectedMetric.unverifiableReason && (
-                    <div className="mt-2.5 rounded-[6px] bg-caution-wash px-3 py-2 text-[12px] text-caution">
-                      <strong>数据诚实说明：</strong>
-                      {selectedMetric.unverifiableReason}
-                    </div>
-                  )}
-
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-rule pt-2.5 text-[12px]">
-                    <span className="text-muted">
-                      官方/公开数据来源：{selectedMetric.sourceName}
-                    </span>
-                    <div className="flex items-center gap-3">
-                      <a
-                        href={selectedMetric.sourceUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-medium text-brand hover:underline"
+            {/* Inline Verifiable Metric Detail Drawer */}
+            {selectedMetric && (
+              <div className="rounded-[8px] border border-brand/40 bg-inset p-4 text-[13px] leading-[1.65]">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-ink text-[14px]">
+                        {selectedMetric.name}
+                      </span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                          FRESHNESS_META[selectedMetric.freshness].badgeCls
+                        }`}
                       >
-                        打开原始溯源页面核验
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                      {onOpenWorldLedger && (
-                        <button
-                          type="button"
-                          onClick={onOpenWorldLedger}
-                          className="inline-flex items-center gap-1 font-medium text-ink hover:text-brand"
-                        >
-                          在部门账本中追踪传导
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </button>
-                      )}
+                        {FRESHNESS_META[selectedMetric.freshness].label}
+                      </span>
+                      <span className="font-numeric text-[11.5px] text-muted">
+                        代码：{selectedMetric.sourceCode} · 频率：
+                        {selectedMetric.frequency} · 截至：
+                        {selectedMetric.asOfDate}
+                      </span>
                     </div>
+                    <div className="font-numeric text-[12px] text-muted">
+                      当前读数：
+                      <strong className="text-ink">
+                        {selectedMetric.displayValue}
+                      </strong>{" "}
+                      （单位：{selectedMetric.unit}
+                      {selectedMetric.deltaDisplay
+                        ? ` · ${selectedMetric.deltaDisplay}`
+                        : ""}
+                      ）
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMetric(null)}
+                    aria-label="关闭指标详情"
+                    className="rounded p-1 text-muted hover:bg-surface hover:text-ink"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="mt-2.5 grid grid-cols-1 gap-2.5 border-t border-rule pt-2.5 md:grid-cols-2">
+                  <div>
+                    <span className="font-semibold text-brand">原口径定义：</span>
+                    <span className="text-ink">{selectedMetric.methodology}</span>
+                  </div>
+                  <div>
+                    <span className="font-semibold text-brand">慢变量作用：</span>
+                    <span className="text-ink">{selectedMetric.macroRole}</span>
                   </div>
                 </div>
-              )}
 
-              <div className="text-[11px] text-muted">
-                点击任意指标查看原口径、单位、频率与官方溯源链接。{snapshot.editorialNote}
+                {selectedMetric.unverifiableReason && (
+                  <div className="mt-2.5 rounded-[6px] bg-caution-wash px-3 py-2 text-[12px] text-caution">
+                    <strong>数据诚实说明：</strong>
+                    {selectedMetric.unverifiableReason}
+                  </div>
+                )}
+
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-rule pt-2.5 text-[12px]">
+                  <span className="text-muted">
+                    官方/公开数据来源：{selectedMetric.sourceName}
+                  </span>
+                  <div className="flex items-center gap-3">
+                    <a
+                      href={selectedMetric.sourceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-medium text-brand hover:underline"
+                    >
+                      打开原始溯源页面核验
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                    {onOpenWorldLedger && (
+                      <button
+                        type="button"
+                        onClick={onOpenWorldLedger}
+                        className="inline-flex items-center gap-1 font-medium text-ink hover:text-brand"
+                      >
+                        在部门账本中追踪传导
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
-            </>
-          ) : null}
-        </div>
-      )}
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
+              <span>
+                点击任意指标查看原口径、单位、频率与官方溯源链接。
+                {expandedAll ? snapshot.editorialNote : ""}
+              </span>
+              {!expandedAll && (
+                <span>默认展示每组 1 个核心锚，点击右上按钮可展开全部 {totalMetricCount} 项</span>
+              )}
+            </div>
+          </>
+        ) : null}
+      </div>
     </section>
   );
 }

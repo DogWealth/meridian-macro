@@ -3,6 +3,8 @@ export type BaseCurrency = "CNY" | "USD";
 export type RebalanceMode = "threshold" | "periodic" | "hybrid";
 export type RebalancePeriod = "quarterly" | "semiannual" | "annual";
 
+export const DEFAULT_USD_TO_CNY_RATE = 7.25;
+
 export interface AssetWeights {
   /** 美股 / 发达市场权益 (%) */
   usEquityPct: number;
@@ -27,17 +29,19 @@ export interface RebalanceRuleConfig {
 
 export interface HouseholdAllocationInput {
   baseCurrency: BaseCurrency;
+  /** 美元兑人民币参考汇率（1 USD = ? CNY，默认 7.25，用于跨币种刚性支出折算） */
+  usdToCnyRate?: number;
   /** 家庭总金融资产（本位币计价） */
   totalFinancialAssets: number;
   /** 月度刚性支出（房贷/房租、基本生活、医保教育刚需，本位币） */
   monthlyEssentialExpense: number;
   /** 紧急备用金覆盖月数（建议 6–12 个月） */
   emergencyMonthsTarget: number;
-  /** 1~3 年内刚性大额支出（买房首付、教育金、到期还债，本位币等值） */
+  /** 1~3 年内刚性大额支出（按 nearTermObligationCurrency 原币填写） */
   nearTermObligations1to3Y: number;
   /** 1~3 年内大额支出用途说明 */
   nearTermObligationLabel: string;
-  /** 1~3 年内刚性支出的结算币种 */
+  /** 1~3 年内刚性支出的结算币种（原币） */
   nearTermObligationCurrency: BaseCurrency;
   /** 剩余可投资资金的配比（总和应为 100%） */
   weights: AssetWeights;
@@ -47,7 +51,7 @@ export interface HouseholdAllocationInput {
   annualFeeBps: number;
   /** 10 年费率拖累测算用毛回报教学基准（%，绝非未来承诺） */
   expectedAnnualGrossReturnPct: number;
-  /** 心理可承受的最大回撤阈值（%，针对家庭总金融资产） */
+  /** 单情景期末估算亏损容忍线（%，针对家庭总金融资产，教学情景口径） */
   maxDrawdownTolerancePct: number;
   /** 个人再平衡纪律条款配置 */
   rebalanceRule: RebalanceRuleConfig;
@@ -61,10 +65,17 @@ export interface AllocationPreset {
 }
 
 export interface BalanceSheetBreakdown {
+  usdToCnyRate: number;
   totalFinancialAssets: number;
   emergencyFundRequired: number;
   emergencyFundAllocated: number;
   emergencyShortfall: number;
+  /** 近端支出原币金额（按 nearTermObligationCurrency 计价） */
+  nearTermOriginalAmount: number;
+  nearTermOriginalCurrency: BaseCurrency;
+  /** 是否存在跨币种折算 */
+  hasNearTermCurrencyConversion: boolean;
+  /** 折算为家庭本位币后的 1~3 年刚性支出预留额 */
   nearTermRequired: number;
   nearTermLocked: number;
   nearTermShortfall: number;
@@ -106,25 +117,27 @@ export interface StressScenarioResult {
   mechanismSummary: string;
   teachingDisclaimer: string;
   assumptions: StressScenarioAssumption[];
-  /** 可投资金名义收益率（本位币口径，%） */
+  /** 可投资金单情景期末估算收益率（本位币口径，%） */
   investableNominalReturnPct: number;
-  /** 可投资金名义盈亏额（本位币） */
+  /** 可投资金单情景期末估算盈亏额（本位币） */
   investableNominalPnL: number;
-  /** 家庭总金融资产（含安全垫）名义收益率（%） */
+  /** 家庭总金融资产（含安全垫）单情景期末估算收益率（%） */
   totalAssetsNominalReturnPct: number;
-  /** 家庭总金融资产名义盈亏额（本位币） */
+  /** 家庭总金融资产单情景期末估算盈亏额（本位币） */
   totalAssetsNominalPnL: number;
   /** 扣除情景通胀后的家庭总金融资产实际购买力变化（%） */
   realPurchasingPowerReturnPct: number;
   /** 情景设定的年通胀率 (%) */
   scenarioInflationPct: number;
-  /** 汇率折算拖累/贡献（占可投资金 %） */
+  /** 汇率折算拖累/贡献（仅作用于外币资产敞口，占可投资金 %） */
   fxTranslationImpactPct: number;
   /** 汇率折算拖累/贡献金额（本位币） */
   fxTranslationImpactAmount: number;
-  /** 外币资产原币名义收益（%，用于直观对比汇率错配） */
+  /** 外币敞口篮子原币名义收益（%，用于交叉项精确校验） */
+  foreignSleeveLocalReturnPct: number;
+  /** 外币代表资产原币名义收益（%，用于直观对比汇率错配） */
   nominalForeignAssetReturnPct: number;
-  /** 是否击穿用户设定的心理最大回撤容忍度 */
+  /** 单情景期末估算亏损是否击穿用户设定的容忍线 */
   breachesDrawdownTolerance: boolean;
   /** 是否存在安全垫不足导致被迫在低点割肉的风险 */
   forcedLiquidationRisk: boolean;
@@ -183,7 +196,7 @@ export interface DisciplineCharter {
 }
 
 export interface HouseholdAllocationResult {
-  input: HouseholdAllocationInput;
+  input: Required<HouseholdAllocationInput>;
   balanceSheet: BalanceSheetBreakdown;
   stressScenarios: StressScenarioResult[];
   alerts: AllocationRiskAlert[];
@@ -198,6 +211,7 @@ export const ALLOCATION_PRESETS: AllocationPreset[] = [
     summary: "120 万资产 · 6 个月备用金 · 2 年内 25 万刚性支出 · 均衡全球配置",
     input: {
       baseCurrency: "CNY",
+      usdToCnyRate: DEFAULT_USD_TO_CNY_RATE,
       totalFinancialAssets: 1_200_000,
       monthlyEssentialExpense: 18_000,
       emergencyMonthsTarget: 6,
@@ -231,6 +245,7 @@ export const ALLOCATION_PRESETS: AllocationPreset[] = [
     summary: "200 万资产 · 70% 美元敞口 · 2 年内 60 万人民币首付（检验汇率错配）",
     input: {
       baseCurrency: "CNY",
+      usdToCnyRate: DEFAULT_USD_TO_CNY_RATE,
       totalFinancialAssets: 2_000_000,
       monthlyEssentialExpense: 22_000,
       emergencyMonthsTarget: 6,
@@ -264,6 +279,7 @@ export const ALLOCATION_PRESETS: AllocationPreset[] = [
     summary: "300 万资产 · 12 个月备用金 · 重短债与黄金 · 检验通胀购买力侵蚀",
     input: {
       baseCurrency: "CNY",
+      usdToCnyRate: DEFAULT_USD_TO_CNY_RATE,
       totalFinancialAssets: 3_000_000,
       monthlyEssentialExpense: 25_000,
       emergencyMonthsTarget: 12,
@@ -300,7 +316,22 @@ function clamp(n: number, min: number, max: number): number {
 
 function round2(n: number): number {
   if (!Number.isFinite(n)) return 0;
-  return Math.round(n * 100) / 100;
+  const rounded = Math.round(n * 100) / 100;
+  return rounded === 0 ? 0 : rounded;
+}
+
+export function convertCurrencyAmount(
+  amount: number,
+  from: BaseCurrency,
+  to: BaseCurrency,
+  usdToCnyRate = DEFAULT_USD_TO_CNY_RATE
+): number {
+  const safeRate = clamp(usdToCnyRate, 3, 15);
+  if (from === to) return round2(amount);
+  if (from === "USD" && to === "CNY") {
+    return round2(amount * safeRate);
+  }
+  return round2(amount / safeRate);
 }
 
 export function formatCurrencyAmount(
@@ -315,7 +346,7 @@ export function formatCurrencyAmount(
       return `${sign}${symbol}${(abs / 100_000_000).toFixed(2)}亿`;
     }
     if (abs >= 10_000) {
-      return `${sign}${symbol}${(abs / 10_000).toFixed(1)}万`;
+      return `${sign}${symbol}${(abs / 10_000).toFixed(2).replace(/\.?0+$/, "")}万`;
     }
     return `${sign}${symbol}${Math.round(abs).toLocaleString("zh-CN")}`;
   }
@@ -330,14 +361,25 @@ export function formatCurrencyAmount(
 
 export function sanitizeAllocationInput(
   raw: HouseholdAllocationInput
-): HouseholdAllocationInput {
+): Required<HouseholdAllocationInput> {
+  const rateRaw =
+    typeof raw.usdToCnyRate === "number" && Number.isFinite(raw.usdToCnyRate)
+      ? raw.usdToCnyRate
+      : DEFAULT_USD_TO_CNY_RATE;
   return {
     baseCurrency: raw.baseCurrency === "USD" ? "USD" : "CNY",
+    usdToCnyRate: round2(clamp(rateRaw, 3, 15)),
     totalFinancialAssets: clamp(raw.totalFinancialAssets, 0, 10_000_000_000),
     monthlyEssentialExpense: clamp(raw.monthlyEssentialExpense, 0, 50_000_000),
     emergencyMonthsTarget: clamp(raw.emergencyMonthsTarget, 0, 36),
-    nearTermObligations1to3Y: clamp(raw.nearTermObligations1to3Y, 0, 10_000_000_000),
-    nearTermObligationLabel: (raw.nearTermObligationLabel || "1~3 年刚性支出").trim(),
+    nearTermObligations1to3Y: clamp(
+      raw.nearTermObligations1to3Y,
+      0,
+      10_000_000_000
+    ),
+    nearTermObligationLabel: (
+      raw.nearTermObligationLabel || "1~3 年刚性支出"
+    ).trim(),
     nearTermObligationCurrency:
       raw.nearTermObligationCurrency === "USD" ? "USD" : "CNY",
     weights: {
@@ -404,7 +446,7 @@ function normalizeWeights(w: AssetWeights): {
 }
 
 function computeBalanceSheet(
-  input: HouseholdAllocationInput
+  input: Required<HouseholdAllocationInput>
 ): BalanceSheetBreakdown {
   const total = input.totalFinancialAssets;
   const emergencyFundRequired = round2(
@@ -416,7 +458,19 @@ function computeBalanceSheet(
   );
 
   const afterEmergency = Math.max(0, total - emergencyFundRequired);
-  const nearTermRequired = round2(input.nearTermObligations1to3Y);
+  const nearTermOriginalAmount = round2(input.nearTermObligations1to3Y);
+  const nearTermOriginalCurrency = input.nearTermObligationCurrency;
+  const hasNearTermCurrencyConversion =
+    nearTermOriginalAmount > 0 &&
+    nearTermOriginalCurrency !== input.baseCurrency;
+
+  // Convert cross-currency near-term obligation strictly into household baseCurrency
+  const nearTermRequired = convertCurrencyAmount(
+    nearTermOriginalAmount,
+    nearTermOriginalCurrency,
+    input.baseCurrency,
+    input.usdToCnyRate
+  );
   const nearTermLocked = round2(Math.min(afterEmergency, nearTermRequired));
   const nearTermShortfall = round2(
     Math.max(0, nearTermRequired - afterEmergency)
@@ -435,8 +489,6 @@ function computeBalanceSheet(
   const { rawSum, normalized } = normalizeWeights(input.weights);
   const isWeightSumValid = Math.abs(rawSum - 100) <= 0.5;
 
-  // Penetrated exposure across total financial assets:
-  // Emergency fund -> cash sleeve; 1~3Y near-term locked -> short-bond/cash sleeve
   const invShare = total > 0 ? investableCapital / total : 0;
   const emergShare = total > 0 ? emergencyFundAllocated / total : 0;
   const nearTermShare = total > 0 ? nearTermLocked / total : 0;
@@ -459,8 +511,6 @@ function computeBalanceSheet(
     totalAssetsExposure.usEquityPct + totalAssetsExposure.cnHkEquityPct
   );
 
-  // Representative modified duration assumptions (teaching approximations):
-  // short bond ~1.5Y, long bond ~12.0Y, cash ~0.2Y
   const bondWeight = normalized.shortBondPct + normalized.longBondPct;
   const bondSleeveDurationYears =
     bondWeight > 0
@@ -476,18 +526,20 @@ function computeBalanceSheet(
       100
   );
 
-  // Natural FX reference: for CNY base, US equity + gold (USD-priced globally);
-  // for USD base, CN/HK equity is the primary non-USD equity exposure.
   const naturalFxReferencePct =
     input.baseCurrency === "CNY"
       ? round2(Math.min(100, normalized.usEquityPct + normalized.goldPct))
       : round2(Math.min(100, normalized.cnHkEquityPct));
 
   return {
+    usdToCnyRate: input.usdToCnyRate,
     totalFinancialAssets: total,
     emergencyFundRequired,
     emergencyFundAllocated,
     emergencyShortfall,
+    nearTermOriginalAmount,
+    nearTermOriginalCurrency,
+    hasNearTermCurrencyConversion,
     nearTermRequired,
     nearTermLocked,
     nearTermShortfall,
@@ -507,32 +559,89 @@ function computeBalanceSheet(
   };
 }
 
+/**
+ * Splits normalized investable weights into exact foreign-currency sleeve vs base-currency sleeve
+ * so that FX shocks apply ONLY to foreign-currency assets: (1 + r_foreign) * (1 + fx_shock) - 1,
+ * never multiplying base-currency assets by the FX shock.
+ */
+function splitForeignAndBaseSleeveWeights(
+  weights: AssetWeights,
+  fxExposurePct: number,
+  baseCurrency: BaseCurrency
+): { foreign: AssetWeights; base: AssetWeights } {
+  const priorityOrder: Array<keyof AssetWeights> =
+    baseCurrency === "CNY"
+      ? [
+          "usEquityPct",
+          "goldPct",
+          "longBondPct",
+          "shortBondPct",
+          "cashPct",
+          "cnHkEquityPct",
+        ]
+      : [
+          "cnHkEquityPct",
+          "shortBondPct",
+          "longBondPct",
+          "cashPct",
+          "goldPct",
+          "usEquityPct",
+        ];
+
+  const foreign: AssetWeights = {
+    usEquityPct: 0,
+    cnHkEquityPct: 0,
+    shortBondPct: 0,
+    longBondPct: 0,
+    goldPct: 0,
+    cashPct: 0,
+  };
+  const base: AssetWeights = { ...weights };
+
+  let remainingFx = clamp(fxExposurePct, 0, 100);
+  for (const key of priorityOrder) {
+    if (remainingFx <= 0) break;
+    const take = Math.min(base[key], remainingFx);
+    foreign[key] = take;
+    base[key] = Math.max(0, base[key] - take);
+    remainingFx -= take;
+  }
+
+  return { foreign, base };
+}
+
+function sumWeightedReturn(weights: AssetWeights, returnsPct: AssetWeights): number {
+  return (
+    weights.usEquityPct * returnsPct.usEquityPct +
+    weights.cnHkEquityPct * returnsPct.cnHkEquityPct +
+    weights.shortBondPct * returnsPct.shortBondPct +
+    weights.longBondPct * returnsPct.longBondPct +
+    weights.goldPct * returnsPct.goldPct +
+    weights.cashPct * returnsPct.cashPct
+  );
+}
+
 interface ScenarioSpec {
   id: StressScenarioResult["id"];
   title: string;
   historicalReference: string;
   mechanismSummary: string;
-  /** Asset returns in their local/native nominal terms (%) */
   assetReturnsPct: AssetWeights;
-  /** Safety bucket nominal return (%) — cash/short-term bills during the stress year */
   safetyReturnPct: number;
-  /** Foreign currency move against household base currency (%). Negative = base currency strengthens (FX loss on unhedged foreign assets). */
   fxMoveAgainstBasePct: number;
-  /** Headline inflation during the stress period (%) */
   inflationPct: number;
-  /** Representative foreign asset nominal return for side-by-side display */
   headlineForeignAssetReturnPct: number;
   assumptions: StressScenarioAssumption[];
 }
 
 function buildStressScenarios(
-  input: HouseholdAllocationInput,
+  input: Required<HouseholdAllocationInput>,
   bs: BalanceSheetBreakdown
 ): StressScenarioResult[] {
   const isCny = input.baseCurrency === "CNY";
   const fxPairLabel = isCny ? "美元兑人民币 (USD/CNY)" : "非美货币兑美元";
   const teachingDisclaimer =
-    "教学情景参数假设（基于历史宏观传导机制），用于排查组合脆弱点，不代表对未来行情的预测。";
+    "教学情景期末估算损益（基于历史宏观传导机制参数假设，非历史路径峰谷最大回撤，亦不构成未来收益预测）。";
 
   const specs: ScenarioSpec[] = [
     {
@@ -612,11 +721,11 @@ function buildStressScenarios(
         },
         {
           label: "汇率反向冲击",
-          shockText: `${fxPairLabel} -12%（本位币走强）`,
+          shockText: `${fxPairLabel} -12%（仅作用于外币敞口）`,
         },
         {
           label: "受影响敞口",
-          shockText: `按当前未对冲外币敞口 ${input.fxExposurePct.toFixed(0)}% 折算`,
+          shockText: `按外币未对冲敞口 ${input.fxExposurePct.toFixed(0)}% 执行 (1+r_fx)(1+fx)-1`,
         },
         {
           label: "其他资产原币",
@@ -629,7 +738,7 @@ function buildStressScenarios(
       title: "4. 流动性紧缩与股债双杀",
       historicalReference: "历史机制参照：2022 美联储激进加息 + QT 缩表",
       mechanismSummary:
-        "实际利率快速飙升（+220 bps）打破传统“股跌债涨”负相关假设，高久期长债与股票同步深跌，黄金也因无息属性承压；唯有短久期现金/短债与低集中度能守住回撤底线。",
+        "实际利率快速飙升（+220 bps）打破传统“股跌债涨”负相关假设，高久期长债与股票同步深跌，黄金也因无息属性承压；唯有短久期现金/短债与低集中度能守住亏损底线。",
       assetReturnsPct: {
         usEquityPct: -24,
         cnHkEquityPct: -22,
@@ -652,42 +761,65 @@ function buildStressScenarios(
   ];
 
   const w = bs.normalizedWeights;
-  const fxShare = input.fxExposurePct / 100;
   const feePct = input.annualFeeBps / 100;
+  const { foreign: foreignW, base: baseW } = splitForeignAndBaseSleeveWeights(
+    w,
+    input.fxExposurePct,
+    input.baseCurrency
+  );
+  const foreignWeightTotal =
+    foreignW.usEquityPct +
+    foreignW.cnHkEquityPct +
+    foreignW.shortBondPct +
+    foreignW.longBondPct +
+    foreignW.goldPct +
+    foreignW.cashPct;
+  const baseWeightTotal = Math.max(0, 100 - foreignWeightTotal);
 
   return specs.map((spec) => {
-    const localInvestableReturnPct =
-      (w.usEquityPct * spec.assetReturnsPct.usEquityPct +
-        w.cnHkEquityPct * spec.assetReturnsPct.cnHkEquityPct +
-        w.shortBondPct * spec.assetReturnsPct.shortBondPct +
-        w.longBondPct * spec.assetReturnsPct.longBondPct +
-        w.goldPct * spec.assetReturnsPct.goldPct +
-        w.cashPct * spec.assetReturnsPct.cashPct) /
-      100;
+    const foreignSleeveLocalReturnPct =
+      foreignWeightTotal > 0
+        ? sumWeightedReturn(foreignW, spec.assetReturnsPct) / foreignWeightTotal
+        : 0;
+    const baseSleeveLocalReturnPct =
+      baseWeightTotal > 0
+        ? sumWeightedReturn(baseW, spec.assetReturnsPct) / baseWeightTotal
+        : 0;
 
-    // Cross-term exact approximation for FX translation on the foreign slice:
-    // Base return on foreign slice = (1 + r_local_foreign)*(1 + fx) - 1 ≈ r_local + fx + r_local*fx
-    const fxReturnOnSlicePct =
-      fxShare *
-      (spec.fxMoveAgainstBasePct +
-        (localInvestableReturnPct * spec.fxMoveAgainstBasePct) / 100);
+    // Exact FX cross-term ONLY on the foreign-currency slice:
+    // r_foreign_base = (1 + r_foreign_local) * (1 + fx_shock) - 1
+    const fxRateDecimal = spec.fxMoveAgainstBasePct / 100;
+    const foreignInBaseReturnPct =
+      ((1 + foreignSleeveLocalReturnPct / 100) * (1 + fxRateDecimal) - 1) * 100;
+
+    const fxShare = foreignWeightTotal / 100;
+    const baseShare = baseWeightTotal / 100;
+
+    const fxTranslationImpactPct = round2(
+      fxShare * (foreignInBaseReturnPct - foreignSleeveLocalReturnPct)
+    );
+    const fxTranslationImpactAmount = round2(
+      (bs.investableCapital * fxTranslationImpactPct) / 100
+    );
 
     const investableNominalReturnPct = round2(
-      localInvestableReturnPct + fxReturnOnSlicePct - feePct
+      baseShare * baseSleeveLocalReturnPct +
+        fxShare * foreignInBaseReturnPct -
+        feePct
     );
     const investableNominalPnL = round2(
       (bs.investableCapital * investableNominalReturnPct) / 100
     );
 
-    // Safety bucket sits in base-currency cash/short-term instruments unless user mismatched near-term currency
-    const nearTermFxMismatch =
-      input.nearTermObligations1to3Y > 0 &&
-      input.nearTermObligationCurrency !== input.baseCurrency;
-    const safetyFxAdjustment = nearTermFxMismatch
-      ? (bs.nearTermLocked * spec.fxMoveAgainstBasePct) / 100
-      : 0;
-    const safetyPnL =
-      (bs.safetyBucketTotal * spec.safetyReturnPct) / 100 + safetyFxAdjustment;
+    // Safety bucket: emergency fund stays in base currency; near-term locked matches nearTermObligationCurrency
+    const emergencyPnL =
+      (bs.emergencyFundAllocated * spec.safetyReturnPct) / 100;
+    const nearTermLocalReturnDecimal = spec.safetyReturnPct / 100;
+    const nearTermBaseReturnDecimal = bs.hasNearTermCurrencyConversion
+      ? (1 + nearTermLocalReturnDecimal) * (1 + fxRateDecimal) - 1
+      : nearTermLocalReturnDecimal;
+    const nearTermPnL = bs.nearTermLocked * nearTermBaseReturnDecimal;
+    const safetyPnL = emergencyPnL + nearTermPnL;
 
     const totalAssetsNominalPnL = round2(investableNominalPnL + safetyPnL);
     const totalAssetsNominalReturnPct =
@@ -695,24 +827,16 @@ function buildStressScenarios(
         ? round2((totalAssetsNominalPnL / bs.totalFinancialAssets) * 100)
         : 0;
 
-    // Real purchasing power return: (1 + r_nom) / (1 + inflation) - 1
     const realPurchasingPowerReturnPct = round2(
       ((1 + totalAssetsNominalReturnPct / 100) / (1 + spec.inflationPct / 100) -
         1) *
         100
     );
 
-    const fxTranslationImpactPct = round2(fxReturnOnSlicePct);
-    const fxTranslationImpactAmount = round2(
-      (bs.investableCapital * fxTranslationImpactPct) / 100
-    );
-
-    const drawdownPct = Math.max(0, -totalAssetsNominalReturnPct);
+    const scenarioLossPct = Math.max(0, -totalAssetsNominalReturnPct);
     const breachesDrawdownTolerance =
-      drawdownPct > input.maxDrawdownTolerancePct;
+      scenarioLossPct > input.maxDrawdownTolerancePct;
 
-    // Forced liquidation risk: either emergency/near-term shortfall already exists,
-    // or investable portfolio falls >15% while emergency buffer is under 4 months.
     const forcedLiquidationRisk =
       bs.emergencyShortfall > 0 ||
       bs.nearTermShortfall > 0 ||
@@ -722,7 +846,7 @@ function buildStressScenarios(
     if (breachesDrawdownTolerance || forcedLiquidationRisk) {
       verdict = "breach";
     } else if (
-      drawdownPct > input.maxDrawdownTolerancePct * 0.7 ||
+      scenarioLossPct > input.maxDrawdownTolerancePct * 0.7 ||
       realPurchasingPowerReturnPct <= -8 ||
       (spec.id === "fx_mismatch_reversal" && fxTranslationImpactPct <= -6)
     ) {
@@ -733,18 +857,18 @@ function buildStressScenarios(
     if (spec.id === "stagflation_shock") {
       keyTakeaway =
         realPurchasingPowerReturnPct < -6
-          ? `通胀 +5.5% 叠加长久期/高估值承压，家庭总资产实际购买力缩水 ${Math.abs(realPurchasingPowerReturnPct).toFixed(1)}%。可检查长债占比（当前 ${w.longBondPct.toFixed(0)}%）与黄金对冲比例（${w.goldPct.toFixed(0)}%）。`
-          : `在通胀滞胀冲击下，实际购买力变动控制在 ${realPurchasingPowerReturnPct.toFixed(1)}%，短久期与黄金缓冲发挥了稳定器作用。`;
+          ? `通胀 +5.5% 叠加长久期/高估值承压，家庭总资产实际购买力期末估算缩水 ${Math.abs(realPurchasingPowerReturnPct).toFixed(1)}%。可检查长债占比（当前 ${w.longBondPct.toFixed(0)}%）与黄金对冲比例（${w.goldPct.toFixed(0)}%）。`
+          : `在通胀滞胀冲击下，实际购买力期末估算变动为 ${realPurchasingPowerReturnPct.toFixed(1)}%，短久期与黄金缓冲发挥了稳定器作用。`;
     } else if (spec.id === "recession_credit_crunch") {
       keyTakeaway = forcedLiquidationRisk
-        ? `安全垫不足或备用金偏薄，在权益 -30% 级衰退回撤时存在被迫在底部割肉变现风险；先补足 ${input.emergencyMonthsTarget} 个月刚性备用金比择时更重要。`
-        : `总资产名义变动 ${totalAssetsNominalReturnPct.toFixed(1)}%，紧急备用金（${formatCurrencyAmount(bs.emergencyFundAllocated, input.baseCurrency)}）可支撑家庭熬过衰退周期而无需低位卖股。`;
+        ? `安全垫不足或备用金偏薄，在权益 -30% 级衰退冲击时存在被迫低位变现风险；先补足 ${input.emergencyMonthsTarget} 个月刚性备用金比择时更重要。`
+        : `总资产单情景期末估算变动 ${totalAssetsNominalReturnPct.toFixed(1)}%，紧急备用金（${formatCurrencyAmount(bs.emergencyFundAllocated, input.baseCurrency)}）可支撑家庭熬过衰退周期而无需低位卖股。`;
     } else if (spec.id === "fx_mismatch_reversal") {
-      keyTakeaway = `外币权益原币虽涨 +${spec.headlineForeignAssetReturnPct.toFixed(0)}%，但 ${input.fxExposurePct.toFixed(0)}% 未对冲外币敞口在汇率 -12% 时产生 ${fxTranslationImpactPct.toFixed(1)}%（${formatCurrencyAmount(fxTranslationImpactAmount, input.baseCurrency)}）折算拖累，折回${input.baseCurrency}后可投资金净收益仅 ${investableNominalReturnPct >= 0 ? "+" : ""}${investableNominalReturnPct.toFixed(1)}%。近期刚性支出务必提前锁定本位币。`;
+      keyTakeaway = `外币资产篮子原币估算收益 ${foreignSleeveLocalReturnPct >= 0 ? "+" : ""}${foreignSleeveLocalReturnPct.toFixed(1)}%，但 ${input.fxExposurePct.toFixed(0)}% 未对冲外币敞口在汇率 -12% 时产生 ${fxTranslationImpactPct.toFixed(1)}%（${formatCurrencyAmount(fxTranslationImpactAmount, input.baseCurrency)}）折算拖累，折回${input.baseCurrency}后可投资金期末净收益为 ${investableNominalReturnPct >= 0 ? "+" : ""}${investableNominalReturnPct.toFixed(1)}%。`;
     } else {
       keyTakeaway = breachesDrawdownTolerance
-        ? `股债双杀情景下总资产回撤 ${drawdownPct.toFixed(1)}%，超过你设定的 ${input.maxDrawdownTolerancePct.toFixed(0)}% 容忍线；主要来自权益（${w.usEquityPct + w.cnHkEquityPct}%）与长债（${w.longBondPct}%）同向波动。`
-        : `即使 2022 式股债双杀重演，因安全垫隔离与久期控制，总资产回撤 ${drawdownPct.toFixed(1)}% 仍落在 ${input.maxDrawdownTolerancePct.toFixed(0)}% 心理防线内。`;
+        ? `股债双杀单情景期末估算亏损 ${scenarioLossPct.toFixed(1)}%，超过你设定的 ${input.maxDrawdownTolerancePct.toFixed(0)}% 容忍线；主要来自权益（${(w.usEquityPct + w.cnHkEquityPct).toFixed(0)}%）与长债（${w.longBondPct.toFixed(0)}%）同向承压。`
+        : `即使 2022 式股债双杀重演，因安全垫隔离与久期控制，总资产单情景期末估算亏损 ${scenarioLossPct.toFixed(1)}% 仍落在 ${input.maxDrawdownTolerancePct.toFixed(0)}% 容忍线内。`;
     }
 
     return {
@@ -762,6 +886,7 @@ function buildStressScenarios(
       scenarioInflationPct: spec.inflationPct,
       fxTranslationImpactPct,
       fxTranslationImpactAmount,
+      foreignSleeveLocalReturnPct: round2(foreignSleeveLocalReturnPct),
       nominalForeignAssetReturnPct: spec.headlineForeignAssetReturnPct,
       breachesDrawdownTolerance,
       forcedLiquidationRisk,
@@ -772,7 +897,7 @@ function buildStressScenarios(
 }
 
 function buildRiskAlerts(
-  input: HouseholdAllocationInput,
+  input: Required<HouseholdAllocationInput>,
   bs: BalanceSheetBreakdown,
   scenarios: StressScenarioResult[]
 ): AllocationRiskAlert[] {
@@ -800,7 +925,10 @@ function buildRiskAlerts(
       detail: `按月刚性支出 ${formatCurrencyAmount(input.monthlyEssentialExpense, input.baseCurrency)} × ${input.emergencyMonthsTarget} 个月，应先预留 ${formatCurrencyAmount(bs.emergencyFundRequired, input.baseCurrency)} 不可冒风险的安全垫。`,
       actionHint: "优先补足高流动性存款/货基安全垫，再谈风险资产配置。",
     });
-  } else if (input.emergencyMonthsTarget < 6 && input.monthlyEssentialExpense > 0) {
+  } else if (
+    input.emergencyMonthsTarget < 6 &&
+    input.monthlyEssentialExpense > 0
+  ) {
     alerts.push({
       id: "emergency_thin",
       severity: "caution",
@@ -818,14 +946,26 @@ function buildRiskAlerts(
       severity: "danger",
       category: "near_term_mismatch",
       title: `1~3 年刚性支出（${input.nearTermObligationLabel}）资金缺口 ${formatCurrencyAmount(bs.nearTermShortfall, input.baseCurrency)}`,
-      detail:
-        "扣除紧急备用金后，剩余金融资产尚不足以全额覆盖 1~3 年内刚性支出，当前可投资风险资金应为 0。",
+      detail: bs.hasNearTermCurrencyConversion
+        ? `原币支出 ${formatCurrencyAmount(bs.nearTermOriginalAmount, bs.nearTermOriginalCurrency)} 按汇率 ${bs.usdToCnyRate.toFixed(2)} 折算需预留 ${formatCurrencyAmount(bs.nearTermRequired, input.baseCurrency)}，扣除紧急备用金后资金尚不足以覆盖。`
+        : "扣除紧急备用金后，剩余金融资产尚不足以全额覆盖 1~3 年内刚性支出，当前可投资风险资金应为 0。",
       actionHint: "严禁把 1~3 年内必须动用的钱投入权益或长久期资产搏收益。",
     });
   }
 
+  if (bs.hasNearTermCurrencyConversion && bs.nearTermShortfall === 0) {
+    alerts.push({
+      id: "near_term_cross_currency_info",
+      severity: "info",
+      category: "fx_risk",
+      title: `近端刚性支出已按 ${bs.usdToCnyRate.toFixed(2)} 汇率折算为 ${formatCurrencyAmount(bs.nearTermRequired, input.baseCurrency)}`,
+      detail: `你的 1~3 年支出以 ${bs.nearTermOriginalCurrency} 计价（${formatCurrencyAmount(bs.nearTermOriginalAmount, bs.nearTermOriginalCurrency)}），建议直接以 ${bs.nearTermOriginalCurrency} 存款/短债锁仓，彻底消除到期前换汇波动风险。`,
+      actionHint: `用对应币种（${bs.nearTermOriginalCurrency}）低波资产匹配该笔近端负债。`,
+    });
+  }
+
   if (
-    input.nearTermObligations1to3Y > 0 &&
+    bs.nearTermRequired > 0 &&
     input.fxExposurePct >= 50 &&
     input.nearTermObligationCurrency === input.baseCurrency
   ) {
@@ -834,12 +974,11 @@ function buildRiskAlerts(
       severity: "caution",
       category: "fx_risk",
       title: `外币敞口达 ${input.fxExposurePct.toFixed(0)}%，注意与近期${input.baseCurrency}支出隔离`,
-      detail: `你未来 1~3 年有 ${formatCurrencyAmount(input.nearTermObligations1to3Y, input.baseCurrency)} 的${input.baseCurrency}刚性支出。若未将这笔钱单独锁定在${input.baseCurrency}短债/存款中，汇率单年反向波动 10%~12% 会直接吞噬海外投资收益。`,
+      detail: `你未来 1~3 年有 ${formatCurrencyAmount(bs.nearTermRequired, input.baseCurrency)} 的${input.baseCurrency}刚性支出。若未将这笔钱单独锁定在${input.baseCurrency}短债/存款中，汇率单年反向波动 10%~12% 会直接吞噬海外投资收益。`,
       actionHint: "坚持“近端支出按币种专款锁仓 + 远期可投资金再做跨境分散”。",
     });
   }
 
-  // Concentration checks
   const maxSingleSleeve = Math.max(
     w.usEquityPct,
     w.cnHkEquityPct,
@@ -890,9 +1029,9 @@ function buildRiskAlerts(
       id: "drawdown_breach",
       severity: "danger",
       category: "concentration",
-      title: `${breachedScenarios.length} 个压力情景击穿你的 ${input.maxDrawdownTolerancePct.toFixed(0)}% 最大回撤容忍线`,
-      detail: `触发情景：${breachedScenarios.map((s) => s.title).join("、")}。心理防线被击穿往往导致在最差时点情绪化止损。`,
-      actionHint: "适度降低风险资产权重、缩短债券久期或提高安全垫占比，直到组合回撤匹配真实承受力。",
+      title: `${breachedScenarios.length} 个教学压力情景期末估算亏损击穿 -${input.maxDrawdownTolerancePct.toFixed(0)}% 容忍线`,
+      detail: `触发情景：${breachedScenarios.map((s) => s.title).join("、")}。注意：单情景期末估算尚未计入真实路径中的盘中极端峰谷波动，真实波动可能更剧烈。`,
+      actionHint: "适度降低风险资产权重、缩短债券久期或提高安全垫占比，直到组合承压匹配真实承受力。",
     });
   }
 
@@ -901,7 +1040,7 @@ function buildRiskAlerts(
       id: "all_clear",
       severity: "info",
       category: "safety_cushion",
-      title: "安全垫、支出期限与四大情景回撤均在纪律红线内",
+      title: "安全垫、支出期限与四大教学情景估算损益均在纪律红线内",
       detail:
         "当前方案完成了“先安全垫、再支出锁仓、后分散投资”的基本闭环；请定期在收入、负债或大额支出计划变化时重新体检。",
       actionHint: "将下方生成的个人再平衡纪律条款保存备查，减少行情波动时的临场犹豫。",
@@ -912,14 +1051,14 @@ function buildRiskAlerts(
 }
 
 function computeFeeDrag10Y(
-  input: HouseholdAllocationInput,
+  input: Required<HouseholdAllocationInput>,
   investableCapital: number
 ): FeeDrag10YResult {
   const horizonYears = 10;
   const principal = Math.max(0, investableCapital);
   const grossRate = input.expectedAnnualGrossReturnPct / 100;
   const annualFeeRate = input.annualFeeBps / 10_000;
-  const lowCostBenchmarkFeeRate = 0.001; // 10 bps broad ETF benchmark
+  const lowCostBenchmarkFeeRate = 0.001;
   const netRate = grossRate - annualFeeRate;
   const lowCostRate = grossRate - lowCostBenchmarkFeeRate;
 
@@ -965,7 +1104,7 @@ function computeFeeDrag10Y(
 }
 
 function buildDisciplineCharter(
-  input: HouseholdAllocationInput,
+  input: Required<HouseholdAllocationInput>,
   bs: BalanceSheetBreakdown
 ): DisciplineCharter {
   const ccy = input.baseCurrency;
@@ -983,6 +1122,13 @@ function buildDisciplineCharter(
         ? `采用「定期再平衡」：${periodLabel[input.rebalanceRule.period]}核对一次账户权重，将偏离项调回目标比例，平时不因短期新闻频繁调仓。`
         : `采用「混合再平衡」：常规在${periodLabel[input.rebalanceRule.period]}执行核对；若行情剧烈波动导致单类资产偏离目标超过 ±${input.rebalanceRule.thresholdPct}%，则提前触发纪律校准。`;
 
+  const nearTermBody =
+    bs.nearTermOriginalAmount > 0
+      ? bs.hasNearTermCurrencyConversion
+        ? `未来 1~3 年内的刚性支出「${input.nearTermObligationLabel}」（原币 ${formatCurrencyAmount(bs.nearTermOriginalAmount, bs.nearTermOriginalCurrency)}，按汇率 ${bs.usdToCnyRate.toFixed(2)} 折合本位币 ${formatCurrencyAmount(bs.nearTermRequired, ccy)}）全额锁定在 ${bs.nearTermOriginalCurrency} 现金/短债/定存中，与股票及汇率波动彻底解耦。`
+        : `未来 1~3 年内的刚性支出「${input.nearTermObligationLabel}」（${formatCurrencyAmount(bs.nearTermRequired, ccy)}，结算币种 ${bs.nearTermOriginalCurrency}）全额锁定在同币种现金/短债/定存，与股票波动彻底解耦。`
+      : "若未来新增 1~3 年内买房、教育或还债计划，必须在计划确认当月立即从可投资金中划出对应额度锁仓，不得心存侥幸。";
+
   const clauses = [
     {
       id: "safety_first",
@@ -992,10 +1138,7 @@ function buildDisciplineCharter(
     {
       id: "near_term_match",
       heading: "第二条 · 近端刚性支出期限与币种隔离",
-      body:
-        input.nearTermObligations1to3Y > 0
-          ? `未来 1~3 年内的刚性支出「${input.nearTermObligationLabel}」（${formatCurrencyAmount(input.nearTermObligations1to3Y, ccy)}，结算币种 ${input.nearTermObligationCurrency}）全额锁定在同币种现金/短债/定存，与股票波动彻底解耦。`
-          : "若未来新增 1~3 年内买房、教育或还债计划，必须在计划确认当月立即从可投资金中划出对应额度锁仓，不得心存侥幸。",
+      body: nearTermBody,
     },
     {
       id: "target_weights",
@@ -1014,8 +1157,8 @@ function buildDisciplineCharter(
     },
     {
       id: "cost_and_drawdown",
-      heading: "第六条 · 费率与回撤纪律",
-      body: `组合加权年化综合费率力争控制在 ${(input.annualFeeBps / 100).toFixed(2)}%（${input.annualFeeBps} bps）以下；家庭总金融资产心理最大回撤警戒线为 -${input.maxDrawdownTolerancePct.toFixed(0)}%。若压力测试击穿该警戒线，必须先调降仓位或久期，而非事后硬扛。`,
+      heading: "第六条 · 费率与单情景承压纪律",
+      body: `组合加权年化综合费率力争控制在 ${(input.annualFeeBps / 100).toFixed(2)}%（${input.annualFeeBps} bps）以下；家庭总金融资产单情景期末估算亏损警戒线为 -${input.maxDrawdownTolerancePct.toFixed(0)}%（教学情景口径，非历史路径峰谷最大回撤）。若压力测试击穿该警戒线，必须先调降仓位或久期，而非事后硬扛。`,
     },
   ];
 
@@ -1023,7 +1166,7 @@ function buildDisciplineCharter(
   const title = `个人家庭资产配置与再平衡纪律书（${ccy} 本位币）`;
   const plainText = [
     `# ${title}`,
-    `生成日期：${today} · 来源：DailyDesk 家庭资产配置沙盘`,
+    `生成日期：${today} · 参考汇率 USD/CNY=${bs.usdToCnyRate.toFixed(2)} · 来源：DailyDesk 家庭资产配置沙盘`,
     "",
     ...clauses.map((c) => `${c.heading}\n${c.body}`),
     "",

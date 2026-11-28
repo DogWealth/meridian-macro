@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronUp,
   Layers,
+  Lock,
   Play,
   RefreshCw,
   RotateCcw,
@@ -51,6 +52,37 @@ const ZONE_LABEL: Record<"premium" | "equilibrium" | "discount", string> = {
   discount: "折价区（下半箱体）",
 };
 
+type BlindPickOption = "continuation" | "rejection" | "range";
+
+const BLIND_PICK_LABEL: Record<BlindPickOption, string> = {
+  continuation: "A. 顺着信号方向延续",
+  rejection: "B. 假信号 / 反向收回反转",
+  range: "C. 区间震荡整理，等待二次确认",
+};
+
+interface LockedFirstAnswer {
+  pick: BlindPickOption;
+  invalidationNote: string;
+  tradeSide: "long" | "short";
+  riskBudgetPct: number;
+  entryPrice: number | null;
+  stopPrice: number | null;
+  oneWayCostBps: number;
+  suggestedPositionPct: number | null;
+  plannedStopLossPct: number | null;
+  plannedCostDragPct: number | null;
+}
+
+interface ReplayStopSimulation {
+  status: "no_stop_set" | "not_triggered" | "intrabar_stop" | "gap_through";
+  hitBarTime: string | null;
+  fillPrice: number | null;
+  plannedBudgetLossPct: number | null;
+  simulatedAccountLossPct: number | null;
+  simulatedCostDragPct: number | null;
+  gapExtraLossPct: number | null;
+}
+
 function formatPct(n: number | null | undefined): string {
   if (n === null || n === undefined || !Number.isFinite(n)) return "—";
   return `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
@@ -83,10 +115,11 @@ export function TechnicalSection({
 
   // Bar-by-bar blind replay quiz state
   const [replayCursor, setReplayCursor] = useState<number | null>(null);
-  const [userPick, setUserPick] = useState<
-    "continuation" | "rejection" | "range" | null
-  >(null);
+  const [userPick, setUserPick] = useState<BlindPickOption | null>(null);
   const [userInvalidationNote, setUserInvalidationNote] = useState<string>("");
+  const [lockedAnswer, setLockedAnswer] = useState<LockedFirstAnswer | null>(
+    null
+  );
   const [spotlightExpanded, setSpotlightExpanded] = useState<boolean>(true);
 
   // Pre-reveal position sizing, invalidation & cost discipline bar state
@@ -127,9 +160,11 @@ export function TechnicalSection({
         setUserPick(null);
         setUserInvalidationNote("");
         setStopLossPriceInput("");
+        setLockedAnswer(null);
       } else {
         setChartMode("explore");
         setReplayCursor(null);
+        setLockedAnswer(null);
       }
     }
   }, [activeStudy, activeTfAnalysis, chartMode]);
@@ -143,6 +178,7 @@ export function TechnicalSection({
     setUserPick(null);
     setUserInvalidationNote("");
     setStopLossPriceInput("");
+    setLockedAnswer(null);
   }, [activeStudy]);
 
   const handleSelectEvent = useCallback((ev: StructureEvent) => {
@@ -195,8 +231,6 @@ export function TechnicalSection({
         stopOutAccountLossPct: null as number | null,
         costAccountDragPct: null as number | null,
         costShareOfRiskPct: null as number | null,
-        stopTriggeredOnReveal: false,
-        stopHitBarTime: null as string | null,
       };
     }
 
@@ -219,8 +253,6 @@ export function TechnicalSection({
         stopOutAccountLossPct: null,
         costAccountDragPct: null,
         costShareOfRiskPct: null,
-        stopTriggeredOnReveal: false,
-        stopHitBarTime: null,
       };
     }
 
@@ -237,8 +269,6 @@ export function TechnicalSection({
         stopOutAccountLossPct: null,
         costAccountDragPct: null,
         costShareOfRiskPct: null,
-        stopTriggeredOnReveal: false,
-        stopHitBarTime: null,
       };
     }
     if (tradeSide === "short" && parsedStop <= freezeBarClose) {
@@ -254,8 +284,6 @@ export function TechnicalSection({
         stopOutAccountLossPct: null,
         costAccountDragPct: null,
         costShareOfRiskPct: null,
-        stopTriggeredOnReveal: false,
-        stopHitBarTime: null,
       };
     }
 
@@ -275,26 +303,6 @@ export function TechnicalSection({
         ? (costAccountDragPct / stopOutAccountLossPct) * 100
         : 0;
 
-    // Check revealed bars (only surfaced in UI once replayFinished is true)
-    let stopTriggeredOnReveal = false;
-    let stopHitBarTime: string | null = null;
-    if (activeTfAnalysis && replayCase && replayFinished) {
-      for (
-        let idx = replayCase.freezeIdx + 1;
-        idx <= Math.min(replayCase.revealEndIdx, activeTfAnalysis.bars.length - 1);
-        idx++
-      ) {
-        const b = activeTfAnalysis.bars[idx];
-        const hit =
-          tradeSide === "long" ? b.low <= parsedStop : b.high >= parsedStop;
-        if (hit) {
-          stopTriggeredOnReveal = true;
-          stopHitBarTime = new Date(b.time * 1000).toISOString().slice(0, 16).replace("T", " ");
-          break;
-        }
-      }
-    }
-
     return {
       entryPrice: freezeBarClose,
       stopPrice: parsedStop,
@@ -307,19 +315,158 @@ export function TechnicalSection({
       stopOutAccountLossPct,
       costAccountDragPct,
       costShareOfRiskPct,
-      stopTriggeredOnReveal,
-      stopHitBarTime,
     };
   }, [
-    activeTfAnalysis,
     freezeBarClose,
     oneWayCostBps,
-    replayCase,
-    replayFinished,
     riskBudgetPct,
     stopLossPriceInput,
     tradeSide,
   ]);
+
+  const handleLockFirstAnswer = useCallback(() => {
+    if (!userPick || disciplineCalc.stopDirectionError) return;
+    setLockedAnswer({
+      pick: userPick,
+      invalidationNote: userInvalidationNote.trim(),
+      tradeSide,
+      riskBudgetPct,
+      entryPrice: disciplineCalc.entryPrice,
+      stopPrice: disciplineCalc.isStopValid ? disciplineCalc.stopPrice : null,
+      oneWayCostBps,
+      suggestedPositionPct: disciplineCalc.isStopValid
+        ? disciplineCalc.suggestedPositionPct
+        : null,
+      plannedStopLossPct: disciplineCalc.isStopValid
+        ? disciplineCalc.stopOutAccountLossPct
+        : null,
+      plannedCostDragPct: disciplineCalc.isStopValid
+        ? disciplineCalc.costAccountDragPct
+        : null,
+    });
+  }, [
+    disciplineCalc,
+    oneWayCostBps,
+    riskBudgetPct,
+    tradeSide,
+    userInvalidationNote,
+    userPick,
+  ]);
+
+  const handleResetBlindQuiz = useCallback(() => {
+    if (!replayCase) return;
+    setReplayCursor(replayCase.freezeIdx);
+    setUserPick(null);
+    setUserInvalidationNote("");
+    setStopLossPriceInput("");
+    setLockedAnswer(null);
+  }, [replayCase]);
+
+  // Honest stop-out simulation strictly over ALREADY REVEALED bars (freezeIdx + 1 .. replayCursor),
+  // distinguishing planned stop budget vs simulated fill with opening gap-through detection.
+  const replayStopSimulation = useMemo<ReplayStopSimulation>(() => {
+    if (
+      !lockedAnswer ||
+      lockedAnswer.stopPrice === null ||
+      lockedAnswer.entryPrice === null ||
+      lockedAnswer.entryPrice <= 0 ||
+      lockedAnswer.suggestedPositionPct === null ||
+      lockedAnswer.plannedStopLossPct === null ||
+      !activeTfAnalysis ||
+      !replayCase ||
+      replayCursor === null
+    ) {
+      return {
+        status: "no_stop_set",
+        hitBarTime: null,
+        fillPrice: null,
+        plannedBudgetLossPct: lockedAnswer?.plannedStopLossPct ?? null,
+        simulatedAccountLossPct: null,
+        simulatedCostDragPct: null,
+        gapExtraLossPct: null,
+      };
+    }
+
+    const revealedMaxIdx = Math.min(
+      replayCursor,
+      replayCase.revealEndIdx,
+      activeTfAnalysis.bars.length - 1
+    );
+    const stopPrice = lockedAnswer.stopPrice;
+    const entryPrice = lockedAnswer.entryPrice;
+    const posPct = lockedAnswer.suggestedPositionPct;
+    const roundTripCostPct = (Math.max(0, lockedAnswer.oneWayCostBps) * 2) / 100;
+    const costDragPct = (posPct * roundTripCostPct) / 100;
+
+    for (let idx = replayCase.freezeIdx + 1; idx <= revealedMaxIdx; idx++) {
+      const b = activeTfAnalysis.bars[idx];
+      const barTime = new Date(b.time * 1000)
+        .toISOString()
+        .slice(0, 16)
+        .replace("T", " ");
+
+      const isGapThrough =
+        lockedAnswer.tradeSide === "long"
+          ? b.open < stopPrice
+          : b.open > stopPrice;
+
+      if (isGapThrough) {
+        const actualRawLossPct =
+          (Math.abs(entryPrice - b.open) / entryPrice) * 100;
+        const simulatedAccountLossPct =
+          (posPct * (actualRawLossPct + roundTripCostPct)) / 100;
+        const gapExtraLossPct = Math.max(
+          0,
+          simulatedAccountLossPct - lockedAnswer.plannedStopLossPct
+        );
+        return {
+          status: "gap_through",
+          hitBarTime: barTime,
+          fillPrice: b.open,
+          plannedBudgetLossPct: lockedAnswer.plannedStopLossPct,
+          simulatedAccountLossPct,
+          simulatedCostDragPct: costDragPct,
+          gapExtraLossPct,
+        };
+      }
+
+      const isIntrabarHit =
+        lockedAnswer.tradeSide === "long"
+          ? b.low <= stopPrice
+          : b.high >= stopPrice;
+
+      if (isIntrabarHit) {
+        return {
+          status: "intrabar_stop",
+          hitBarTime: barTime,
+          fillPrice: stopPrice,
+          plannedBudgetLossPct: lockedAnswer.plannedStopLossPct,
+          simulatedAccountLossPct: lockedAnswer.plannedStopLossPct,
+          simulatedCostDragPct: costDragPct,
+          gapExtraLossPct: 0,
+        };
+      }
+    }
+
+    return {
+      status: "not_triggered",
+      hitBarTime: null,
+      fillPrice: null,
+      plannedBudgetLossPct: lockedAnswer.plannedStopLossPct,
+      simulatedAccountLossPct: 0,
+      simulatedCostDragPct: costDragPct,
+      gapExtraLossPct: 0,
+    };
+  }, [activeTfAnalysis, lockedAnswer, replayCase, replayCursor]);
+
+  const revealedBarCount =
+    replayCase && replayCursor !== null
+      ? Math.max(0, replayCursor - replayCase.freezeIdx)
+      : 0;
+  const totalRevealBars = replayCase
+    ? Math.max(0, replayCase.revealEndIdx - replayCase.freezeIdx)
+    : 0;
+  const isFirstAnswerLocked = lockedAnswer !== null;
 
   return (
     <div className="space-y-9">
@@ -869,41 +1016,50 @@ export function TechnicalSection({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="space-y-0.5">
                         <div className="font-numeric text-[12px] font-semibold text-brand">
-                          逐根盲测模式（严格无未来函数）· 当前进度{" "}
-                          {replayCursor - replayCase.freezeIdx} /{" "}
-                          {replayCase.revealEndIdx - replayCase.freezeIdx} 根
+                          逐根盲测模式（严格无未来函数 · 先锁首答再揭晓）· 当前进度{" "}
+                          {revealedBarCount} / {totalRevealBars} 根
                         </div>
                         <div className="text-[16px] font-semibold text-ink">
                           关键博弈位：{replayCase.keyLevelLabel}
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {!isFirstAnswerLocked ? (
+                          <button
+                            type="button"
+                            onClick={handleLockFirstAnswer}
+                            disabled={
+                              !userPick || Boolean(disciplineCalc.stopDirectionError)
+                            }
+                            className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-brand px-3.5 text-[13px] font-medium text-on-brand transition hover:bg-brand-hover disabled:opacity-45"
+                          >
+                            <Lock className="h-3.5 w-3.5" />
+                            锁定首答并开始揭晓
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReplayCursor((c) =>
+                                c !== null
+                                  ? Math.min(replayCase.revealEndIdx, c + 1)
+                                  : replayCase.freezeIdx
+                              )
+                            }
+                            disabled={replayFinished}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-brand px-3.5 text-[13px] font-medium text-on-brand transition hover:bg-brand-hover disabled:opacity-45"
+                          >
+                            <SkipForward className="h-3.5 w-3.5" />
+                            揭晓下一根 K 线 (+1)
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() =>
-                            setReplayCursor((c) =>
-                              c !== null
-                                ? Math.min(replayCase.revealEndIdx, c + 1)
-                                : replayCase.freezeIdx
-                            )
-                          }
-                          disabled={replayFinished}
-                          className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-brand px-3.5 text-[13px] font-medium text-on-brand transition hover:bg-brand-hover disabled:opacity-45"
-                        >
-                          <SkipForward className="h-3.5 w-3.5" />
-                          揭晓下一根 K 线 (+1)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setReplayCursor(replayCase.freezeIdx);
-                            setUserPick(null);
-                            setStopLossPriceInput("");
-                          }}
+                          onClick={handleResetBlindQuiz}
                           className="inline-flex h-9 items-center gap-1 rounded-[6px] border border-control bg-surface px-3 text-[13px] text-ink hover:bg-inset"
                         >
                           <RotateCcw className="h-3.5 w-3.5" />
-                          重来
+                          重置开始新盲测
                         </button>
                       </div>
                     </div>
@@ -935,11 +1091,14 @@ export function TechnicalSection({
                         <button
                           key={val}
                           type="button"
+                          disabled={isFirstAnswerLocked}
                           onClick={() => setUserPick(val)}
-                          className={`rounded-[8px] border p-3.5 text-left transition ${
+                          className={`rounded-[8px] border p-3.5 text-left transition disabled:cursor-not-allowed ${
                             userPick === val
                               ? "border-brand bg-surface ring-1 ring-brand"
-                              : "border-rule bg-surface/80 hover:bg-surface"
+                              : isFirstAnswerLocked
+                                ? "border-rule bg-surface/40 opacity-60"
+                                : "border-rule bg-surface/80 hover:bg-surface"
                           }`}
                         >
                           <div className="text-[13.5px] font-semibold text-ink">
@@ -955,12 +1114,19 @@ export function TechnicalSection({
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                       <input
                         type="text"
+                        disabled={isFirstAnswerLocked}
                         value={userInvalidationNote}
                         onChange={(e) => setUserInvalidationNote(e.target.value)}
                         placeholder="写一句你的「失效条件」（例如：实体收破哪一价位说明我看错了）…"
-                        className="h-10 flex-1 rounded-[6px] border border-control bg-surface px-3 text-[13.5px] text-ink placeholder:text-muted focus:border-brand focus:outline-none"
+                        className="h-10 flex-1 rounded-[6px] border border-control bg-surface px-3 text-[13.5px] text-ink placeholder:text-muted focus:border-brand focus:outline-none disabled:opacity-65"
                       />
                     </div>
+
+                    {!isFirstAnswerLocked && (
+                      <div className="text-[12px] text-muted">
+                        先在上方选择 A / B / C 方向判断（选填下方仓位与止损位），点击「锁定首答并开始揭晓」后才能逐根推进 K 线；锁定后首答不可篡改，避免事后诸葛亮。
+                      </div>
+                    )}
 
                     {/* Lightweight Collapsible Pre-Reveal Discipline Bar: Position Sizing, Invalidation & Trading Cost */}
                     <div className="rounded-[8px] border border-rule bg-surface">
@@ -973,11 +1139,12 @@ export function TechnicalSection({
                           <Scale className="h-3.5 w-3.5 text-brand" />
                           <span className="font-semibold text-ink">
                             揭晓前置纪律：仓位、失效位与交易成本
+                            {isFirstAnswerLocked ? "（已锁定）" : ""}
                           </span>
                           <span className="font-numeric text-[11.5px] text-muted">
                             {disciplineCalc.isStopValid &&
                             disciplineCalc.stopOutAccountLossPct !== null
-                              ? `建议仓位 ${disciplineCalc.suggestedPositionPct?.toFixed(1)}% · 止损含双边成本将亏总资金 -${disciplineCalc.stopOutAccountLossPct.toFixed(2)}%`
+                              ? `建议仓位 ${disciplineCalc.suggestedPositionPct?.toFixed(1)}% · 计划止损预算 -${disciplineCalc.stopOutAccountLossPct.toFixed(2)}%（不含跳空穿仓）`
                               : `风险预算 ${riskBudgetPct.toFixed(1)}% · 单边成本 ${oneWayCostBps} bps（展开设定止损失效位）`}
                           </span>
                         </div>
@@ -1006,8 +1173,9 @@ export function TechnicalSection({
                                     <button
                                       key={side}
                                       type="button"
+                                      disabled={isFirstAnswerLocked}
                                       onClick={() => setTradeSide(side)}
-                                      className={`rounded-[4px] px-2 py-0.5 font-medium transition ${
+                                      className={`rounded-[4px] px-2 py-0.5 font-medium transition disabled:opacity-60 ${
                                         tradeSide === side
                                           ? "bg-brand text-on-brand"
                                           : "text-muted hover:text-ink"
@@ -1028,7 +1196,7 @@ export function TechnicalSection({
                             <label className="space-y-1">
                               <div className="flex justify-between text-[11.5px]">
                                 <span className="font-medium text-muted">
-                                  单笔风险占比上限 (%)
+                                  单笔风险占比预算 (%)
                                 </span>
                                 <span className="font-numeric font-semibold text-brand">
                                   {riskBudgetPct.toFixed(1)}%
@@ -1036,6 +1204,7 @@ export function TechnicalSection({
                               </div>
                               <input
                                 type="number"
+                                disabled={isFirstAnswerLocked}
                                 min={0.1}
                                 max={10}
                                 step={0.25}
@@ -1045,7 +1214,7 @@ export function TechnicalSection({
                                     Math.max(0.1, Number(e.target.value) || 0.5)
                                   )
                                 }
-                                className="font-numeric h-8 w-full rounded-[5px] border border-control bg-paper px-2.5 text-[12.5px] text-ink"
+                                className="font-numeric h-8 w-full rounded-[5px] border border-control bg-paper px-2.5 text-[12.5px] text-ink disabled:opacity-60"
                               />
                             </label>
 
@@ -1054,7 +1223,7 @@ export function TechnicalSection({
                                 <span className="font-medium text-muted">
                                   止损失效价位
                                 </span>
-                                {freezeBarClose !== null && (
+                                {freezeBarClose !== null && !isFirstAnswerLocked && (
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -1076,6 +1245,7 @@ export function TechnicalSection({
                               </div>
                               <input
                                 type="number"
+                                disabled={isFirstAnswerLocked}
                                 step="any"
                                 value={stopLossPriceInput}
                                 onChange={(e) =>
@@ -1090,7 +1260,7 @@ export function TechnicalSection({
                                       )}`
                                     : "输入失效价位"
                                 }
-                                className="font-numeric h-8 w-full rounded-[5px] border border-control bg-paper px-2.5 text-[12.5px] text-ink"
+                                className="font-numeric h-8 w-full rounded-[5px] border border-control bg-paper px-2.5 text-[12.5px] text-ink disabled:opacity-60"
                               />
                             </label>
 
@@ -1105,6 +1275,7 @@ export function TechnicalSection({
                               </div>
                               <input
                                 type="number"
+                                disabled={isFirstAnswerLocked}
                                 min={0}
                                 max={100}
                                 step={1}
@@ -1114,7 +1285,7 @@ export function TechnicalSection({
                                     Math.max(0, Number(e.target.value) || 0)
                                   )
                                 }
-                                className="font-numeric h-8 w-full rounded-[5px] border border-control bg-paper px-2.5 text-[12.5px] text-ink"
+                                className="font-numeric h-8 w-full rounded-[5px] border border-control bg-paper px-2.5 text-[12.5px] text-ink disabled:opacity-60"
                               />
                             </label>
                           </div>
@@ -1148,7 +1319,7 @@ export function TechnicalSection({
                               </div>
                               <div>
                                 <div className="text-[11px] text-muted">
-                                  若止损 · 亏总资金
+                                  计划止损预算（无跳空假设）
                                 </div>
                                 <div className="font-bold text-danger">
                                   -{disciplineCalc.stopOutAccountLossPct.toFixed(2)}%
@@ -1156,7 +1327,7 @@ export function TechnicalSection({
                               </div>
                               <div>
                                 <div className="text-[11px] text-muted">
-                                  其中双边成本摩擦
+                                  其中常规双边摩擦
                                 </div>
                                 <div
                                   className={`font-semibold ${
@@ -1165,14 +1336,14 @@ export function TechnicalSection({
                                       : "text-ink"
                                   }`}
                                 >
-                                  -{disciplineCalc.costAccountDragPct.toFixed(2)}%（占风险{" "}
+                                  -{disciplineCalc.costAccountDragPct.toFixed(2)}%（占预算{" "}
                                   {disciplineCalc.costShareOfRiskPct.toFixed(0)}%）
                                 </div>
                               </div>
                             </div>
                           ) : (
                             <div className="text-[12px] text-muted">
-                              输入「止损失效价位」后，自动核算含双边滑点/手续费的最大仓位与止损总资金回撤。
+                              输入「止损失效价位」后，自动核算含双边滑点/手续费的反推仓位与计划止损预算（注：若后续发生开盘跳空穿仓，实际模拟亏损可能超过计划预算）。
                             </div>
                           )}
 
@@ -1185,20 +1356,116 @@ export function TechnicalSection({
                       )}
                     </div>
 
-                    {replayFinished && (
+                    {/* Locked First Answer vs Live Revealed Progression Comparison */}
+                    {isFirstAnswerLocked && lockedAnswer && (
+                      <div className="grid grid-cols-1 gap-3 rounded-[8px] border border-brand/40 bg-surface p-4 md:grid-cols-2">
+                        <div className="space-y-1.5 text-[12.5px]">
+                          <div className="flex items-center gap-1.5 font-semibold text-brand">
+                            <Lock className="h-3.5 w-3.5" />
+                            <span>已锁定首答（揭晓期间不可篡改）</span>
+                          </div>
+                          <div className="text-ink">
+                            方向判断：
+                            <strong>{BLIND_PICK_LABEL[lockedAnswer.pick]}</strong>
+                          </div>
+                          {lockedAnswer.stopPrice !== null &&
+                          lockedAnswer.plannedStopLossPct !== null ? (
+                            <div className="font-numeric text-muted">
+                              {lockedAnswer.tradeSide === "long" ? "做多" : "做空"}参考入场{" "}
+                              {lockedAnswer.entryPrice !== null
+                                ? formatPrice(lockedAnswer.entryPrice)
+                                : "—"}{" "}
+                              · 止损位 {formatPrice(lockedAnswer.stopPrice)} · 仓位{" "}
+                              {lockedAnswer.suggestedPositionPct?.toFixed(1)}% ·{" "}
+                              <span className="text-ink">
+                                计划止损预算 -
+                                {lockedAnswer.plannedStopLossPct.toFixed(2)}%
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="text-muted">
+                              未预设数字止损价位（仅记录方向判断）
+                            </div>
+                          )}
+                          {lockedAnswer.invalidationNote && (
+                            <div className="text-muted">
+                              文字失效条件：「{lockedAnswer.invalidationNote}」
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="space-y-1.5 border-t border-rule pt-2.5 text-[12.5px] md:border-l md:border-t-0 md:pl-4 md:pt-0">
+                          <div className="font-semibold text-ink">
+                            后续实盘演进（已揭晓 {revealedBarCount} /{" "}
+                            {totalRevealBars} 根）
+                          </div>
+                          {revealedBarCount === 0 ? (
+                            <div className="text-muted">
+                              点击右上角「揭晓下一根 K 线 (+1)」逐根验证你的首答与止损执行情况。
+                            </div>
+                          ) : replayStopSimulation.status === "gap_through" &&
+                            replayStopSimulation.fillPrice !== null &&
+                            replayStopSimulation.simulatedAccountLossPct !== null &&
+                            replayStopSimulation.plannedBudgetLossPct !== null ? (
+                            <div className="rounded-[6px] bg-danger-wash px-3 py-2 text-[12px] leading-[1.6] text-danger">
+                              <strong>
+                                发生开盘跳空穿仓，实际模拟亏损已超过计划止损预算（市价止损无法锁死跳空风险）！
+                              </strong>
+                              <div className="font-numeric mt-0.5 text-ink">
+                                {replayStopSimulation.hitBarTime} 开盘价{" "}
+                                {formatPrice(replayStopSimulation.fillPrice)} 直接越过止损{" "}
+                                {formatPrice(lockedAnswer.stopPrice!)}：模拟成交损耗{" "}
+                                <strong className="text-danger">
+                                  -{replayStopSimulation.simulatedAccountLossPct.toFixed(2)}%
+                                </strong>{" "}
+                                vs 计划止损预算 -
+                                {replayStopSimulation.plannedBudgetLossPct.toFixed(2)}%（跳空额外穿仓损耗 +
+                                {replayStopSimulation.gapExtraLossPct?.toFixed(2)}%）。
+                              </div>
+                            </div>
+                          ) : replayStopSimulation.status === "intrabar_stop" &&
+                            replayStopSimulation.simulatedAccountLossPct !== null &&
+                            replayStopSimulation.plannedBudgetLossPct !== null ? (
+                            <div className="rounded-[6px] bg-caution-wash px-3 py-2 text-[12px] leading-[1.6] text-caution">
+                              <strong>
+                                盘中触及止损位（{replayStopSimulation.hitBarTime}）：
+                              </strong>
+                              按止损价 + 双边摩擦估算模拟成交损耗约{" "}
+                              <span className="font-numeric font-bold">
+                                -{replayStopSimulation.simulatedAccountLossPct.toFixed(2)}%
+                              </span>
+                              （对照计划预算 -
+                              {replayStopSimulation.plannedBudgetLossPct.toFixed(2)}%；实盘仍受快速滑点影响）。
+                            </div>
+                          ) : replayStopSimulation.status === "not_triggered" ? (
+                            <div className="text-brand">
+                              截至当前已揭晓 K 线，尚未触及你锁定的止损价位{" "}
+                              <span className="font-numeric font-semibold">
+                                {formatPrice(lockedAnswer.stopPrice!)}
+                              </span>
+                              。
+                            </div>
+                          ) : (
+                            <div className="text-muted">
+                              未设定止损价，仅对照 K 线走势检验方向判断。
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {replayFinished && lockedAnswer && (
                       <div className="space-y-3 rounded-[8px] border border-rule bg-surface p-4">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="rounded bg-brand px-2 py-0.5 text-[12px] font-semibold text-on-brand">
                             揭晓复盘
                           </span>
-                          {userPick && (
-                            <span className="text-[13px] font-medium text-ink">
-                              你的判断：
-                              {userPick === replayCase.expectedOutcome
-                                ? "与后续走势一致！"
-                                : "与后续演变不同——重点复盘失效条件为何重要"}
-                            </span>
-                          )}
+                          <span className="text-[13px] font-medium text-ink">
+                            你锁定的首答（{BLIND_PICK_LABEL[lockedAnswer.pick]}）：
+                            {lockedAnswer.pick === replayCase.expectedOutcome
+                              ? "与后续走势一致！"
+                              : "与后续演变不同——重点复盘失效条件为何重要"}
+                          </span>
                         </div>
                         <p className="text-[14.5px] leading-[1.7] text-ink">
                           {replayCase.outcomeSummary}
@@ -1211,46 +1478,62 @@ export function TechnicalSection({
                         {/* Post-Reveal Position & Cost Discipline Review */}
                         <div className="rounded-[6px] border border-rule bg-inset px-3.5 py-2.5 text-[12.5px] leading-[1.65] text-ink space-y-1">
                           <div className="font-semibold text-brand">
-                            仓位、失效位与交易成本复盘：
+                            计划止损预算 vs 模拟成交损耗复盘：
                           </div>
-                          {disciplineCalc.isStopValid &&
-                          disciplineCalc.stopPrice !== null &&
-                          disciplineCalc.stopOutAccountLossPct !== null ? (
-                            <p>
-                              你预设的{tradeSide === "long" ? "做多" : "做空"}失效位为{" "}
-                              <span className="font-numeric font-semibold">
-                                {formatPrice(disciplineCalc.stopPrice)}
-                              </span>
-                              （对应仓位{" "}
-                              <span className="font-numeric font-semibold">
-                                {disciplineCalc.suggestedPositionPct?.toFixed(1)}%
-                              </span>
-                              ，双边成本{" "}
+                          {replayStopSimulation.status === "gap_through" &&
+                          replayStopSimulation.fillPrice !== null &&
+                          replayStopSimulation.simulatedAccountLossPct !== null &&
+                          replayStopSimulation.plannedBudgetLossPct !== null ? (
+                            <p className="text-danger font-medium">
+                              发生开盘跳空穿仓（{replayStopSimulation.hitBarTime} 开盘{" "}
                               <span className="font-numeric">
-                                {(oneWayCostBps * 2).toFixed(0)} bps
+                                {formatPrice(replayStopSimulation.fillPrice)}
                               </span>
-                              ）。
-                              {disciplineCalc.stopTriggeredOnReveal ? (
-                                <span className="font-semibold text-danger">
-                                  后续揭晓 K 线在 {disciplineCalc.stopHitBarTime} 触及该失效位：按前置纪律止损，本次总资金可控回撤约{" "}
-                                  -{disciplineCalc.stopOutAccountLossPct.toFixed(2)}%
-                                  （含摩擦 -{disciplineCalc.costAccountDragPct?.toFixed(2)}%），避免了扛单演变为深度亏损。
-                                </span>
-                              ) : (
-                                <span className="font-semibold text-brand">
-                                  后续揭晓区间内未触及你的止损失效位；记住：止损单存在的意义不是预测不触发，而是确保即便触发，账户损失也锁死在 -
-                                  {disciplineCalc.stopOutAccountLossPct.toFixed(2)}% 内。
-                                </span>
-                              )}
+                              ），实际模拟亏损{" "}
+                              <span className="font-numeric font-bold">
+                                -{replayStopSimulation.simulatedAccountLossPct.toFixed(2)}%
+                              </span>{" "}
+                              已超过计划止损预算{" "}
+                              <span className="font-numeric">
+                                -{replayStopSimulation.plannedBudgetLossPct.toFixed(2)}%
+                              </span>
+                              （市价止损无法锁死跳空风险；重大财报/宏观数据前应主动控仓而非盲信止损单）。
+                            </p>
+                          ) : replayStopSimulation.status === "intrabar_stop" &&
+                            replayStopSimulation.simulatedAccountLossPct !== null ? (
+                            <p>
+                              后续 K 线在 {replayStopSimulation.hitBarTime} 盘中触及你锁定的止损位{" "}
+                              <span className="font-numeric font-semibold">
+                                {formatPrice(lockedAnswer.stopPrice!)}
+                              </span>
+                              ，模拟成交损耗约{" "}
+                              <span className="font-numeric font-semibold text-danger">
+                                -{replayStopSimulation.simulatedAccountLossPct.toFixed(2)}%
+                              </span>
+                              （含常规双边成本 -
+                              {replayStopSimulation.simulatedCostDragPct?.toFixed(2)}%）。记住：该模拟假设连续成交，遇到极端流动性骤降时实盘滑点仍可能放大。
+                            </p>
+                          ) : replayStopSimulation.status === "not_triggered" &&
+                            lockedAnswer.plannedStopLossPct !== null ? (
+                            <p>
+                              全部揭晓区间内未触及你锁定的止损位{" "}
+                              <span className="font-numeric font-semibold">
+                                {formatPrice(lockedAnswer.stopPrice!)}
+                              </span>
+                              。注意：你设定的计划止损预算（
+                              <span className="font-numeric">
+                                -{lockedAnswer.plannedStopLossPct.toFixed(2)}%
+                              </span>
+                              ）仅在连续行情、无大幅跳空时近似成立，不可视为绝对亏损上限。
                             </p>
                           ) : (
                             <p className="text-muted">
-                              本次盲测未预先填写数字止损失效位。真实交易中，若揭晓前未算清“若看错会亏总资金多少 + 双边滑点摩擦”，即使看图胜率高，一次无保护反向波动也足以抹平多笔盈利。
+                              本次锁定首答未填写数字止损失效位。真实交易中，若揭晓前未算清「计划止损预算 + 双边滑点摩擦 + 隔夜跳空风险」，单次极端反向波动即可抹平多笔盈利。
                             </p>
                           )}
-                          {userInvalidationNote.trim() && (
+                          {lockedAnswer.invalidationNote && (
                             <div className="text-[12px] text-muted">
-                              你写下的文字失效条件：「{userInvalidationNote.trim()}」
+                              你锁定的文字失效条件：「{lockedAnswer.invalidationNote}」
                             </div>
                           )}
                         </div>
