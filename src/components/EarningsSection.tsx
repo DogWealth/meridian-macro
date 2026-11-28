@@ -2,14 +2,18 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  ArrowLeft,
+  BarChart3,
   BookOpen,
   Building2,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Compass,
   ExternalLink,
+  FileSearch,
+  FileSpreadsheet,
   RefreshCw,
-  Search,
   ShieldAlert,
 } from "lucide-react";
 import type { DailyEarningsReport } from "@/lib/types";
@@ -18,7 +22,14 @@ import {
   formatMoneyCompact,
   type LiveSecCompanySnapshot,
 } from "@/lib/sec-edgar";
+import type { SecFullFilingSnapshot } from "@/lib/sec-filings";
 import { EarningsCharts } from "./EarningsCharts";
+import {
+  FinancialStatementReader,
+  type FormulaVerifyBanner,
+  type ReaderSectionKey,
+} from "./FinancialStatementReader";
+import { BeginnerFilingWalkthrough } from "./BeginnerFilingWalkthrough";
 
 interface EarningsSectionProps {
   reports: DailyEarningsReport[];
@@ -26,12 +37,20 @@ interface EarningsSectionProps {
   onRefresh: () => void;
 }
 
-type EarningsViewMode = "daily_lesson" | "sec_explorer";
+type EarningsViewMode = "walkthrough" | "filing_library" | "daily_lesson";
+type LibrarySubView = "statements" | "trends";
 
-const VERDICT_STYLE: Record<
-  "需警惕" | "中性跟踪" | "表现健康",
-  string
-> = {
+interface VerifyDeepLink {
+  ticker: string;
+  companyName: string;
+  form?: "10-K" | "10-Q";
+  statement: ReaderSectionKey;
+  highlightTags: string[];
+  formulaBanner: FormulaVerifyBanner | null;
+  returnToLesson: boolean;
+}
+
+const VERDICT_STYLE: Record<"需警惕" | "中性跟踪" | "表现健康", string> = {
   需警惕: "bg-danger-wash text-danger",
   中性跟踪: "bg-caution-wash text-caution",
   表现健康: "bg-brand-wash text-brand",
@@ -42,17 +61,41 @@ export function EarningsSection({
   loading,
   onRefresh,
 }: EarningsSectionProps) {
-  const [viewMode, setViewMode] = useState<EarningsViewMode>("daily_lesson");
+  const [viewMode, setViewMode] = useState<EarningsViewMode>("walkthrough");
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
   const [deepExpanded, setDeepExpanded] = useState<boolean>(true);
   const [quizChoice, setQuizChoice] = useState<number | null>(null);
 
-  // Live SEC Explorer state
-  const [explorerTicker, setExplorerTicker] = useState<string>("NVDA");
+  // Walkthrough starter filing (NVDA FY2026 10-K)
+  const [starterFiling, setStarterFiling] =
+    useState<SecFullFilingSnapshot | null>(null);
+  const [starterLoading, setStarterLoading] = useState<boolean>(false);
+  const [starterError, setStarterError] = useState<string | null>(null);
+
+  // 12-Company Full Filing Library state
+  const [libraryTicker, setLibraryTicker] = useState<string>("NVDA");
+  const [librarySubView, setLibrarySubView] =
+    useState<LibrarySubView>("statements");
+  const [librarySection, setLibrarySection] =
+    useState<ReaderSectionKey>("income");
+  const [libraryFiling, setLibraryFiling] =
+    useState<SecFullFilingSnapshot | null>(null);
+  const [libraryFilingLoading, setLibraryFilingLoading] =
+    useState<boolean>(false);
+  const [libraryFilingError, setLibraryFilingError] = useState<string | null>(
+    null
+  );
+
+  // 6-Quarter Trend charts snapshot (only loaded when Trends subview is opened)
   const [liveSnapshot, setLiveSnapshot] =
     useState<LiveSecCompanySnapshot | null>(null);
   const [liveLoading, setLiveLoading] = useState<boolean>(false);
   const [liveError, setLiveError] = useState<string | null>(null);
+
+  // Deep-link verification context from Daily Lesson -> Full Filing Reader
+  const [verifyContext, setVerifyContext] = useState<VerifyDeepLink | null>(
+    null
+  );
 
   const activeReport = useMemo(() => {
     if (reports.length === 0) return null;
@@ -66,7 +109,54 @@ export function EarningsSection({
     setQuizChoice(null);
   }, [activeReport?.id]);
 
-  const loadSecCompany = useCallback(async (ticker: string) => {
+  // Load bundled/verified NVDA 10-K for Step-by-Step Walkthrough
+  const loadStarterFiling = useCallback(async () => {
+    setStarterLoading(true);
+    setStarterError(null);
+    try {
+      const res = await fetch(`/api/earnings/filing?ticker=NVDA&form=10-K`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as SecFullFilingSnapshot;
+      setStarterFiling(data);
+    } catch {
+      setStarterError("暂时未能加载英伟达（NVDA）官方 10-K 年报原表，请稍后刷新重试。");
+    } finally {
+      setStarterLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (viewMode === "walkthrough" && !starterFiling && !starterLoading) {
+      void loadStarterFiling();
+    }
+  }, [viewMode, starterFiling, starterLoading, loadStarterFiling]);
+
+  // Load Full SEC Filing for 12-Company Library
+  const loadLibraryFiling = useCallback(
+    async (ticker: string, opts?: { form?: "10-K" | "10-Q"; accession?: string }) => {
+      setLibraryFilingLoading(true);
+      setLibraryFilingError(null);
+      try {
+        const qs = new URLSearchParams({ ticker });
+        if (opts?.form) qs.set("form", opts.form);
+        if (opts?.accession) qs.set("accession", opts.accession);
+        const res = await fetch(`/api/earnings/filing?${qs.toString()}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = (await res.json()) as SecFullFilingSnapshot;
+        setLibraryFiling(data);
+      } catch {
+        setLibraryFilingError(
+          `暂时未能从 SEC EDGAR 拉取 ${ticker} 的官方审计原表，请稍后重试。`
+        );
+      } finally {
+        setLibraryFilingLoading(false);
+      }
+    },
+    []
+  );
+
+  // Load 6-Quarter Trend Snapshot
+  const loadTrendSnapshot = useCallback(async (ticker: string) => {
     setLiveLoading(true);
     setLiveError(null);
     try {
@@ -78,40 +168,124 @@ export function EarningsSection({
       const data = (await res.json()) as LiveSecCompanySnapshot;
       setLiveSnapshot(data);
     } catch {
-      setLiveError(`暂时未能拉取 ${ticker} 的 SEC EDGAR 官方数据，请稍后重试。`);
+      setLiveError(
+        `暂时未能拉取 ${ticker} 的 6 季趋势数据，请稍后重试。`
+      );
     } finally {
       setLiveLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (viewMode === "sec_explorer") {
-      void loadSecCompany(explorerTicker);
+    if (viewMode !== "filing_library") return;
+    if (librarySubView === "statements") {
+      if (
+        !libraryFiling ||
+        libraryFiling.ticker.toUpperCase() !== libraryTicker.toUpperCase()
+      ) {
+        void loadLibraryFiling(libraryTicker, {
+          form: verifyContext?.ticker === libraryTicker ? verifyContext.form : undefined,
+        });
+      }
+    } else {
+      if (
+        !liveSnapshot ||
+        liveSnapshot.config.ticker.toUpperCase() !== libraryTicker.toUpperCase()
+      ) {
+        void loadTrendSnapshot(libraryTicker);
+      }
     }
-  }, [viewMode, explorerTicker, loadSecCompany]);
+  }, [
+    viewMode,
+    librarySubView,
+    libraryTicker,
+    libraryFiling,
+    liveSnapshot,
+    verifyContext,
+    loadLibraryFiling,
+    loadTrendSnapshot,
+  ]);
+
+  // Jump from Daily Lesson directly into the exact statement & highlighted rows
+  const openStatementVerification = (
+    report: DailyEarningsReport,
+    statement: ReaderSectionKey,
+    highlightTags: string[],
+    formulaBanner: FormulaVerifyBanner | null = null
+  ) => {
+    const targetForm =
+      report.filingForm === "10-K" || report.filingForm === "10-Q"
+        ? report.filingForm
+        : undefined;
+    setVerifyContext({
+      ticker: report.ticker,
+      companyName: report.companyName,
+      form: targetForm,
+      statement,
+      highlightTags,
+      formulaBanner,
+      returnToLesson: true,
+    });
+    setLibraryTicker(report.ticker);
+    setLibrarySubView("statements");
+    setLibrarySection(statement);
+    setViewMode("filing_library");
+    void loadLibraryFiling(report.ticker, { form: targetForm });
+  };
+
+  const latestReportQuarter = activeReport
+    ? activeReport.quarters[activeReport.quarters.length - 1]
+    : null;
 
   return (
-    <div className="space-y-9">
+    <div className="space-y-8">
       {/* Header */}
       <header className="flex flex-col gap-4 border-b border-rule pb-7 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <div className="text-[13px] text-muted">
-            每日 18:30 双 AI 财报教学课 · 官方 SEC EDGAR 一手财报原表核验
+            零基础跟读真实年报 · SEC 官方审计原表 · 每日 18:30 双 AI 财报课
           </div>
           <h1 className="font-editorial mt-2 text-[30px] font-bold leading-[1.2] text-ink sm:text-[40px]">
             财报精读
           </h1>
           <p className="reading-measure mt-3 text-[16px] leading-[1.75] text-muted">
-            每天读透一家真实公司：先花 <strong>3 分钟新手扫盲</strong>看懂三张表逻辑，再展开<strong>进阶财务深挖、红旗排雷与 Gemini × GPT 独立多空审辩</strong>。
+            先从一份真实的<strong>英伟达完整 10-K 年报</strong>开始 5 步手把手跟读，看懂三张表怎么排列与勾稽；再随时切换 12 家标杆公司原表，或对照每日双 AI 财报课逐行核验。
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-[8px] border border-control bg-surface p-1">
+          <div className="inline-flex flex-wrap rounded-[8px] border border-control bg-surface p-1">
+            <button
+              type="button"
+              onClick={() => setViewMode("walkthrough")}
+              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-[6px] px-3.5 text-[13.5px] font-medium transition ${
+                viewMode === "walkthrough"
+                  ? "bg-brand text-on-brand"
+                  : "text-muted hover:text-ink"
+              }`}
+            >
+              <Compass className="h-4 w-4" />
+              新手跟读
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setVerifyContext(null);
+                setViewMode("filing_library");
+              }}
+              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-[6px] px-3.5 text-[13.5px] font-medium transition ${
+                viewMode === "filing_library"
+                  ? "bg-brand text-on-brand"
+                  : "text-muted hover:text-ink"
+              }`}
+            >
+              <FileSpreadsheet className="h-4 w-4" />
+              完整财报库（12家）
+            </button>
             <button
               type="button"
               onClick={() => setViewMode("daily_lesson")}
-              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-[6px] px-3.5 text-[14px] font-medium transition ${
+              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-[6px] px-3.5 text-[13.5px] font-medium transition ${
                 viewMode === "daily_lesson"
                   ? "bg-brand text-on-brand"
                   : "text-muted hover:text-ink"
@@ -120,33 +294,27 @@ export function EarningsSection({
               <BookOpen className="h-4 w-4" />
               每日精读课
             </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("sec_explorer")}
-              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-[6px] px-3.5 text-[14px] font-medium transition ${
-                viewMode === "sec_explorer"
-                  ? "bg-brand text-on-brand"
-                  : "text-muted hover:text-ink"
-              }`}
-            >
-              <Search className="h-4 w-4" />
-              12 家标杆实时查表
-            </button>
           </div>
 
           <button
             type="button"
-            onClick={
-              viewMode === "daily_lesson"
-                ? onRefresh
-                : () => void loadSecCompany(explorerTicker)
+            onClick={() => {
+              if (viewMode === "daily_lesson") onRefresh();
+              else if (viewMode === "walkthrough") void loadStarterFiling();
+              else if (librarySubView === "statements")
+                void loadLibraryFiling(libraryTicker);
+              else void loadTrendSnapshot(libraryTicker);
+            }}
+            disabled={
+              loading || starterLoading || libraryFilingLoading || liveLoading
             }
-            disabled={loading || liveLoading}
             className="inline-flex min-h-[42px] items-center gap-1.5 rounded-[6px] border border-control bg-surface px-3.5 text-[13px] font-medium text-ink transition hover:bg-inset disabled:opacity-50"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${
-                loading || liveLoading ? "animate-spin" : ""
+                loading || starterLoading || libraryFilingLoading || liveLoading
+                  ? "animate-spin"
+                  : ""
               }`}
             />
             刷新
@@ -154,24 +322,105 @@ export function EarningsSection({
         </div>
       </header>
 
-      {/* ================= VIEW B: LIVE 12-COMPANY SEC EXPLORER ================= */}
-      {viewMode === "sec_explorer" && (
-        <div className="space-y-6">
-          <div className="rounded-[10px] border border-rule bg-inset p-5">
-            <div className="text-[13px] font-semibold text-brand">
-              SEC EDGAR 官方 XBRL 免 Key 直连 · 6 大商业模式样本池
+      {/* ================= VIEW 1: BEGINNER 5-STEP NVDA 10-K WALKTHROUGH ================= */}
+      {viewMode === "walkthrough" && (
+        <div>
+          {starterLoading && !starterFiling ? (
+            <div className="space-y-4">
+              <div className="h-36 animate-pulse rounded-[10px] bg-inset" />
+              <div className="h-[460px] animate-pulse rounded-[10px] bg-inset" />
             </div>
-            <p className="mt-1 text-[14px] leading-[1.65] text-muted">
-              任选一家标杆公司，实时拉取其美国证监会（SEC）最新 6 个季度的官方 10-Q / 10-K 报表数据，直观对比不同商业模式的毛利率、自由现金流与资本开支差异。
-            </p>
+          ) : starterError ? (
+            <div className="rounded-[10px] bg-danger-wash p-6 text-center text-[14px] text-danger">
+              {starterError}
+            </div>
+          ) : starterFiling ? (
+            <BeginnerFilingWalkthrough
+              snapshot={starterFiling}
+              onJumpToLibrary={() => {
+                setVerifyContext(null);
+                setViewMode("filing_library");
+              }}
+            />
+          ) : null}
+        </div>
+      )}
+
+      {/* ================= VIEW 2: 12-COMPANY FULL SEC FILING LIBRARY ================= */}
+      {viewMode === "filing_library" && (
+        <div className="space-y-6">
+          {/* Return bar when deep-linked from Daily Lesson */}
+          {verifyContext?.returnToLesson && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-brand/40 bg-brand-wash px-4 py-3 text-[13.5px]">
+              <div className="flex items-center gap-2 font-medium text-brand">
+                <FileSearch className="h-4 w-4 shrink-0" />
+                正在核验《每日精读课 · {verifyContext.companyName}（{verifyContext.ticker}）》对应官方原表，关键科目已高亮标注
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setVerifyContext(null);
+                  setViewMode("daily_lesson");
+                }}
+                className="inline-flex items-center gap-1 rounded-[6px] bg-brand px-3 py-1.5 text-[12.5px] font-medium text-on-brand hover:bg-brand-hover"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                返回每日精读课
+              </button>
+            </div>
+          )}
+
+          {/* Company Selector */}
+          <div className="rounded-[10px] border border-rule bg-inset p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-[13px] font-semibold text-brand">
+                  SEC EDGAR 官方 10-K / 10-Q 完整财报库 · 12 家标杆覆盖 6 大商业模式
+                </div>
+                <p className="mt-1 text-[13.5px] leading-[1.6] text-muted">
+                  任选一家公司，直接在站内阅读经审计的完整三张表、附注目录，或切换到 6 季三联趋势图对比毛利率与自由现金流。
+                </p>
+              </div>
+              <div className="inline-flex rounded-[8px] border border-control bg-surface p-1">
+                <button
+                  type="button"
+                  onClick={() => setLibrarySubView("statements")}
+                  className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] px-3 text-[12.5px] font-medium transition ${
+                    librarySubView === "statements"
+                      ? "bg-brand text-on-brand"
+                      : "text-muted hover:text-ink"
+                  }`}
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                  完整官方原表
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLibrarySubView("trends")}
+                  className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] px-3 text-[12.5px] font-medium transition ${
+                    librarySubView === "trends"
+                      ? "bg-brand text-on-brand"
+                      : "text-muted hover:text-ink"
+                  }`}
+                >
+                  <BarChart3 className="h-3.5 w-3.5" />
+                  6 季趋势三联图
+                </button>
+              </div>
+            </div>
+
             <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
               {SAMPLE_COMPANIES.map((c) => {
-                const selected = c.ticker === explorerTicker;
+                const selected = c.ticker === libraryTicker;
                 return (
                   <button
                     key={c.ticker}
                     type="button"
-                    onClick={() => setExplorerTicker(c.ticker)}
+                    onClick={() => {
+                      setVerifyContext(null);
+                      setLibraryTicker(c.ticker);
+                      setLibrarySection("income");
+                    }}
                     className={`rounded-[8px] border px-3 py-2.5 text-left transition ${
                       selected
                         ? "border-brand bg-brand-wash"
@@ -195,7 +444,36 @@ export function EarningsSection({
             </div>
           </div>
 
-          {liveLoading ? (
+          {/* Subview A: Full Official Statement Reader */}
+          {librarySubView === "statements" ? (
+            libraryFilingLoading ? (
+              <div className="h-[460px] animate-pulse rounded-[10px] bg-inset" />
+            ) : libraryFilingError ? (
+              <div className="rounded-[10px] bg-danger-wash p-6 text-center text-[14px] text-danger">
+                {libraryFilingError}
+              </div>
+            ) : libraryFiling ? (
+              <FinancialStatementReader
+                snapshot={libraryFiling}
+                activeSection={librarySection}
+                onSectionChange={setLibrarySection}
+                onSelectAccession={(accn) => {
+                  setVerifyContext(null);
+                  void loadLibraryFiling(libraryTicker, { accession: accn });
+                }}
+                highlightedXbrlTags={
+                  verifyContext?.ticker === libraryFiling.ticker
+                    ? verifyContext.highlightTags
+                    : []
+                }
+                formulaBanner={
+                  verifyContext?.ticker === libraryFiling.ticker
+                    ? verifyContext.formulaBanner
+                    : null
+                }
+              />
+            ) : null
+          ) : /* Subview B: 6-Quarter Trend Charts */ liveLoading ? (
             <div className="h-[340px] animate-pulse rounded-[10px] bg-inset" />
           ) : liveError ? (
             <div className="rounded-[10px] bg-danger-wash p-6 text-center text-[14px] text-danger">
@@ -214,21 +492,20 @@ export function EarningsSection({
                     </span>
                   </div>
                   <h2 className="font-editorial mt-1.5 text-[24px] font-bold text-ink">
-                    {liveSnapshot.config.companyName}（{liveSnapshot.config.ticker}）官方季度财务总览
+                    {liveSnapshot.config.companyName}（{liveSnapshot.config.ticker}）6 季财务趋势总览
                   </h2>
                   <p className="mt-1 text-[14px] text-muted">
                     看懂重点：{liveSnapshot.config.teachingAngle}
                   </p>
                 </div>
-                <a
-                  href={liveSnapshot.secUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[6px] border border-control bg-paper px-3.5 text-[13px] font-medium text-ink hover:bg-inset"
+                <button
+                  type="button"
+                  onClick={() => setLibrarySubView("statements")}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[6px] border border-brand bg-brand-wash px-3.5 text-[13px] font-medium text-brand hover:bg-brand hover:text-on-brand"
                 >
-                  查阅 SEC 原始申报
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </a>
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                  切回完整审计原表
+                </button>
               </div>
 
               <EarningsCharts
@@ -236,7 +513,6 @@ export function EarningsSection({
                 currency={liveSnapshot.config.currency}
               />
 
-              {/* Balance Sheet Strip */}
               <div className="rounded-[10px] border border-rule bg-surface p-5">
                 <div className="text-[13px] font-semibold text-ink">
                   最新资产负债表快照（截至 {liveSnapshot.balanceSheet.asOfDate}）
@@ -284,7 +560,7 @@ export function EarningsSection({
         </div>
       )}
 
-      {/* ================= VIEW A: DAILY DUAL-AI EARNINGS LESSON ================= */}
+      {/* ================= VIEW 3: DAILY DUAL-AI EARNINGS LESSON ================= */}
       {viewMode === "daily_lesson" && (
         <>
           {loading && reports.length === 0 ? (
@@ -298,12 +574,12 @@ export function EarningsSection({
                 首期财报精读课尚未发布
               </p>
               <p className="mt-2 text-[14px] text-muted">
-                你可以先点右上角「12 家标杆实时查表」直接浏览 SEC 官方一手季度数据。
+                你可以先点击「新手跟读」跟着读完英伟达 10-K 完整年报，或在「完整财报库」查看 12 家标杆原表。
               </p>
             </div>
           ) : (
             <div className="space-y-10">
-              {/* Edition Switcher (when multiple daily earnings exist) */}
+              {/* Edition Switcher */}
               {reports.length > 1 && (
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[12px] font-medium text-muted">
@@ -331,28 +607,65 @@ export function EarningsSection({
 
               {/* Company Masthead */}
               <section className="space-y-4 border-b border-rule pb-8">
-                <div className="flex flex-wrap items-center gap-2 text-[12px]">
-                  <span className="rounded bg-brand px-2.5 py-0.5 font-semibold text-on-brand">
-                    {activeReport.businessModel}
-                  </span>
-                  <span className="rounded bg-inset px-2.5 py-0.5 font-medium text-ink">
-                    {activeReport.market} · {activeReport.ticker}
-                  </span>
-                  <span className="font-numeric text-muted">
-                    {activeReport.fiscalPeriod} · {activeReport.filingForm}（披露日{" "}
-                    {activeReport.filedDate}）
-                  </span>
-                  {activeReport.secSourceUrl && (
-                    <a
-                      href={activeReport.secSourceUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-brand hover:underline"
-                    >
-                      SEC 原始原表
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                  )}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                    <span className="rounded bg-brand px-2.5 py-0.5 font-semibold text-on-brand">
+                      {activeReport.businessModel}
+                    </span>
+                    <span className="rounded bg-inset px-2.5 py-0.5 font-medium text-ink">
+                      {activeReport.market} · {activeReport.ticker}
+                    </span>
+                    <span className="font-numeric text-muted">
+                      {activeReport.fiscalPeriod} · {activeReport.filingForm}（披露日{" "}
+                      {activeReport.filedDate}）
+                    </span>
+                    {activeReport.secSourceUrl && (
+                      <a
+                        href={activeReport.secSourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-brand hover:underline"
+                      >
+                        SEC 公司索引
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
+
+                  {/* Direct jump to full statement verification */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openStatementVerification(
+                        activeReport,
+                        "cash_flow",
+                        [
+                          "NetCashProvidedByUsedInOperatingActivities",
+                          "PaymentsToAcquirePropertyPlantAndEquipment",
+                          "PaymentsToAcquireProductiveAssets",
+                        ],
+                        latestReportQuarter &&
+                          latestReportQuarter.operatingCashFlow !== null &&
+                          latestReportQuarter.capex !== null &&
+                          latestReportQuarter.freeCashFlow !== null
+                          ? {
+                              title: `核验本期自由现金流（${activeReport.companyName} ${activeReport.fiscalPeriod}）`,
+                              expression: `经营现金流 ${formatMoneyCompact(latestReportQuarter.operatingCashFlow, activeReport.currency)} − 资本开支 ${formatMoneyCompact(latestReportQuarter.capex, activeReport.currency)}`,
+                              result: formatMoneyCompact(
+                                latestReportQuarter.freeCashFlow,
+                                activeReport.currency
+                              ),
+                              note: "下方已为你自动定位并高亮本期官方现金流量表的输入行，你可以亲自对照原始申报数字复算！",
+                              isDerived: true,
+                            }
+                          : null
+                      )
+                    }
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] border border-brand bg-brand-wash px-3.5 text-[12.5px] font-semibold text-brand transition hover:bg-brand hover:text-on-brand"
+                  >
+                    <FileSearch className="h-3.5 w-3.5" />
+                    在完整原表中核验本期数字
+                  </button>
                 </div>
 
                 <h2 className="font-editorial text-[26px] font-bold leading-[1.28] text-ink sm:text-[34px]">
@@ -368,7 +681,7 @@ export function EarningsSection({
               <section className="space-y-6">
                 <div className="flex items-center gap-2 text-[13px] font-semibold tracking-wide text-brand">
                   <Building2 className="h-4 w-4" />
-                  第一层 · 新手 3 分钟财报扫盲（先懂商业直觉，再看报表细节）
+                  第一层 · 新手 3 分钟财报扫盲（点击每张表卡片可直接进原表对照）
                 </div>
 
                 {/* Core Opening Question */}
@@ -398,41 +711,82 @@ export function EarningsSection({
                   ))}
                 </div>
 
-                {/* Three Financial Statements Plain Map */}
+                {/* Three Financial Statements Plain Map WITH Deep-Link Verify Buttons */}
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                  {[
+                  {(
                     [
-                      "① 利润表（Income Statement）",
-                      "这段时间账面赚了多少",
-                      activeReport.beginnerLayer.threeStatementsMap
-                        .incomeStatement,
-                    ],
-                    [
-                      "② 资产负债表（Balance Sheet）",
-                      "截至报表日有多少家底和欠债",
-                      activeReport.beginnerLayer.threeStatementsMap
-                        .balanceSheet,
-                    ],
-                    [
-                      "③ 现金流量表（Cash Flow）",
-                      "真金白银到底进袋多少、花去哪了",
-                      activeReport.beginnerLayer.threeStatementsMap
-                        .cashFlowStatement,
-                    ],
-                  ].map(([title, sub, desc]) => (
+                      {
+                        title: "① 利润表（Income Statement）",
+                        sub: "这段时间账面赚了多少",
+                        desc: activeReport.beginnerLayer.threeStatementsMap
+                          .incomeStatement,
+                        stmt: "income" as ReaderSectionKey,
+                        tags: [
+                          "Revenues",
+                          "RevenueFromContractWithCustomerExcludingAssessedTax",
+                          "GrossProfit",
+                          "OperatingIncomeLoss",
+                          "NetIncomeLoss",
+                        ],
+                      },
+                      {
+                        title: "② 资产负债表（Balance Sheet）",
+                        sub: "截至报表日有多少家底和欠债",
+                        desc: activeReport.beginnerLayer.threeStatementsMap
+                          .balanceSheet,
+                        stmt: "balance_sheet" as ReaderSectionKey,
+                        tags: [
+                          "CashAndCashEquivalentsAtCarryingValue",
+                          "AccountsReceivableNetCurrent",
+                          "LongTermDebtNoncurrent",
+                          "StockholdersEquity",
+                        ],
+                      },
+                      {
+                        title: "③ 现金流量表（Cash Flow）",
+                        sub: "真金白银到底进袋多少、花去哪了",
+                        desc: activeReport.beginnerLayer.threeStatementsMap
+                          .cashFlowStatement,
+                        stmt: "cash_flow" as ReaderSectionKey,
+                        tags: [
+                          "NetIncomeLoss",
+                          "NetCashProvidedByUsedInOperatingActivities",
+                          "PaymentsToAcquirePropertyPlantAndEquipment",
+                          "PaymentsToAcquireProductiveAssets",
+                        ],
+                      },
+                    ] as const
+                  ).map((card) => (
                     <div
-                      key={title}
-                      className="rounded-[10px] border border-rule bg-inset p-5"
+                      key={card.title}
+                      className="flex flex-col justify-between rounded-[10px] border border-rule bg-inset p-5"
                     >
-                      <div className="text-[14px] font-semibold text-ink">
-                        {title}
+                      <div>
+                        <div className="text-[14px] font-semibold text-ink">
+                          {card.title}
+                        </div>
+                        <div className="mt-0.5 text-[12px] font-medium text-brand">
+                          {card.sub}
+                        </div>
+                        <p className="mt-2.5 text-[14px] leading-[1.7] text-ink">
+                          {card.desc}
+                        </p>
                       </div>
-                      <div className="mt-0.5 text-[12px] font-medium text-brand">
-                        {sub}
-                      </div>
-                      <p className="mt-2.5 text-[14px] leading-[1.7] text-ink">
-                        {desc}
-                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openStatementVerification(
+                            activeReport,
+                            card.stmt,
+                            [...card.tags],
+                            null
+                          )
+                        }
+                        className="mt-4 inline-flex items-center gap-1 self-start text-[12.5px] font-semibold text-brand hover:underline"
+                      >
+                        <FileSearch className="h-3.5 w-3.5" />
+                        去原表核对这张表 →
+                      </button>
                     </div>
                   ))}
                 </div>
@@ -442,7 +796,7 @@ export function EarningsSection({
                   {activeReport.beginnerLayer.coreConcepts.map((c) => (
                     <article
                       key={c.term}
-                      className="rounded-[10px] border border-rule bg-surface p-5 space-y-3"
+                      className="space-y-3 rounded-[10px] border border-rule bg-surface p-5"
                     >
                       <div className="flex flex-wrap items-baseline gap-2">
                         <h3 className="font-editorial text-[19px] font-bold text-ink">
@@ -556,13 +910,11 @@ export function EarningsSection({
 
                 {deepExpanded && (
                   <div className="space-y-8">
-                    {/* 3 Aligned Warm-Paper Financial Charts */}
                     <EarningsCharts
                       quarters={activeReport.quarters}
                       currency={activeReport.currency}
                     />
 
-                    {/* Balance Sheet Snapshot Strip */}
                     {activeReport.balanceSheet && (
                       <div className="grid grid-cols-2 gap-4 border-t border-b border-rule py-4 sm:grid-cols-5">
                         {[
@@ -612,7 +964,6 @@ export function EarningsSection({
                       </div>
                     )}
 
-                    {/* 4-Stage Institutional Analysis */}
                     <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
                       {[
                         [
@@ -646,7 +997,6 @@ export function EarningsSection({
                       ))}
                     </div>
 
-                    {/* Red Flags Checklist */}
                     <div className="space-y-3">
                       <div className="flex items-center gap-2 text-[14px] font-semibold text-ink">
                         <ShieldAlert className="h-4 w-4 text-caution" />
@@ -656,7 +1006,7 @@ export function EarningsSection({
                         {activeReport.deepDive.redFlags.map((rf) => (
                           <div
                             key={rf.title}
-                            className="rounded-[10px] border border-rule bg-surface p-4 space-y-2"
+                            className="space-y-2 rounded-[10px] border border-rule bg-surface p-4"
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-[14px] font-semibold text-ink">
@@ -679,7 +1029,6 @@ export function EarningsSection({
                       </div>
                     </div>
 
-                    {/* Dual-AI Independent Debate */}
                     {activeReport.debate.length > 0 && (
                       <div className="space-y-4 border-t border-rule pt-6">
                         <div className="text-[13px] font-semibold tracking-wide text-brand">
@@ -691,7 +1040,7 @@ export function EarningsSection({
                             return (
                               <article
                                 key={d.modelId}
-                                className={`rounded-[10px] border-t-2 bg-surface p-5 sm:p-6 space-y-3.5 ${
+                                className={`space-y-3.5 rounded-[10px] border-t-2 bg-surface p-5 sm:p-6 ${
                                   isGemini ? "border-gemini" : "border-gpt"
                                 }`}
                               >
@@ -735,12 +1084,11 @@ export function EarningsSection({
                           })}
                         </div>
 
-                        {/* Core Divergence Summary */}
                         <div className="rounded-[10px] border border-rule bg-inset p-5">
                           <div className="text-[13px] font-semibold text-brand">
                             核心分歧聚焦：{activeReport.coreDivergence.topic}
                           </div>
-                          <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2 text-[14px] leading-[1.7]">
+                          <div className="mt-3 grid grid-cols-1 gap-4 text-[14px] leading-[1.7] md:grid-cols-2">
                             <div>
                               <span className="font-semibold text-gemini">
                                 Gemini 立场：

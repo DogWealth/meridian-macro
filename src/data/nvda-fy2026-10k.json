@@ -1,0 +1,4451 @@
+{
+  "ticker": "NVDA",
+  "cik": "0001045810",
+  "companyName": "英伟达",
+  "englishName": "NVIDIA CORP",
+  "businessModel": "芯片半导体",
+  "isBank": false,
+  "accessionNumber": "0001045810-26-000021",
+  "form": "10-K",
+  "reportDate": "2026-01-25",
+  "filingDate": "2026-02-25",
+  "primaryDocument": "nvda-20260125.htm",
+  "secDocumentUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+  "secIndexUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm",
+  "availableFilings": [
+    {
+      "accessionNumber": "0001045810-26-000075",
+      "form": "10-Q",
+      "reportDate": "2026-07-26",
+      "filingDate": "2026-08-26",
+      "primaryDocument": "nvda-20260726.htm",
+      "secDocumentUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000075/nvda-20260726.htm",
+      "secIndexUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000075/0001045810-26-000075-index.htm"
+    },
+    {
+      "accessionNumber": "0001045810-26-000052",
+      "form": "10-Q",
+      "reportDate": "2026-04-26",
+      "filingDate": "2026-05-20",
+      "primaryDocument": "nvda-20260426.htm",
+      "secDocumentUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000052/nvda-20260426.htm",
+      "secIndexUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000052/0001045810-26-000052-index.htm"
+    },
+    {
+      "accessionNumber": "0001045810-26-000021",
+      "form": "10-K",
+      "reportDate": "2026-01-25",
+      "filingDate": "2026-02-25",
+      "primaryDocument": "nvda-20260125.htm",
+      "secDocumentUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+      "secIndexUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+    },
+    {
+      "accessionNumber": "0001045810-25-000230",
+      "form": "10-Q",
+      "reportDate": "2025-10-26",
+      "filingDate": "2025-11-19",
+      "primaryDocument": "nvda-20251026.htm",
+      "secDocumentUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000230/nvda-20251026.htm",
+      "secIndexUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000230/0001045810-25-000230-index.htm"
+    },
+    {
+      "accessionNumber": "0001045810-25-000209",
+      "form": "10-Q",
+      "reportDate": "2025-07-27",
+      "filingDate": "2025-08-27",
+      "primaryDocument": "nvda-20250727.htm",
+      "secDocumentUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000209/nvda-20250727.htm",
+      "secIndexUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000209/0001045810-25-000209-index.htm"
+    },
+    {
+      "accessionNumber": "0001045810-25-000116",
+      "form": "10-Q",
+      "reportDate": "2025-04-27",
+      "filingDate": "2025-05-28",
+      "primaryDocument": "nvda-20250427.htm",
+      "secDocumentUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000116/nvda-20250427.htm",
+      "secIndexUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000116/0001045810-25-000116-index.htm"
+    },
+    {
+      "accessionNumber": "0001045810-25-000023",
+      "form": "10-K",
+      "reportDate": "2025-01-26",
+      "filingDate": "2025-02-26",
+      "primaryDocument": "nvda-20250126.htm",
+      "secDocumentUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000023/nvda-20250126.htm",
+      "secIndexUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000023/0001045810-25-000023-index.htm"
+    },
+    {
+      "accessionNumber": "0001045810-24-000316",
+      "form": "10-Q",
+      "reportDate": "2024-10-27",
+      "filingDate": "2024-11-20",
+      "primaryDocument": "nvda-20241027.htm",
+      "secDocumentUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581024000316/nvda-20241027.htm",
+      "secIndexUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581024000316/0001045810-24-000316-index.htm"
+    }
+  ],
+  "statements": [
+    {
+      "statementKey": "income",
+      "titleZh": "利润表",
+      "shortNameEn": "Consolidated Statements of Income",
+      "htmlFile": "R3.htm",
+      "secTableUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R3.htm",
+      "unitHeader": "Consolidated Statements of Income - USD ($) · shares in Millions, $ in Millions",
+      "periodBanner": "12 Months Ended",
+      "columns": [
+        "Jan. 25, 2026",
+        "Jan. 26, 2025",
+        "Jan. 28, 2024"
+      ],
+      "rows": [
+        {
+          "rowId": "income:r1",
+          "xbrlTag": "us-gaap_Revenues",
+          "labelEn": "Revenue",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "$ 215,938",
+              "numericValue": 215938,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ 130,497",
+              "numericValue": 130497,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ 60,922",
+              "numericValue": 60922,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "income:r2",
+          "xbrlTag": "us-gaap_CostOfRevenue",
+          "labelEn": "Cost of revenue",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "62,475",
+              "numericValue": 62475,
+              "isNegative": false
+            },
+            {
+              "rawText": "32,639",
+              "numericValue": 32639,
+              "isNegative": false
+            },
+            {
+              "rawText": "16,621",
+              "numericValue": 16621,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "income:r3",
+          "xbrlTag": "us-gaap_GrossProfit",
+          "labelEn": "Gross profit",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": true,
+          "isTotal": true,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "153,463",
+              "numericValue": 153463,
+              "isNegative": false
+            },
+            {
+              "rawText": "97,858",
+              "numericValue": 97858,
+              "isNegative": false
+            },
+            {
+              "rawText": "44,301",
+              "numericValue": 44301,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "income:r4",
+          "xbrlTag": "us-gaap_OperatingExpensesAbstract",
+          "labelEn": "Operating expenses",
+          "labelZh": null,
+          "isAbstract": true,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "income:r5",
+          "xbrlTag": "us-gaap_ResearchAndDevelopmentExpense",
+          "labelEn": "Research and development",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "18,497",
+              "numericValue": 18497,
+              "isNegative": false
+            },
+            {
+              "rawText": "12,914",
+              "numericValue": 12914,
+              "isNegative": false
+            },
+            {
+              "rawText": "8,675",
+              "numericValue": 8675,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "income:r6",
+          "xbrlTag": "us-gaap_SellingGeneralAndAdministrativeExpense",
+          "labelEn": "Sales, general and administrative",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "4,579",
+              "numericValue": 4579,
+              "isNegative": false
+            },
+            {
+              "rawText": "3,491",
+              "numericValue": 3491,
+              "isNegative": false
+            },
+            {
+              "rawText": "2,654",
+              "numericValue": 2654,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "income:r7",
+          "xbrlTag": "us-gaap_OperatingExpenses",
+          "labelEn": "Total operating expenses",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": true,
+          "isTotal": false,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "23,076",
+              "numericValue": 23076,
+              "isNegative": false
+            },
+            {
+              "rawText": "16,405",
+              "numericValue": 16405,
+              "isNegative": false
+            },
+            {
+              "rawText": "11,329",
+              "numericValue": 11329,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "income:r8",
+          "xbrlTag": "us-gaap_OperatingIncomeLoss",
+          "labelEn": "Operating income",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": true,
+          "isTotal": true,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "130,387",
+              "numericValue": 130387,
+              "isNegative": false
+            },
+            {
+              "rawText": "81,453",
+              "numericValue": 81453,
+              "isNegative": false
+            },
+            {
+              "rawText": "32,972",
+              "numericValue": 32972,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "income:r9",
+          "xbrlTag": "us-gaap_InvestmentIncomeInterest",
+          "labelEn": "Interest income",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "2,300",
+              "numericValue": 2300,
+              "isNegative": false
+            },
+            {
+              "rawText": "1,786",
+              "numericValue": 1786,
+              "isNegative": false
+            },
+            {
+              "rawText": "866",
+              "numericValue": 866,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "income:r10",
+          "xbrlTag": "us-gaap_InterestExpenseNonoperating",
+          "labelEn": "Interest expense",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(259)",
+              "numericValue": -259,
+              "isNegative": true
+            },
+            {
+              "rawText": "(247)",
+              "numericValue": -247,
+              "isNegative": true
+            },
+            {
+              "rawText": "(257)",
+              "numericValue": -257,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "income:r11",
+          "xbrlTag": "us-gaap_OtherNonoperatingIncomeExpense",
+          "labelEn": "Other income, net",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "9,022",
+              "numericValue": 9022,
+              "isNegative": false
+            },
+            {
+              "rawText": "1,034",
+              "numericValue": 1034,
+              "isNegative": false
+            },
+            {
+              "rawText": "237",
+              "numericValue": 237,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "income:r12",
+          "xbrlTag": "us-gaap_NonoperatingIncomeExpense",
+          "labelEn": "Total other income, net",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": true,
+          "isTotal": false,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "11,063",
+              "numericValue": 11063,
+              "isNegative": false
+            },
+            {
+              "rawText": "2,573",
+              "numericValue": 2573,
+              "isNegative": false
+            },
+            {
+              "rawText": "846",
+              "numericValue": 846,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "income:r13",
+          "xbrlTag": "us-gaap_IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+          "labelEn": "Income before income tax",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": true,
+          "isTotal": false,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "141,450",
+              "numericValue": 141450,
+              "isNegative": false
+            },
+            {
+              "rawText": "84,026",
+              "numericValue": 84026,
+              "isNegative": false
+            },
+            {
+              "rawText": "33,818",
+              "numericValue": 33818,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "income:r14",
+          "xbrlTag": "us-gaap_IncomeTaxExpenseBenefit",
+          "labelEn": "Income tax expense",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "21,383",
+              "numericValue": 21383,
+              "isNegative": false
+            },
+            {
+              "rawText": "11,146",
+              "numericValue": 11146,
+              "isNegative": false
+            },
+            {
+              "rawText": "4,058",
+              "numericValue": 4058,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "income:r15",
+          "xbrlTag": "us-gaap_NetIncomeLoss",
+          "labelEn": "Net income",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": true,
+          "isTotal": true,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "$ 120,067",
+              "numericValue": 120067,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ 72,880",
+              "numericValue": 72880,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ 29,760",
+              "numericValue": 29760,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "income:r16",
+          "xbrlTag": "us-gaap_EarningsPerShareAbstract",
+          "labelEn": "Net income per share:",
+          "labelZh": null,
+          "isAbstract": true,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "income:r17",
+          "xbrlTag": "us-gaap_EarningsPerShareBasic",
+          "labelEn": "Basic (in USD per share)",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "$ 4.93",
+              "numericValue": 4.93,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ 2.97",
+              "numericValue": 2.97,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ 1.21",
+              "numericValue": 1.21,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "income:r18",
+          "xbrlTag": "us-gaap_EarningsPerShareDiluted",
+          "labelEn": "Diluted (in USD per share)",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "$ 4.90",
+              "numericValue": 4.9,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ 2.94",
+              "numericValue": 2.94,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ 1.19",
+              "numericValue": 1.19,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "income:r19",
+          "xbrlTag": "us-gaap_WeightedAverageNumberOfSharesOutstandingDilutedDisclosureItemsAbstract",
+          "labelEn": "Weighted average shares used in per share computation:",
+          "labelZh": null,
+          "isAbstract": true,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "income:r20",
+          "xbrlTag": "us-gaap_WeightedAverageNumberOfSharesOutstandingBasic",
+          "labelEn": "Basic (in shares)",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "24,359",
+              "numericValue": 24359,
+              "isNegative": false
+            },
+            {
+              "rawText": "24,555",
+              "numericValue": 24555,
+              "isNegative": false
+            },
+            {
+              "rawText": "24,690",
+              "numericValue": 24690,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "income:r21",
+          "xbrlTag": "us-gaap_WeightedAverageNumberOfDilutedSharesOutstanding",
+          "labelEn": "Diluted (in shares)",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "24,514",
+              "numericValue": 24514,
+              "isNegative": false
+            },
+            {
+              "rawText": "24,804",
+              "numericValue": 24804,
+              "isNegative": false
+            },
+            {
+              "rawText": "24,940",
+              "numericValue": 24940,
+              "isNegative": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "statementKey": "balance_sheet",
+      "titleZh": "资产负债表",
+      "shortNameEn": "Consolidated Balance Sheets",
+      "htmlFile": "R5.htm",
+      "secTableUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R5.htm",
+      "unitHeader": "Consolidated Balance Sheets - USD ($) · $ in Millions",
+      "periodBanner": "",
+      "columns": [
+        "Jan. 25, 2026",
+        "Jan. 26, 2025"
+      ],
+      "rows": [
+        {
+          "rowId": "balance_sheet:r1",
+          "xbrlTag": "us-gaap_AssetsCurrentAbstract",
+          "labelEn": "Current assets:",
+          "labelZh": null,
+          "isAbstract": true,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r2",
+          "xbrlTag": "us-gaap_CashAndCashEquivalentsAtCarryingValue",
+          "labelEn": "Cash and cash equivalents",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "$ 10,605",
+              "numericValue": 10605,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ 8,589",
+              "numericValue": 8589,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r3",
+          "xbrlTag": "nvda_MarketableSecuritiesAndEquitySecuritiesFVNI",
+          "labelEn": "Marketable securities",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "51,951",
+              "numericValue": 51951,
+              "isNegative": false
+            },
+            {
+              "rawText": "34,621",
+              "numericValue": 34621,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r4",
+          "xbrlTag": "us-gaap_AccountsReceivableNetCurrent",
+          "labelEn": "Accounts receivable, net",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "38,466",
+              "numericValue": 38466,
+              "isNegative": false
+            },
+            {
+              "rawText": "23,065",
+              "numericValue": 23065,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r5",
+          "xbrlTag": "us-gaap_InventoryNet",
+          "labelEn": "Inventories",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "21,403",
+              "numericValue": 21403,
+              "isNegative": false
+            },
+            {
+              "rawText": "10,080",
+              "numericValue": 10080,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r6",
+          "xbrlTag": "us-gaap_PrepaidExpenseAndOtherAssetsCurrent",
+          "labelEn": "Prepaid expenses and other current assets",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "3,180",
+              "numericValue": 3180,
+              "isNegative": false
+            },
+            {
+              "rawText": "3,771",
+              "numericValue": 3771,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r7",
+          "xbrlTag": "us-gaap_AssetsCurrent",
+          "labelEn": "Total current assets",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": true,
+          "isTotal": false,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "125,605",
+              "numericValue": 125605,
+              "isNegative": false
+            },
+            {
+              "rawText": "80,126",
+              "numericValue": 80126,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r8",
+          "xbrlTag": "us-gaap_PropertyPlantAndEquipmentNet",
+          "labelEn": "Property and equipment, net",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "10,383",
+              "numericValue": 10383,
+              "isNegative": false
+            },
+            {
+              "rawText": "6,283",
+              "numericValue": 6283,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r9",
+          "xbrlTag": "us-gaap_OperatingLeaseRightOfUseAsset",
+          "labelEn": "Operating lease assets",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "2,867",
+              "numericValue": 2867,
+              "isNegative": false
+            },
+            {
+              "rawText": "1,793",
+              "numericValue": 1793,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r10",
+          "xbrlTag": "us-gaap_Goodwill",
+          "labelEn": "Goodwill",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "20,832",
+              "numericValue": 20832,
+              "isNegative": false
+            },
+            {
+              "rawText": "5,188",
+              "numericValue": 5188,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r11",
+          "xbrlTag": "us-gaap_IntangibleAssetsNetExcludingGoodwill",
+          "labelEn": "Intangible assets, net",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "3,306",
+              "numericValue": 3306,
+              "isNegative": false
+            },
+            {
+              "rawText": "807",
+              "numericValue": 807,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r12",
+          "xbrlTag": "us-gaap_DeferredIncomeTaxAssetsNet",
+          "labelEn": "Deferred income tax assets",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "13,258",
+              "numericValue": 13258,
+              "isNegative": false
+            },
+            {
+              "rawText": "10,979",
+              "numericValue": 10979,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r13",
+          "xbrlTag": "us-gaap_EquitySecuritiesFVNINoncurrent",
+          "labelEn": "Non-marketable equity securities",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "22,251",
+              "numericValue": 22251,
+              "isNegative": false
+            },
+            {
+              "rawText": "3,387",
+              "numericValue": 3387,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r14",
+          "xbrlTag": "us-gaap_OtherAssetsNoncurrent",
+          "labelEn": "Other assets",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "8,301",
+              "numericValue": 8301,
+              "isNegative": false
+            },
+            {
+              "rawText": "3,038",
+              "numericValue": 3038,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r15",
+          "xbrlTag": "us-gaap_Assets",
+          "labelEn": "Total assets",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": true,
+          "isTotal": true,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "206,803",
+              "numericValue": 206803,
+              "isNegative": false
+            },
+            {
+              "rawText": "111,601",
+              "numericValue": 111601,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r16",
+          "xbrlTag": "us-gaap_LiabilitiesCurrentAbstract",
+          "labelEn": "Current liabilities:",
+          "labelZh": null,
+          "isAbstract": true,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r17",
+          "xbrlTag": "us-gaap_AccountsPayableCurrent",
+          "labelEn": "Accounts payable",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "9,812",
+              "numericValue": 9812,
+              "isNegative": false
+            },
+            {
+              "rawText": "6,310",
+              "numericValue": 6310,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r18",
+          "xbrlTag": "us-gaap_AccruedLiabilitiesCurrent",
+          "labelEn": "Accrued and other current liabilities",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "21,352",
+              "numericValue": 21352,
+              "isNegative": false
+            },
+            {
+              "rawText": "11,737",
+              "numericValue": 11737,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r19",
+          "xbrlTag": "us-gaap_DebtCurrent",
+          "labelEn": "Short-term debt",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "999",
+              "numericValue": 999,
+              "isNegative": false
+            },
+            {
+              "rawText": "0",
+              "numericValue": 0,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r20",
+          "xbrlTag": "us-gaap_LiabilitiesCurrent",
+          "labelEn": "Total current liabilities",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": true,
+          "isTotal": false,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "32,163",
+              "numericValue": 32163,
+              "isNegative": false
+            },
+            {
+              "rawText": "18,047",
+              "numericValue": 18047,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r21",
+          "xbrlTag": "us-gaap_LongTermDebtNoncurrent",
+          "labelEn": "Long-term debt",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "7,469",
+              "numericValue": 7469,
+              "isNegative": false
+            },
+            {
+              "rawText": "8,463",
+              "numericValue": 8463,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r22",
+          "xbrlTag": "us-gaap_OperatingLeaseLiabilityNoncurrent",
+          "labelEn": "Long-term operating lease liabilities",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "2,572",
+              "numericValue": 2572,
+              "isNegative": false
+            },
+            {
+              "rawText": "1,519",
+              "numericValue": 1519,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r23",
+          "xbrlTag": "us-gaap_OtherLiabilitiesNoncurrent",
+          "labelEn": "Other long-term liabilities",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "7,306",
+              "numericValue": 7306,
+              "isNegative": false
+            },
+            {
+              "rawText": "4,245",
+              "numericValue": 4245,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r24",
+          "xbrlTag": "us-gaap_Liabilities",
+          "labelEn": "Total liabilities",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": true,
+          "isTotal": true,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "49,510",
+              "numericValue": 49510,
+              "isNegative": false
+            },
+            {
+              "rawText": "32,274",
+              "numericValue": 32274,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r25",
+          "xbrlTag": "us-gaap_CommitmentsAndContingencies",
+          "labelEn": "Commitments and contingencies - see Note 12",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "0",
+              "numericValue": 0,
+              "isNegative": false
+            },
+            {
+              "rawText": "0",
+              "numericValue": 0,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r26",
+          "xbrlTag": "us-gaap_StockholdersEquityIncludingPortionAttributableToNoncontrollingInterestAbstract",
+          "labelEn": "Shareholders’ equity:",
+          "labelZh": null,
+          "isAbstract": true,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r27",
+          "xbrlTag": "us-gaap_PreferredStockValueOutstanding",
+          "labelEn": "Preferred stock, $0.001 par value; 2 shares authorized; none issued",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "0",
+              "numericValue": 0,
+              "isNegative": false
+            },
+            {
+              "rawText": "0",
+              "numericValue": 0,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r28",
+          "xbrlTag": "us-gaap_CommonStockValue",
+          "labelEn": "Common stock, $0.001 par value; 80,000 shares authorized; 24,304 shares issued and outstanding as of January 25, 2026; 24,477 shares issued and outstanding as of January 26, 2025",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "24",
+              "numericValue": 24,
+              "isNegative": false
+            },
+            {
+              "rawText": "24",
+              "numericValue": 24,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r29",
+          "xbrlTag": "us-gaap_AdditionalPaidInCapital",
+          "labelEn": "Additional paid-in capital",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "10,118",
+              "numericValue": 10118,
+              "isNegative": false
+            },
+            {
+              "rawText": "11,237",
+              "numericValue": 11237,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r30",
+          "xbrlTag": "us-gaap_AccumulatedOtherComprehensiveIncomeLossNetOfTax",
+          "labelEn": "Accumulated other comprehensive income",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "178",
+              "numericValue": 178,
+              "isNegative": false
+            },
+            {
+              "rawText": "28",
+              "numericValue": 28,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r31",
+          "xbrlTag": "us-gaap_RetainedEarningsAccumulatedDeficit",
+          "labelEn": "Retained earnings",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "146,973",
+              "numericValue": 146973,
+              "isNegative": false
+            },
+            {
+              "rawText": "68,038",
+              "numericValue": 68038,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r32",
+          "xbrlTag": "us-gaap_StockholdersEquity",
+          "labelEn": "Total shareholders' equity",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": true,
+          "isTotal": true,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "157,293",
+              "numericValue": 157293,
+              "isNegative": false
+            },
+            {
+              "rawText": "79,327",
+              "numericValue": 79327,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "balance_sheet:r33",
+          "xbrlTag": "us-gaap_LiabilitiesAndStockholdersEquity",
+          "labelEn": "Total liabilities and shareholders' equity",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": true,
+          "isTotal": true,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "$ 206,803",
+              "numericValue": 206803,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ 111,601",
+              "numericValue": 111601,
+              "isNegative": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "statementKey": "cash_flow",
+      "titleZh": "现金流量表",
+      "shortNameEn": "Consolidated Statements of Cash Flows",
+      "htmlFile": "R9.htm",
+      "secTableUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R9.htm",
+      "unitHeader": "Consolidated Statements of Cash Flows - USD ($) · $ in Millions",
+      "periodBanner": "12 Months Ended",
+      "columns": [
+        "Jan. 25, 2026",
+        "Jan. 26, 2025",
+        "Jan. 28, 2024"
+      ],
+      "rows": [
+        {
+          "rowId": "cash_flow:r1",
+          "xbrlTag": "us-gaap_NetCashProvidedByUsedInOperatingActivitiesAbstract",
+          "labelEn": "Cash flows from operating activities:",
+          "labelZh": null,
+          "isAbstract": true,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r2",
+          "xbrlTag": "us-gaap_NetIncomeLoss",
+          "labelEn": "Net income",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "$ 120,067",
+              "numericValue": 120067,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ 72,880",
+              "numericValue": 72880,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ 29,760",
+              "numericValue": 29760,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r3",
+          "xbrlTag": "us-gaap_AdjustmentsToReconcileNetIncomeLossToCashProvidedByUsedInOperatingActivitiesAbstract",
+          "labelEn": "Adjustments to reconcile net income to net cash provided by operating activities:",
+          "labelZh": null,
+          "isAbstract": true,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r4",
+          "xbrlTag": "us-gaap_ShareBasedCompensation",
+          "labelEn": "Stock-based compensation expense",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "6,386",
+              "numericValue": 6386,
+              "isNegative": false
+            },
+            {
+              "rawText": "4,737",
+              "numericValue": 4737,
+              "isNegative": false
+            },
+            {
+              "rawText": "3,549",
+              "numericValue": 3549,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r5",
+          "xbrlTag": "us-gaap_DepreciationDepletionAndAmortization",
+          "labelEn": "Depreciation and amortization",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "2,843",
+              "numericValue": 2843,
+              "isNegative": false
+            },
+            {
+              "rawText": "1,864",
+              "numericValue": 1864,
+              "isNegative": false
+            },
+            {
+              "rawText": "1,508",
+              "numericValue": 1508,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r6",
+          "xbrlTag": "us-gaap_GainLossOnInvestments",
+          "labelEn": "Gains on non-marketable equity securities and publicly-held equity securities, net",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(8,918)",
+              "numericValue": -8918,
+              "isNegative": true
+            },
+            {
+              "rawText": "(1,030)",
+              "numericValue": -1030,
+              "isNegative": true
+            },
+            {
+              "rawText": "(238)",
+              "numericValue": -238,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r7",
+          "xbrlTag": "us-gaap_DeferredIncomeTaxExpenseBenefit",
+          "labelEn": "Deferred income taxes",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(1,424)",
+              "numericValue": -1424,
+              "isNegative": true
+            },
+            {
+              "rawText": "(4,477)",
+              "numericValue": -4477,
+              "isNegative": true
+            },
+            {
+              "rawText": "(2,489)",
+              "numericValue": -2489,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r8",
+          "xbrlTag": "us-gaap_OtherNoncashIncomeExpense",
+          "labelEn": "Other",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(287)",
+              "numericValue": -287,
+              "isNegative": true
+            },
+            {
+              "rawText": "(502)",
+              "numericValue": -502,
+              "isNegative": true
+            },
+            {
+              "rawText": "(278)",
+              "numericValue": -278,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r9",
+          "xbrlTag": "us-gaap_IncreaseDecreaseInOperatingCapitalAbstract",
+          "labelEn": "Changes in operating assets and liabilities, net of acquisitions:",
+          "labelZh": null,
+          "isAbstract": true,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r10",
+          "xbrlTag": "us-gaap_IncreaseDecreaseInAccountsReceivable",
+          "labelEn": "Accounts receivable",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(15,399)",
+              "numericValue": -15399,
+              "isNegative": true
+            },
+            {
+              "rawText": "(13,063)",
+              "numericValue": -13063,
+              "isNegative": true
+            },
+            {
+              "rawText": "(6,172)",
+              "numericValue": -6172,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r11",
+          "xbrlTag": "us-gaap_IncreaseDecreaseInInventories",
+          "labelEn": "Inventories",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(11,324)",
+              "numericValue": -11324,
+              "isNegative": true
+            },
+            {
+              "rawText": "(4,781)",
+              "numericValue": -4781,
+              "isNegative": true
+            },
+            {
+              "rawText": "(98)",
+              "numericValue": -98,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r12",
+          "xbrlTag": "us-gaap_IncreaseDecreaseInPrepaidDeferredExpenseAndOtherAssets",
+          "labelEn": "Prepaid expenses and other assets",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "577",
+              "numericValue": 577,
+              "isNegative": false
+            },
+            {
+              "rawText": "(395)",
+              "numericValue": -395,
+              "isNegative": true
+            },
+            {
+              "rawText": "(1,522)",
+              "numericValue": -1522,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r13",
+          "xbrlTag": "us-gaap_IncreaseDecreaseInAccountsPayable",
+          "labelEn": "Accounts payable",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "3,096",
+              "numericValue": 3096,
+              "isNegative": false
+            },
+            {
+              "rawText": "3,357",
+              "numericValue": 3357,
+              "isNegative": false
+            },
+            {
+              "rawText": "1,531",
+              "numericValue": 1531,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r14",
+          "xbrlTag": "us-gaap_IncreaseDecreaseInAccruedLiabilitiesAndOtherOperatingLiabilities",
+          "labelEn": "Accrued and other current liabilities",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "5,257",
+              "numericValue": 5257,
+              "isNegative": false
+            },
+            {
+              "rawText": "4,278",
+              "numericValue": 4278,
+              "isNegative": false
+            },
+            {
+              "rawText": "2,025",
+              "numericValue": 2025,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r15",
+          "xbrlTag": "us-gaap_IncreaseDecreaseInOtherNoncurrentLiabilities",
+          "labelEn": "Other long-term liabilities",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "1,844",
+              "numericValue": 1844,
+              "isNegative": false
+            },
+            {
+              "rawText": "1,221",
+              "numericValue": 1221,
+              "isNegative": false
+            },
+            {
+              "rawText": "514",
+              "numericValue": 514,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r16",
+          "xbrlTag": "us-gaap_NetCashProvidedByUsedInOperatingActivities",
+          "labelEn": "Net cash provided by operating activities",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": true,
+          "isTotal": true,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "102,718",
+              "numericValue": 102718,
+              "isNegative": false
+            },
+            {
+              "rawText": "64,089",
+              "numericValue": 64089,
+              "isNegative": false
+            },
+            {
+              "rawText": "28,090",
+              "numericValue": 28090,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r17",
+          "xbrlTag": "us-gaap_NetCashProvidedByUsedInInvestingActivitiesAbstract",
+          "labelEn": "Cash flows from investing activities:",
+          "labelZh": null,
+          "isAbstract": true,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r18",
+          "xbrlTag": "us-gaap_ProceedsFromSaleOfAvailableForSaleSecuritiesDebt",
+          "labelEn": "Proceeds from sales of marketable securities",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "15,157",
+              "numericValue": 15157,
+              "isNegative": false
+            },
+            {
+              "rawText": "495",
+              "numericValue": 495,
+              "isNegative": false
+            },
+            {
+              "rawText": "50",
+              "numericValue": 50,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r19",
+          "xbrlTag": "us-gaap_ProceedsFromMaturitiesPrepaymentsAndCallsOfAvailableForSaleSecurities",
+          "labelEn": "Proceeds from maturities of marketable securities",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "11,226",
+              "numericValue": 11226,
+              "isNegative": false
+            },
+            {
+              "rawText": "11,195",
+              "numericValue": 11195,
+              "isNegative": false
+            },
+            {
+              "rawText": "9,732",
+              "numericValue": 9732,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r20",
+          "xbrlTag": "us-gaap_ProceedsFromSaleOfEquitySecuritiesFvNi",
+          "labelEn": "Proceeds from sales of non-marketable equity securities",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "84",
+              "numericValue": 84,
+              "isNegative": false
+            },
+            {
+              "rawText": "171",
+              "numericValue": 171,
+              "isNegative": false
+            },
+            {
+              "rawText": "1",
+              "numericValue": 1,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r21",
+          "xbrlTag": "us-gaap_PaymentsToAcquireAvailableForSaleSecuritiesDebt",
+          "labelEn": "Purchases of marketable securities",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(40,616)",
+              "numericValue": -40616,
+              "isNegative": true
+            },
+            {
+              "rawText": "(26,575)",
+              "numericValue": -26575,
+              "isNegative": true
+            },
+            {
+              "rawText": "(18,211)",
+              "numericValue": -18211,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r22",
+          "xbrlTag": "us-gaap_PaymentsToAcquireEquitySecuritiesFvNi",
+          "labelEn": "Purchases of non-marketable equity securities",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(17,502)",
+              "numericValue": -17502,
+              "isNegative": true
+            },
+            {
+              "rawText": "(1,486)",
+              "numericValue": -1486,
+              "isNegative": true
+            },
+            {
+              "rawText": "(862)",
+              "numericValue": -862,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r23",
+          "xbrlTag": "us-gaap_PaymentsToAcquireBusinessTwoNetOfCashAcquired",
+          "labelEn": "Groq, Inc.",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(13,000)",
+              "numericValue": -13000,
+              "isNegative": true
+            },
+            {
+              "rawText": "0",
+              "numericValue": 0,
+              "isNegative": false
+            },
+            {
+              "rawText": "0",
+              "numericValue": 0,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r24",
+          "xbrlTag": "us-gaap_PaymentsToAcquireProductiveAssets",
+          "labelEn": "Purchases related to property and equipment and intangible assets",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(6,042)",
+              "numericValue": -6042,
+              "isNegative": true
+            },
+            {
+              "rawText": "(3,236)",
+              "numericValue": -3236,
+              "isNegative": true
+            },
+            {
+              "rawText": "(1,069)",
+              "numericValue": -1069,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r25",
+          "xbrlTag": "us-gaap_PaymentsToAcquireBusinessesNetOfCashAcquired",
+          "labelEn": "Acquisitions, net of cash acquired",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(1,535)",
+              "numericValue": -1535,
+              "isNegative": true
+            },
+            {
+              "rawText": "(1,007)",
+              "numericValue": -1007,
+              "isNegative": true
+            },
+            {
+              "rawText": "(83)",
+              "numericValue": -83,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r26",
+          "xbrlTag": "us-gaap_PaymentsForProceedsFromOtherInvestingActivities",
+          "labelEn": "Other",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "0",
+              "numericValue": 0,
+              "isNegative": false
+            },
+            {
+              "rawText": "22",
+              "numericValue": 22,
+              "isNegative": false
+            },
+            {
+              "rawText": "(124)",
+              "numericValue": -124,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r27",
+          "xbrlTag": "us-gaap_NetCashProvidedByUsedInInvestingActivities",
+          "labelEn": "Net cash used in investing activities",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": true,
+          "isTotal": true,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(52,228)",
+              "numericValue": -52228,
+              "isNegative": true
+            },
+            {
+              "rawText": "(20,421)",
+              "numericValue": -20421,
+              "isNegative": true
+            },
+            {
+              "rawText": "(10,566)",
+              "numericValue": -10566,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r28",
+          "xbrlTag": "us-gaap_NetCashProvidedByUsedInFinancingActivitiesAbstract",
+          "labelEn": "Cash flows from financing activities:",
+          "labelZh": null,
+          "isAbstract": true,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r29",
+          "xbrlTag": "us-gaap_ProceedsFromStockPlans",
+          "labelEn": "Proceeds related to employee stock plans",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "644",
+              "numericValue": 644,
+              "isNegative": false
+            },
+            {
+              "rawText": "490",
+              "numericValue": 490,
+              "isNegative": false
+            },
+            {
+              "rawText": "403",
+              "numericValue": 403,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r30",
+          "xbrlTag": "us-gaap_PaymentsForRepurchaseOfCommonStock",
+          "labelEn": "Payments related to repurchases of common stock",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(40,086)",
+              "numericValue": -40086,
+              "isNegative": true
+            },
+            {
+              "rawText": "(33,706)",
+              "numericValue": -33706,
+              "isNegative": true
+            },
+            {
+              "rawText": "(9,533)",
+              "numericValue": -9533,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r31",
+          "xbrlTag": "us-gaap_PaymentsRelatedToTaxWithholdingForShareBasedCompensation",
+          "labelEn": "Payments related to employee stock plan taxes",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(7,948)",
+              "numericValue": -7948,
+              "isNegative": true
+            },
+            {
+              "rawText": "(6,930)",
+              "numericValue": -6930,
+              "isNegative": true
+            },
+            {
+              "rawText": "(2,783)",
+              "numericValue": -2783,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r32",
+          "xbrlTag": "us-gaap_PaymentsOfDividends",
+          "labelEn": "Dividends paid",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(974)",
+              "numericValue": -974,
+              "isNegative": true
+            },
+            {
+              "rawText": "(834)",
+              "numericValue": -834,
+              "isNegative": true
+            },
+            {
+              "rawText": "(395)",
+              "numericValue": -395,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r33",
+          "xbrlTag": "nvda_PaymentsForFinancedPropertyPlantAndEquipmentAndIntangibleAssetsFinancingActivities",
+          "labelEn": "Principal payments on property and equipment and intangible assets",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(101)",
+              "numericValue": -101,
+              "isNegative": true
+            },
+            {
+              "rawText": "(129)",
+              "numericValue": -129,
+              "isNegative": true
+            },
+            {
+              "rawText": "(74)",
+              "numericValue": -74,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r34",
+          "xbrlTag": "us-gaap_RepaymentsOfDebt",
+          "labelEn": "Repayment of debt",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "0",
+              "numericValue": 0,
+              "isNegative": false
+            },
+            {
+              "rawText": "(1,250)",
+              "numericValue": -1250,
+              "isNegative": true
+            },
+            {
+              "rawText": "(1,250)",
+              "numericValue": -1250,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r35",
+          "xbrlTag": "us-gaap_ProceedsFromPaymentsForOtherFinancingActivities",
+          "labelEn": "Other",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(9)",
+              "numericValue": -9,
+              "isNegative": true
+            },
+            {
+              "rawText": "0",
+              "numericValue": 0,
+              "isNegative": false
+            },
+            {
+              "rawText": "(1)",
+              "numericValue": -1,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r36",
+          "xbrlTag": "us-gaap_NetCashProvidedByUsedInFinancingActivities",
+          "labelEn": "Net cash used in financing activities",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": true,
+          "isTotal": true,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(48,474)",
+              "numericValue": -48474,
+              "isNegative": true
+            },
+            {
+              "rawText": "(42,359)",
+              "numericValue": -42359,
+              "isNegative": true
+            },
+            {
+              "rawText": "(13,633)",
+              "numericValue": -13633,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r37",
+          "xbrlTag": "us-gaap_CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsPeriodIncreaseDecreaseIncludingExchangeRateEffect",
+          "labelEn": "Change in cash and cash equivalents",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": true,
+          "isTotal": false,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "2,016",
+              "numericValue": 2016,
+              "isNegative": false
+            },
+            {
+              "rawText": "1,309",
+              "numericValue": 1309,
+              "isNegative": false
+            },
+            {
+              "rawText": "3,891",
+              "numericValue": 3891,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r38",
+          "xbrlTag": "us-gaap_CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+          "labelEn": "Cash and cash equivalents at beginning of period",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "8,589",
+              "numericValue": 8589,
+              "isNegative": false
+            },
+            {
+              "rawText": "7,280",
+              "numericValue": 7280,
+              "isNegative": false
+            },
+            {
+              "rawText": "3,389",
+              "numericValue": 3389,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r39",
+          "xbrlTag": "us-gaap_CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+          "labelEn": "Cash and cash equivalents at end of period",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "10,605",
+              "numericValue": 10605,
+              "isNegative": false
+            },
+            {
+              "rawText": "8,589",
+              "numericValue": 8589,
+              "isNegative": false
+            },
+            {
+              "rawText": "7,280",
+              "numericValue": 7280,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r40",
+          "xbrlTag": "us-gaap_SupplementalCashFlowInformationAbstract",
+          "labelEn": "Supplemental disclosures of cash flow information:",
+          "labelZh": null,
+          "isAbstract": true,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "cash_flow:r41",
+          "xbrlTag": "us-gaap_IncomeTaxesPaidNet",
+          "labelEn": "Cash paid for income taxes, net",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "$ 20,288",
+              "numericValue": 20288,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ 15,118",
+              "numericValue": 15118,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ 6,549",
+              "numericValue": 6549,
+              "isNegative": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "statementKey": "equity",
+      "titleZh": "股东权益变动表",
+      "shortNameEn": "Consolidated Statements of Shareholders' Equity",
+      "htmlFile": "R7.htm",
+      "secTableUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R7.htm",
+      "unitHeader": "Consolidated Statements of Shareholders' Equity - USD ($) · shares in Millions, $ in Millions",
+      "periodBanner": "",
+      "columns": [
+        "Total",
+        "Common Stock Outstanding",
+        "Additional Paid-in Capital",
+        "Accumulated Other Comprehensive Income (Loss)",
+        "Retained Earnings"
+      ],
+      "rows": [
+        {
+          "rowId": "equity:r1",
+          "xbrlTag": "us-gaap_CommonStockSharesOutstanding",
+          "labelEn": "Beginning balance, common stock outstanding (in shares) at Jan. 29, 2023",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "24,661",
+              "numericValue": 24661,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r2",
+          "xbrlTag": "us-gaap_StockholdersEquity",
+          "labelEn": "Beginning balances, shareholders' equity at Jan. 29, 2023",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "$ 22,101",
+              "numericValue": 22101,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ 25",
+              "numericValue": 25,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ 11,948",
+              "numericValue": 11948,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ (43)",
+              "numericValue": 43,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ 10,171",
+              "numericValue": 10171,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r3",
+          "xbrlTag": "us-gaap_IncreaseDecreaseInStockholdersEquityRollForward",
+          "labelEn": "Increase (Decrease) in Shareholders' Equity",
+          "labelZh": null,
+          "isAbstract": true,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r4",
+          "xbrlTag": "us-gaap_NetIncomeLoss",
+          "labelEn": "Net income",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "29,760",
+              "numericValue": 29760,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "29,760",
+              "numericValue": 29760,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r5",
+          "xbrlTag": "us-gaap_OtherComprehensiveIncomeLossNetOfTaxPortionAttributableToParent",
+          "labelEn": "Other comprehensive income",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "70",
+              "numericValue": 70,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "70",
+              "numericValue": 70,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r6",
+          "xbrlTag": "us-gaap_StockIssuedDuringPeriodSharesNewIssues",
+          "labelEn": "Issuance of common stock (in shares)",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "265",
+              "numericValue": 265,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r7",
+          "xbrlTag": "us-gaap_StockIssuedDuringPeriodValueNewIssues",
+          "labelEn": "Issuance of common stock",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "403",
+              "numericValue": 403,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "403",
+              "numericValue": 403,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r8",
+          "xbrlTag": "us-gaap_SharesPaidForTaxWithholdingForShareBasedCompensation",
+          "labelEn": "Tax withholding related to common stock (in shares)",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "(72)",
+              "numericValue": -72,
+              "isNegative": true
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r9",
+          "xbrlTag": "us-gaap_AdjustmentsRelatedToTaxWithholdingForShareBasedCompensation",
+          "labelEn": "Tax withholding related to common stock",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(2,783)",
+              "numericValue": -2783,
+              "isNegative": true
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "(2,783)",
+              "numericValue": -2783,
+              "isNegative": true
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r10",
+          "xbrlTag": "us-gaap_StockRepurchasedAndRetiredDuringPeriodShares",
+          "labelEn": "Share repurchased (in shares)",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "(211)",
+              "numericValue": -211,
+              "isNegative": true
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r11",
+          "xbrlTag": "us-gaap_StockRepurchasedAndRetiredDuringPeriodValue",
+          "labelEn": "Shares repurchased",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(9,746)",
+              "numericValue": -9746,
+              "isNegative": true
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "(27)",
+              "numericValue": -27,
+              "isNegative": true
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "(9,719)",
+              "numericValue": -9719,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r12",
+          "xbrlTag": "us-gaap_DividendsCommonStockCash",
+          "labelEn": "Cash dividends declared and paid",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(395)",
+              "numericValue": -395,
+              "isNegative": true
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "(395)",
+              "numericValue": -395,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r13",
+          "xbrlTag": "us-gaap_AdjustmentsToAdditionalPaidInCapitalSharebasedCompensationRequisiteServicePeriodRecognitionValue",
+          "labelEn": "Stock-based compensation",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "3,568",
+              "numericValue": 3568,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "3,568",
+              "numericValue": 3568,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r14",
+          "xbrlTag": "us-gaap_CommonStockSharesOutstanding",
+          "labelEn": "Ending balance, common stock outstanding (in shares) at Jan. 28, 2024",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "24,643",
+              "numericValue": 24643,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r15",
+          "xbrlTag": "us-gaap_StockholdersEquity",
+          "labelEn": "Ending balances, shareholders' equity at Jan. 28, 2024",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "42,978",
+              "numericValue": 42978,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ 25",
+              "numericValue": 25,
+              "isNegative": false
+            },
+            {
+              "rawText": "13,109",
+              "numericValue": 13109,
+              "isNegative": false
+            },
+            {
+              "rawText": "27",
+              "numericValue": 27,
+              "isNegative": false
+            },
+            {
+              "rawText": "29,817",
+              "numericValue": 29817,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r16",
+          "xbrlTag": "us-gaap_IncreaseDecreaseInStockholdersEquityRollForward",
+          "labelEn": "Increase (Decrease) in Shareholders' Equity",
+          "labelZh": null,
+          "isAbstract": true,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r17",
+          "xbrlTag": "us-gaap_NetIncomeLoss",
+          "labelEn": "Net income",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "72,880",
+              "numericValue": 72880,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "72,880",
+              "numericValue": 72880,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r18",
+          "xbrlTag": "us-gaap_OtherComprehensiveIncomeLossNetOfTaxPortionAttributableToParent",
+          "labelEn": "Other comprehensive income",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "1",
+              "numericValue": 1,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "1",
+              "numericValue": 1,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r19",
+          "xbrlTag": "us-gaap_StockIssuedDuringPeriodSharesNewIssues",
+          "labelEn": "Issuance of common stock (in shares)",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "203",
+              "numericValue": 203,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r20",
+          "xbrlTag": "us-gaap_StockIssuedDuringPeriodValueNewIssues",
+          "labelEn": "Issuance of common stock",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "490",
+              "numericValue": 490,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "490",
+              "numericValue": 490,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r21",
+          "xbrlTag": "us-gaap_SharesPaidForTaxWithholdingForShareBasedCompensation",
+          "labelEn": "Tax withholding related to common stock (in shares)",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "(59)",
+              "numericValue": -59,
+              "isNegative": true
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r22",
+          "xbrlTag": "us-gaap_AdjustmentsRelatedToTaxWithholdingForShareBasedCompensation",
+          "labelEn": "Tax withholding related to common stock",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "$ (6,930)",
+              "numericValue": 6930,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "(6,930)",
+              "numericValue": -6930,
+              "isNegative": true
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r23",
+          "xbrlTag": "us-gaap_StockRepurchasedAndRetiredDuringPeriodShares",
+          "labelEn": "Share repurchased (in shares)",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(310)",
+              "numericValue": -310,
+              "isNegative": true
+            },
+            {
+              "rawText": "(310)",
+              "numericValue": -310,
+              "isNegative": true
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r24",
+          "xbrlTag": "us-gaap_StockRepurchasedAndRetiredDuringPeriodValue",
+          "labelEn": "Shares repurchased",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "$ (34,015)",
+              "numericValue": 34015,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ (1)",
+              "numericValue": 1,
+              "isNegative": false
+            },
+            {
+              "rawText": "(189)",
+              "numericValue": -189,
+              "isNegative": true
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "(33,825)",
+              "numericValue": -33825,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r25",
+          "xbrlTag": "us-gaap_DividendsCommonStockCash",
+          "labelEn": "Cash dividends declared and paid",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(834)",
+              "numericValue": -834,
+              "isNegative": true
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "(834)",
+              "numericValue": -834,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r26",
+          "xbrlTag": "us-gaap_AdjustmentsToAdditionalPaidInCapitalSharebasedCompensationRequisiteServicePeriodRecognitionValue",
+          "labelEn": "Stock-based compensation",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "$ 4,757",
+              "numericValue": 4757,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "4,757",
+              "numericValue": 4757,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r27",
+          "xbrlTag": "us-gaap_CommonStockSharesOutstanding",
+          "labelEn": "Ending balance, common stock outstanding (in shares) at Jan. 26, 2025",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "24,477",
+              "numericValue": 24477,
+              "isNegative": false
+            },
+            {
+              "rawText": "24,477",
+              "numericValue": 24477,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r28",
+          "xbrlTag": "us-gaap_StockholdersEquity",
+          "labelEn": "Ending balances, shareholders' equity at Jan. 26, 2025",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "$ 79,327",
+              "numericValue": 79327,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ 24",
+              "numericValue": 24,
+              "isNegative": false
+            },
+            {
+              "rawText": "11,237",
+              "numericValue": 11237,
+              "isNegative": false
+            },
+            {
+              "rawText": "28",
+              "numericValue": 28,
+              "isNegative": false
+            },
+            {
+              "rawText": "68,038",
+              "numericValue": 68038,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r29",
+          "xbrlTag": "us-gaap_IncreaseDecreaseInStockholdersEquityRollForward",
+          "labelEn": "Increase (Decrease) in Shareholders' Equity",
+          "labelZh": null,
+          "isAbstract": true,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 0,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r30",
+          "xbrlTag": "us-gaap_NetIncomeLoss",
+          "labelEn": "Net income",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "120,067",
+              "numericValue": 120067,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "120,067",
+              "numericValue": 120067,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r31",
+          "xbrlTag": "us-gaap_OtherComprehensiveIncomeLossNetOfTaxPortionAttributableToParent",
+          "labelEn": "Other comprehensive income",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "150",
+              "numericValue": 150,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "150",
+              "numericValue": 150,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r32",
+          "xbrlTag": "us-gaap_StockIssuedDuringPeriodSharesNewIssues",
+          "labelEn": "Issuance of common stock (in shares)",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "160",
+              "numericValue": 160,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r33",
+          "xbrlTag": "us-gaap_StockIssuedDuringPeriodValueNewIssues",
+          "labelEn": "Issuance of common stock",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "644",
+              "numericValue": 644,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "644",
+              "numericValue": 644,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r34",
+          "xbrlTag": "us-gaap_SharesPaidForTaxWithholdingForShareBasedCompensation",
+          "labelEn": "Tax withholding related to common stock (in shares)",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "(51)",
+              "numericValue": -51,
+              "isNegative": true
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r35",
+          "xbrlTag": "us-gaap_AdjustmentsRelatedToTaxWithholdingForShareBasedCompensation",
+          "labelEn": "Tax withholding related to common stock",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "$ (7,948)",
+              "numericValue": 7948,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "(7,948)",
+              "numericValue": -7948,
+              "isNegative": true
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r36",
+          "xbrlTag": "us-gaap_StockRepurchasedAndRetiredDuringPeriodShares",
+          "labelEn": "Share repurchased (in shares)",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(282)",
+              "numericValue": -282,
+              "isNegative": true
+            },
+            {
+              "rawText": "(282)",
+              "numericValue": -282,
+              "isNegative": true
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r37",
+          "xbrlTag": "us-gaap_StockRepurchasedAndRetiredDuringPeriodValue",
+          "labelEn": "Shares repurchased",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "$ (40,388)",
+              "numericValue": 40388,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "(230)",
+              "numericValue": -230,
+              "isNegative": true
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "(40,158)",
+              "numericValue": -40158,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r38",
+          "xbrlTag": "us-gaap_DividendsCommonStockCash",
+          "labelEn": "Cash dividends declared and paid",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "(974)",
+              "numericValue": -974,
+              "isNegative": true
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "(974)",
+              "numericValue": -974,
+              "isNegative": true
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r39",
+          "xbrlTag": "nvda_AdjustmentsToAdditionalPaidInCapitalAcquisitionFairValueOfEquityAwardsAssumed",
+          "labelEn": "Fair value of partially vested equity awards assumed in connection with acquisitions",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "28",
+              "numericValue": 28,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "28",
+              "numericValue": 28,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r40",
+          "xbrlTag": "us-gaap_AdjustmentsToAdditionalPaidInCapitalSharebasedCompensationRequisiteServicePeriodRecognitionValue",
+          "labelEn": "Stock-based compensation",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "$ 6,387",
+              "numericValue": 6387,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "6,387",
+              "numericValue": 6387,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r41",
+          "xbrlTag": "us-gaap_CommonStockSharesOutstanding",
+          "labelEn": "Ending balance, common stock outstanding (in shares) at Jan. 25, 2026",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "24,304",
+              "numericValue": 24304,
+              "isNegative": false
+            },
+            {
+              "rawText": "24,304",
+              "numericValue": 24304,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            },
+            {
+              "rawText": "",
+              "numericValue": null,
+              "isNegative": false
+            }
+          ]
+        },
+        {
+          "rowId": "equity:r42",
+          "xbrlTag": "us-gaap_StockholdersEquity",
+          "labelEn": "Ending balances, shareholders' equity at Jan. 25, 2026",
+          "labelZh": null,
+          "isAbstract": false,
+          "isSubtotal": false,
+          "isTotal": false,
+          "indentLevel": 1,
+          "crossLinkGroup": null,
+          "cells": [
+            {
+              "rawText": "$ 157,293",
+              "numericValue": 157293,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ 24",
+              "numericValue": 24,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ 10,118",
+              "numericValue": 10118,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ 178",
+              "numericValue": 178,
+              "isNegative": false
+            },
+            {
+              "rawText": "$ 146,973",
+              "numericValue": 146973,
+              "isNegative": false
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "notes": [
+    {
+      "htmlFile": "R10.htm",
+      "shortName": "Organization and Summary of Significant Accounting Policies",
+      "category": "Notes",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R10.htm"
+    },
+    {
+      "htmlFile": "R11.htm",
+      "shortName": "Groq",
+      "category": "Notes",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R11.htm"
+    },
+    {
+      "htmlFile": "R12.htm",
+      "shortName": "Stock-Based Compensation",
+      "category": "Notes",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R12.htm"
+    },
+    {
+      "htmlFile": "R13.htm",
+      "shortName": "Net Income Per Share",
+      "category": "Notes",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R13.htm"
+    },
+    {
+      "htmlFile": "R14.htm",
+      "shortName": "Goodwill",
+      "category": "Notes",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R14.htm"
+    },
+    {
+      "htmlFile": "R15.htm",
+      "shortName": "Amortizable Intangible Assets",
+      "category": "Notes",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R15.htm"
+    },
+    {
+      "htmlFile": "R16.htm",
+      "shortName": "Cash Equivalents and Marketable Securities",
+      "category": "Notes",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R16.htm"
+    },
+    {
+      "htmlFile": "R17.htm",
+      "shortName": "Non-marketable Equity Securities",
+      "category": "Notes",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R17.htm"
+    },
+    {
+      "htmlFile": "R18.htm",
+      "shortName": "Balance Sheet Components",
+      "category": "Notes",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R18.htm"
+    },
+    {
+      "htmlFile": "R19.htm",
+      "shortName": "Derivative Financial Instruments",
+      "category": "Notes",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R19.htm"
+    },
+    {
+      "htmlFile": "R20.htm",
+      "shortName": "Debt",
+      "category": "Notes",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R20.htm"
+    },
+    {
+      "htmlFile": "R21.htm",
+      "shortName": "Commitments and Contingencies",
+      "category": "Notes",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R21.htm"
+    },
+    {
+      "htmlFile": "R22.htm",
+      "shortName": "Income Taxes",
+      "category": "Notes",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R22.htm"
+    },
+    {
+      "htmlFile": "R23.htm",
+      "shortName": "Shareholders??? Equity",
+      "category": "Notes",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R23.htm"
+    },
+    {
+      "htmlFile": "R24.htm",
+      "shortName": "Employee Retirement Plans",
+      "category": "Notes",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R24.htm"
+    },
+    {
+      "htmlFile": "R25.htm",
+      "shortName": "Segment Information",
+      "category": "Notes",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R25.htm"
+    },
+    {
+      "htmlFile": "R26.htm",
+      "shortName": "Leases",
+      "category": "Notes",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R26.htm"
+    },
+    {
+      "htmlFile": "R27.htm",
+      "shortName": "Schedule II - Valuation and Qualifying Accounts",
+      "category": "Notes",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R27.htm"
+    },
+    {
+      "htmlFile": "R28.htm",
+      "shortName": "Insider Trading Arrangements",
+      "category": "Notes",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R28.htm"
+    },
+    {
+      "htmlFile": "R29.htm",
+      "shortName": "Insider Trading Policies and Procedures",
+      "category": "Notes",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R29.htm"
+    },
+    {
+      "htmlFile": "R30.htm",
+      "shortName": "Cybersecurity Risk Management and Strategy Disclosure",
+      "category": "Notes",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R30.htm"
+    }
+  ],
+  "noteTables": [
+    {
+      "htmlFile": "R32.htm",
+      "shortName": "Stock-Based Compensation (Tables)",
+      "category": "Tables",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R32.htm"
+    },
+    {
+      "htmlFile": "R33.htm",
+      "shortName": "Net Income Per Share (Tables)",
+      "category": "Tables",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R33.htm"
+    },
+    {
+      "htmlFile": "R34.htm",
+      "shortName": "Amortizable Intangible Assets (Tables)",
+      "category": "Tables",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R34.htm"
+    },
+    {
+      "htmlFile": "R35.htm",
+      "shortName": "Cash Equivalents and Marketable Securities (Tables)",
+      "category": "Tables",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R35.htm"
+    },
+    {
+      "htmlFile": "R36.htm",
+      "shortName": "Non-marketable Equity Securities (Tables)",
+      "category": "Tables",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R36.htm"
+    },
+    {
+      "htmlFile": "R37.htm",
+      "shortName": "Balance Sheet Components (Tables)",
+      "category": "Tables",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R37.htm"
+    },
+    {
+      "htmlFile": "R38.htm",
+      "shortName": "Derivative Financial Instruments (Tables)",
+      "category": "Tables",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R38.htm"
+    },
+    {
+      "htmlFile": "R39.htm",
+      "shortName": "Debt (Tables)",
+      "category": "Tables",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R39.htm"
+    },
+    {
+      "htmlFile": "R40.htm",
+      "shortName": "Commitments and Contingencies (Tables)",
+      "category": "Tables",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R40.htm"
+    },
+    {
+      "htmlFile": "R41.htm",
+      "shortName": "Income Taxes (Tables)",
+      "category": "Tables",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R41.htm"
+    },
+    {
+      "htmlFile": "R42.htm",
+      "shortName": "Segment Information (Tables)",
+      "category": "Tables",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R42.htm"
+    },
+    {
+      "htmlFile": "R43.htm",
+      "shortName": "Leases (Tables)",
+      "category": "Tables",
+      "secUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/R43.htm"
+    }
+  ],
+  "fetchedAt": "2026-11-28T09:30:58.020Z",
+  "sourceMode": "bundled-verified"
+}

@@ -73,7 +73,28 @@ function buildQuarterly(facts) {
   for (const f of facts) {
     const k = `${f.start}|${f.end}`;
     const p = bySpan.get(k);
-    if (!p || (f.filed || "") >= (p.filed || "")) bySpan.set(k, f);
+    if (!p) {
+      bySpan.set(k, {
+        ...f,
+        originalFiled: f.filed || "",
+        originalForm: f.form || "10-Q",
+        originalAccn: f.accn,
+      });
+    } else {
+      const earliestIsNew =
+        Boolean(f.filed) &&
+        (!p.originalFiled || (f.filed || "") < p.originalFiled);
+      const originalFiled = earliestIsNew ? f.filed || "" : p.originalFiled;
+      const originalForm = earliestIsNew
+        ? f.form || p.originalForm
+        : p.originalForm;
+      const originalAccn = earliestIsNew ? f.accn || p.originalAccn : p.originalAccn;
+      if ((f.filed || "") >= (p.filed || "")) {
+        bySpan.set(k, { ...f, originalFiled, originalForm, originalAccn });
+      } else {
+        bySpan.set(k, { ...p, originalFiled, originalForm, originalAccn });
+      }
+    }
   }
   const standalone = new Map();
   const ytdByStart = new Map();
@@ -82,7 +103,13 @@ function buildQuarterly(facts) {
     if (d >= 75 && d <= 105) {
       const prev = standalone.get(f.end);
       if (!prev || (f.filed || "") >= prev.filed) {
-        standalone.set(f.end, { val: f.val, form: f.form || "10-Q", filed: f.filed || "", derived: false });
+        standalone.set(f.end, {
+          val: f.val,
+          form: f.originalForm || f.form || "10-Q",
+          filed: f.originalFiled || f.filed || "",
+          accn: f.originalAccn || f.accn,
+          derived: false,
+        });
       }
     }
     if (d >= 75 && d <= 385) {
@@ -101,7 +128,13 @@ function buildQuarterly(facts) {
         return g >= 75 && g <= 108;
       });
       if (prev) {
-        standalone.set(cur.end, { val: cur.val - prev.val, form: cur.form || "10-K", filed: cur.filed || "", derived: true });
+        standalone.set(cur.end, {
+          val: cur.val - prev.val,
+          form: cur.originalForm || cur.form || "10-K",
+          filed: cur.originalFiled || cur.filed || "",
+          accn: cur.originalAccn || cur.accn,
+          derived: true,
+        });
       }
     }
   }
@@ -189,6 +222,7 @@ async function main() {
       periodEnd: end,
       form: r?.form || ni?.form || "10-Q",
       filedDate: r?.filed || ni?.filed || "",
+      accessionNumber: r?.accn || ni?.accn || undefined,
       revenue,
       grossProfit,
       operatingIncome,

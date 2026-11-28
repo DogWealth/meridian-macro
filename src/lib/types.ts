@@ -432,6 +432,7 @@ export interface EarningsQuarterMetric {
   periodEnd: string;
   form: string; // "10-Q" | "10-K" | "中报" | "年报"
   filedDate: string;
+  accessionNumber?: string;
   revenue: number | null; // Raw currency units
   grossProfit: number | null;
   operatingIncome: number | null;

@@ -199,25 +199,72 @@ function collectFlowFacts(
  * Extracts standalone quarterly values by end date.
  * Automatically de-cumulates 6M / 9M / 12M YTD flows into standalone Q2 / Q3 / Q4
  * whenever an exact standalone 3M fact is absent (standard for US-GAAP cash flows & Q4).
+ * Keeps the latest restated/comparative numeric value while preserving the original
+ * filing date & form so comparative columns in next year's 10-Q never overwrite disclosure date.
  */
 function buildQuarterlySeries(
   facts: RawFactItem[]
-): Map<string, { val: number; form: string; filed: string; derived: boolean }> {
-  // Keep latest filed value for each (start, end) pair
-  const bySpan = new Map<string, RawFactItem>();
+): Map<
+  string,
+  { val: number; form: string; filed: string; accn?: string; derived: boolean }
+> {
+  // Keep latest value for each (start, end) pair, but preserve the earliest original filing date/form
+  const bySpan = new Map<
+    string,
+    RawFactItem & { originalFiled?: string; originalForm?: string; originalAccn?: string }
+  >();
   for (const f of facts) {
     const key = `${f.start}|${f.end}`;
     const prev = bySpan.get(key);
-    if (!prev || (f.filed || "") >= (prev.filed || "")) {
-      bySpan.set(key, f);
+    if (!prev) {
+      bySpan.set(key, {
+        ...f,
+        originalFiled: f.filed || "",
+        originalForm: f.form || "10-Q",
+        originalAccn: f.accn,
+      });
+    } else {
+      const earliestIsNew =
+        Boolean(f.filed) &&
+        (!prev.originalFiled || (f.filed || "") < prev.originalFiled);
+      const originalFiled = earliestIsNew ? f.filed || "" : prev.originalFiled;
+      const originalForm = earliestIsNew
+        ? f.form || prev.originalForm
+        : prev.originalForm;
+      const originalAccn = earliestIsNew ? f.accn || prev.originalAccn : prev.originalAccn;
+
+      if ((f.filed || "") >= (prev.filed || "")) {
+        bySpan.set(key, {
+          ...f,
+          originalFiled,
+          originalForm,
+          originalAccn,
+        });
+      } else {
+        bySpan.set(key, {
+          ...prev,
+          originalFiled,
+          originalForm,
+          originalAccn,
+        });
+      }
     }
   }
 
   const standalone = new Map<
     string,
-    { val: number; form: string; filed: string; derived: boolean }
+    { val: number; form: string; filed: string; accn?: string; derived: boolean }
   >();
-  const ytdByStart = new Map<string, RawFactItem[]>();
+  const ytdByStart = new Map<
+    string,
+    Array<
+      RawFactItem & {
+        originalFiled?: string;
+        originalForm?: string;
+        originalAccn?: string;
+      }
+    >
+  >();
 
   for (const f of bySpan.values()) {
     const d = daysBetween(f.start!, f.end);
@@ -226,8 +273,9 @@ function buildQuarterlySeries(
       if (!prev || (f.filed || "") >= prev.filed) {
         standalone.set(f.end, {
           val: f.val,
-          form: f.form || "10-Q",
-          filed: f.filed || "",
+          form: f.originalForm || f.form || "10-Q",
+          filed: f.originalFiled || f.filed || "",
+          accn: f.originalAccn || f.accn,
           derived: false,
         });
       }
@@ -255,8 +303,9 @@ function buildQuarterlySeries(
       if (prev) {
         standalone.set(cur.end, {
           val: cur.val - prev.val,
-          form: cur.form || "10-K",
-          filed: cur.filed || "",
+          form: cur.originalForm || cur.form || "10-K",
+          filed: cur.originalFiled || cur.filed || "",
+          accn: cur.originalAccn || cur.accn,
           derived: true,
         });
       }
@@ -434,6 +483,7 @@ export async function fetchSecCompanySnapshot(
 
       const form = r?.form || ni?.form || "10-Q";
       const filedDate = r?.filed || ni?.filed || "";
+      const accessionNumber = r?.accn || ni?.accn || undefined;
       const isDerivedQuarter = Boolean(r?.derived || ocf?.derived || ni?.derived);
 
       return {
@@ -441,6 +491,7 @@ export async function fetchSecCompanySnapshot(
         periodEnd: end,
         form,
         filedDate,
+        accessionNumber,
         revenue,
         grossProfit,
         operatingIncome,
