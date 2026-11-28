@@ -1,12 +1,17 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import { SAMPLE_COMPANIES, fetchSecCompanySnapshot } from "@/lib/sec-edgar";
+import { findCrossMarketBenchmark } from "@/lib/cross-market-filings";
 import {
   resolveVerifiedCash,
   validateConsecutiveFourQuarters,
+  type CurrencyCode,
+  type CurrencyConversionAudit,
   type FlowPeriodKind,
   type ShareCountProvenance,
+  type AhPriceComparison,
   type ValuationQuoteSnapshot,
   type ValuationRawInputs,
 } from "@/lib/valuation-engine";
@@ -23,7 +28,7 @@ const YAHOO_HEADERS = {
   Accept: "application/json",
 };
 
-const CACHE_DIR = path.join(process.cwd(), ".data", "valuation-cache-v2");
+const CACHE_DIR = path.join(process.cwd(), ".data", "valuation-cache-v3");
 const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes short-term cache
 
 interface RawSecFactItem {
@@ -173,7 +178,6 @@ async function fetchSecExtraFacts(
     const gaap = json.facts?.["us-gaap"] ?? {};
     const dei = json.facts?.dei ?? {};
 
-    // Prefer diluted shares (latest 10-Q/10-K), fallback to DEI entity common shares outstanding
     const diluted =
       getLatestFact(
         gaap,
@@ -183,9 +187,6 @@ async function fetchSecExtraFacts(
       getLatestFact(dei, ["EntityCommonStockSharesOutstanding"], "shares") ||
       getLatestFact(gaap, ["CommonStockSharesOutstanding"], "shares");
 
-    // STRICT ANTI-DOUBLE-COUNTING GATE:
-    // Only fetch ShortTermInvestments when cashTag is pure CashAndCashEquivalentsAtCarryingValue.
-    // If cashTag is already CashCashEquivalentsAndShortTermInvestments, NEVER add STI on top!
     const shortTermInv =
       cashTag === "CashAndCashEquivalentsAtCarryingValue"
         ? getLatestFact(
@@ -207,7 +208,6 @@ async function fetchSecExtraFacts(
       balanceSheetAsOf
     );
 
-    // Prepare verified latest complete 10-K FY fallback in case 4Q TTM is non-consecutive
     const fyRev = getLatestAnnualFlow(gaap, [
       "Revenues",
       "RevenueFromContractWithCustomerExcludingAssessedTax",
@@ -282,25 +282,58 @@ async function fetchSecExtraFacts(
   }
 }
 
-async function fetchYahooQuote(ticker: string): Promise<ValuationQuoteSnapshot> {
+interface YahooPrices {
+  latest: ValuationQuoteSnapshot;
+  dailyCloses: ValuationQuoteSnapshot[];
+}
+
+async function fetchYahooPrices(
+  ticker: string,
+  expectedCurrency: CurrencyCode,
+  timeZone: string,
+  includeDailyCloses = false
+): Promise<YahooPrices> {
+  const unavailable = (quoteNote: string): YahooPrices => ({
+    latest: {
+      price: null,
+      priceDate: null,
+      priceCurrency: expectedCurrency,
+      priceSource: "unavailable",
+      quoteNote,
+    },
+    dailyCloses: [],
+  });
+  const dateFormatter = new Intl.DateTimeFormat("sv-SE", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const latestPossibleTime = Date.now() + 5 * 60_000;
+  const toQuote = (price: unknown, time: unknown, quoteNote: string): ValuationQuoteSnapshot | null => {
+    if (
+      typeof price !== "number" || !Number.isFinite(price) || price <= 0 ||
+      typeof time !== "number" || !Number.isFinite(time) || time <= 0 || time * 1000 > latestPossibleTime
+    ) {
+      return null;
+    }
+    return {
+      price,
+      priceDate: dateFormatter.format(time * 1000),
+      priceCurrency: expectedCurrency,
+      priceSource: "yahoo-live",
+      quoteNote,
+    };
+  };
+
   try {
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
-      ticker
-    )}?range=5d&interval=1d`;
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=5d&interval=1d`;
     const res = await fetch(url, {
       headers: YAHOO_HEADERS,
       signal: AbortSignal.timeout(8000),
       cache: "no-store",
     });
-    if (!res.ok) {
-      return {
-        price: null,
-        priceDate: null,
-        priceCurrency: null,
-        priceSource: "unavailable",
-        quoteNote: `Yahoo Finance 返回 HTTP ${res.status}，已降级为手动演练价模式`,
-      };
-    }
+    if (!res.ok) return unavailable(`Yahoo Finance 返回 HTTP ${res.status}。`);
 
     const json = (await res.json()) as {
       chart?: {
@@ -310,64 +343,133 @@ async function fetchYahooQuote(ticker: string): Promise<ValuationQuoteSnapshot> 
             currency?: string;
             regularMarketTime?: number;
           };
+          timestamp?: number[];
+          indicators?: { quote?: Array<{ close?: Array<number | null> }> };
         }>;
       };
     };
-    const meta = json.chart?.result?.[0]?.meta;
-    const price =
-      typeof meta?.regularMarketPrice === "number" &&
-      Number.isFinite(meta.regularMarketPrice) &&
-      meta.regularMarketPrice > 0
-        ? Math.round(meta.regularMarketPrice * 100) / 100
-        : null;
-
-    if (price === null) {
-      return {
-        price: null,
-        priceDate: null,
-        priceCurrency: null,
-        priceSource: "unavailable",
-        quoteNote: "Yahoo Finance 未返回有效成交价，可手动输入演练股价继续测算",
-      };
+    const result = json.chart?.result?.[0];
+    const meta = result?.meta;
+    if (meta?.currency !== expectedCurrency) {
+      return unavailable(`Yahoo Finance 未返回预期报价币种 ${expectedCurrency}。`);
     }
-
-    const priceDate =
-      typeof meta?.regularMarketTime === "number"
-        ? new Date(meta.regularMarketTime * 1000).toISOString().slice(0, 10)
-        : new Date().toISOString().slice(0, 10);
-
-    return {
-      price,
-      priceDate,
-      priceCurrency: meta?.currency || "USD",
-      priceSource: "yahoo-live",
-      quoteNote: "Yahoo Finance 公开日线行情直连",
-    };
+    const latest = toQuote(meta.regularMarketPrice, meta.regularMarketTime, "Yahoo Finance 最新可得报价。") ??
+      unavailable("Yahoo Finance 未返回有效的价格与报价时间。").latest;
+    const dailyCloses: ValuationQuoteSnapshot[] = [];
+    if (includeDailyCloses) {
+      const closes = result?.indicators?.quote?.[0]?.close ?? [];
+      for (const [index, time] of (result?.timestamp ?? []).entries()) {
+        const close = toQuote(closes[index], time, "Yahoo Finance 日线收盘汇率。");
+        if (close) dailyCloses.push(close);
+      }
+    }
+    return { latest, dailyCloses };
   } catch {
-    return {
-      price: null,
-      priceDate: null,
-      priceCurrency: null,
-      priceSource: "unavailable",
-      quoteNote:
-        "Yahoo Finance 请求超时（8s），已优雅降级：可手动输入演练股价继续测算",
-    };
+    return unavailable("Yahoo Finance 暂时无法提供报价。");
   }
+}
+
+async function fetchYahooQuote(ticker: string, currency: CurrencyCode): Promise<ValuationQuoteSnapshot> {
+  const timeZone = currency === "USD" ? "America/New_York" : "Asia/Hong_Kong";
+  return (await fetchYahooPrices(ticker, currency, timeZone)).latest;
+}
+
+async function fetchHkdToCnyRates(): Promise<CurrencyConversionAudit[]> {
+  const pairs = [
+    { ticker: "HKDCNY=X", currency: "CNY", inverted: false },
+    { ticker: "CNYHKD=X", currency: "HKD", inverted: true },
+  ] as const;
+  const feeds = await Promise.all(pairs.map(async ({ ticker, currency, inverted }) => {
+    const { latest, dailyCloses } = await fetchYahooPrices(ticker, currency, "Europe/London", true);
+    const rates: CurrencyConversionAudit[] = [];
+    for (const quote of [latest, ...dailyCloses]) {
+      if (quote.price === null || quote.priceDate === null) continue;
+      const rate = inverted ? 1 / quote.price : quote.price;
+      if (!Number.isFinite(rate) || rate <= 0) continue;
+      rates.push({
+        reportingCurrency: "CNY",
+        quoteCurrency: "HKD",
+        fxRate: rate,
+        fxPairLabel: `HKD → CNY（${inverted ? "1 ÷ " : ""}${ticker}）`,
+        fxSource: "yahoo-live",
+        fxAsOfDate: quote.priceDate,
+        note: `${quote.quoteNote} 港币金额 × 汇率 = 人民币金额。汇率使用 Yahoo 外汇日线日期。`,
+      });
+    }
+    return rates;
+  }));
+  return feeds.flat();
+}
+
+function selectHkdToCnyRate(rates: CurrencyConversionAudit[], quoteDate: string | null): CurrencyConversionAudit {
+  const sameDay = rates.find((rate) => rate.fxAsOfDate === quoteDate);
+  if (sameDay) return sameDay;
+
+  const latest = rates.reduce<CurrencyConversionAudit | null>((best, rate) =>
+    (rate.fxAsOfDate ?? "") > (best?.fxAsOfDate ?? "") ? rate : best, null);
+  if (latest) return latest;
+  return {
+    reportingCurrency: "CNY",
+    quoteCurrency: "HKD",
+    fxRate: null,
+    fxPairLabel: "HKD → CNY",
+    fxSource: "unavailable",
+    fxAsOfDate: null,
+    note: "可以输入人工演练汇率后继续测算。",
+  };
+}
+
+function compareAhPrices(
+  aQuote: ValuationQuoteSnapshot,
+  hQuote: ValuationQuoteSnapshot,
+  hkdToCny: CurrencyConversionAudit
+): AhPriceComparison {
+  const { price: aPrice, priceDate: date } = aQuote;
+  const { price: hPrice } = hQuote;
+  const { fxRate } = hkdToCny;
+  const comparable =
+    date !== null && date === hQuote.priceDate && date === hkdToCny.fxAsOfDate &&
+    aQuote.priceCurrency === "CNY" && hQuote.priceCurrency === "HKD" &&
+    aPrice !== null && hPrice !== null && fxRate !== null;
+  return {
+    aQuote,
+    hQuote,
+    hkdToCny,
+    asOfDate: comparable ? date : null,
+    premiumPct: comparable ? (aPrice / (hPrice * fxRate) - 1) * 100 : null,
+  };
+}
+
+function sanitizeCacheName(ticker: string): string {
+  return ticker.toUpperCase().replace(/[^A-Z0-9.-]/g, "_");
+}
+
+function markQuoteCached(quote: ValuationQuoteSnapshot): ValuationQuoteSnapshot {
+  return quote.priceSource === "yahoo-live" ? { ...quote, priceSource: "yahoo-cache" } : quote;
+}
+
+function markFxCached(fx: CurrencyConversionAudit): CurrencyConversionAudit {
+  return fx.fxSource === "yahoo-live" ? { ...fx, fxSource: "yahoo-cache" } : fx;
 }
 
 async function readCache(ticker: string): Promise<ValuationRawInputs | null> {
   try {
-    const file = path.join(CACHE_DIR, `${ticker.toUpperCase()}.json`);
+    const file = path.join(CACHE_DIR, `${sanitizeCacheName(ticker)}.json`);
     const raw = await fs.readFile(file, "utf-8");
     const parsed = JSON.parse(raw) as ValuationRawInputs;
     const age = Date.now() - new Date(parsed.fetchedAt).getTime();
     if (Number.isFinite(age) && age >= 0 && age < CACHE_TTL_MS) {
+      const comparison = parsed.ahPriceComparison;
       return {
         ...parsed,
-        quote:
-          parsed.quote.priceSource === "yahoo-live"
-            ? { ...parsed.quote, priceSource: "yahoo-cache" }
-            : parsed.quote,
+        quote: markQuoteCached(parsed.quote),
+        currencyConversion: parsed.currencyConversion && markFxCached(parsed.currencyConversion),
+        ahPriceComparison: comparison && {
+          ...comparison,
+          aQuote: markQuoteCached(comparison.aQuote),
+          hQuote: markQuoteCached(comparison.hQuote),
+          hkdToCny: markFxCached(comparison.hkdToCny),
+        },
       };
     }
     return null;
@@ -377,14 +479,14 @@ async function readCache(ticker: string): Promise<ValuationRawInputs | null> {
 }
 
 async function writeCache(data: ValuationRawInputs): Promise<void> {
+  const file = path.join(CACHE_DIR, `${sanitizeCacheName(data.ticker)}.json`);
+  const tmp = `${file}.tmp.${randomUUID()}`;
   try {
     await fs.mkdir(CACHE_DIR, { recursive: true });
-    const file = path.join(CACHE_DIR, `${data.ticker.toUpperCase()}.json`);
-    const tmp = `${file}.tmp.${Date.now()}`;
     await fs.writeFile(tmp, JSON.stringify(data, null, 2), "utf-8");
     await fs.rename(tmp, file);
   } catch {
-    // Non-fatal in read-only runtimes
+    await fs.unlink(tmp).catch(() => {});
   }
 }
 
@@ -404,14 +506,6 @@ export async function GET(req: NextRequest) {
     .toUpperCase();
   const forceRefresh = req.nextUrl.searchParams.get("refresh") === "1";
 
-  const cfg = SAMPLE_COMPANIES.find((c) => c.ticker === ticker);
-  if (!cfg) {
-    return NextResponse.json(
-      { error: `暂不支持标的 ${ticker}，请从 12 家标杆公司中选择` },
-      { status: 404 }
-    );
-  }
-
   if (!forceRefresh) {
     const cached = await readCache(ticker);
     if (cached) {
@@ -423,10 +517,86 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  // Parallel fetch SEC snapshot + Yahoo quote
+  const cross = findCrossMarketBenchmark(ticker);
+  if (cross) {
+    const companionTicker = cross.shareStructure?.companionTicker;
+    const needsFx = cross.quoteCurrency === "HKD" || Boolean(companionTicker);
+    const [quote, fxRates, companionQuote] = await Promise.all([
+      fetchYahooQuote(cross.ticker, cross.quoteCurrency),
+      needsFx ? fetchHkdToCnyRates() : Promise.resolve([]),
+      companionTicker
+        ? fetchYahooQuote(companionTicker, cross.market === "A股" ? "HKD" : "CNY")
+        : Promise.resolve(null),
+    ]);
+
+    const hQuote = cross.quoteCurrency === "HKD" ? quote : companionQuote;
+    const fxAudit = selectHkdToCnyRate(fxRates, hQuote?.priceDate ?? null);
+    const currencyConversion: CurrencyConversionAudit = {
+      ...(cross.quoteCurrency === "HKD"
+        ? fxAudit
+        : {
+            reportingCurrency: cross.reportingCurrency,
+            quoteCurrency: cross.quoteCurrency,
+            fxRate: 1,
+            fxPairLabel: "CNY = CNY",
+            fxSource: "identity",
+            fxAsOfDate: quote.priceDate,
+            note: "A 股报价和财报的币种均为人民币。",
+          }),
+      filingReference: cross.filingReference,
+    };
+    const ahPriceComparison = companionQuote
+      ? cross.market === "A股"
+        ? compareAhPrices(quote, companionQuote, fxAudit)
+        : compareAhPrices(companionQuote, quote, fxAudit)
+      : undefined;
+
+    const payload: ValuationRawInputs = {
+      ticker: cross.ticker,
+      cik: "",
+      companyName: cross.companyName,
+      englishName: cross.englishName,
+      market: cross.market,
+      businessModel: cross.businessModel,
+      accountingStandard: cross.accountingStandard,
+      currency: cross.reportingCurrency,
+      secUrl: "",
+      filingReference: cross.filingReference,
+      currencyConversion,
+      shareStructure: cross.shareStructure,
+      ahPriceComparison,
+      bankOrdinaryBasis: cross.bankOrdinaryBasis,
+      quote,
+      directFacts: cross.directFacts,
+      fetchedAt: new Date().toISOString(),
+    };
+
+    const cacheable = quote.price !== null && currencyConversion.fxRate !== null &&
+      (!companionTicker || (companionQuote?.price != null && fxAudit.fxRate !== null));
+    if (cacheable) await writeCache(payload);
+
+    return NextResponse.json(payload, {
+      headers: {
+        "Cache-Control": cacheable && !forceRefresh
+          ? "public, s-maxage=300, stale-while-revalidate=900"
+          : "no-store",
+      },
+    });
+  }
+
+  const cfg = SAMPLE_COMPANIES.find((c) => c.ticker === ticker);
+  if (!cfg) {
+    return NextResponse.json(
+      {
+        error: `暂不支持标的 ${ticker}，请从美股 12 家标杆或港股/A股跨市场标杆（0700.HK / 600036.SS / 3968.HK）中选择`,
+      },
+      { status: 404 }
+    );
+  }
+
   const [secSnap, quote] = await Promise.all([
     fetchSecCompanySnapshot(cfg),
-    fetchYahooQuote(cfg.ticker),
+    fetchYahooQuote(cfg.ticker, cfg.currency),
   ]);
 
   if (!secSnap) {
@@ -443,7 +613,6 @@ export async function GET(req: NextRequest) {
     cashTag
   );
 
-  // Resolve cash basis transparently without double-counting short-term investments
   const cashResolved = resolveVerifiedCash({
     cashVal: secSnap.balanceSheet.cashAndEquivalents,
     cashTag,
@@ -454,8 +623,6 @@ export async function GET(req: NextRequest) {
   const quarters = secSnap.quarters;
   const last4 = quarters.slice(-4);
   const latestQ = quarters[quarters.length - 1];
-
-  // Strict consecutive 4-quarter TTM continuity check
   const ttmCheck = validateConsecutiveFourQuarters(last4);
 
   let flowPeriodKind: FlowPeriodKind = "invalid";
@@ -486,7 +653,6 @@ export async function GET(req: NextRequest) {
     (extra.annual10K.operatingCashFlow !== null ||
       extra.annual10K.netIncome !== null)
   ) {
-    // Verified fallback to latest complete 10-K FY
     flowPeriodKind = "annual_10k_fy";
     flowPeriodLabel = `最新完整年报 FY（10-K，截至 ${extra.annual10K.periodEnd}）`;
     flowPeriodValid = true;
@@ -506,7 +672,6 @@ export async function GET(req: NextRequest) {
     flowFallbackNote = `${ttmCheck.reason} 且未能核验到最新完整 10-K 年报，已拦截估值测算。`;
   }
 
-  // Compute historical revenue YoY (average of recent valid YoY)
   const yoyVals = last4
     .map((q) => q.revenueYoYPct)
     .filter((v): v is number => v !== null && Number.isFinite(v));
@@ -517,7 +682,6 @@ export async function GET(req: NextRequest) {
         ) / 10
       : null;
 
-  // Historical FCF YoY (compare latest quarter FCF vs 4 quarters prior if available)
   let historicalFcfYoYPct: number | null = null;
   if (quarters.length >= 5) {
     const curFcf = quarters[quarters.length - 1]?.freeCashFlow ?? null;
@@ -533,9 +697,27 @@ export async function GET(req: NextRequest) {
     cik: cfg.cik,
     companyName: cfg.companyName,
     englishName: secSnap.entityName || cfg.englishName,
+    market: "美股",
     businessModel: cfg.businessModel,
+    accountingStandard: "US-GAAP",
     currency: cfg.currency,
     secUrl: secSnap.secUrl,
+    filingReference: {
+      announcementTitle: `SEC EDGAR ${latestFilingForm} 官方 XBRL 申报`,
+      reportPeriod: flowPeriodLabel,
+      filingDate: latestFiledDate,
+      disclosureExchange: "美国证监会（SEC EDGAR）",
+      searchUrl: secSnap.secUrl,
+    },
+    currencyConversion: {
+      reportingCurrency: "USD",
+      quoteCurrency: "USD",
+      fxRate: 1,
+      fxPairLabel: "USD = USD",
+      fxSource: "identity",
+      fxAsOfDate: quote.priceDate,
+      note: "美股报价与 SEC 财报均以美元（USD）计价，无需汇率折算。",
+    },
     quote,
     directFacts: {
       latestPeriodEnd,

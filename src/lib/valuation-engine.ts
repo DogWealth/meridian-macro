@@ -1,4 +1,5 @@
 import type { BusinessModelCategory } from "./types";
+import type { SavedHouseholdProfile } from "./portfolio-context";
 
 export type ValuationModelKind =
   | "fcf_reverse_dcf"
@@ -7,13 +8,81 @@ export type ValuationModelKind =
 
 export type CashFlowBasis = "standard_fcf" | "owner_fcf_ex_sbc";
 export type TerminalValueMode = "exit_multiple" | "perpetuity";
-export type FlowPeriodKind = "ttm_4q" | "annual_10k_fy" | "invalid";
+export type FlowPeriodKind = "ttm_4q" | "annual_10k_fy" | "annual_report_fy" | "invalid";
+export type CurrencyCode = "USD" | "CNY" | "HKD";
 
 export interface ShareCountProvenance {
   tag: string;
   end: string;
   filed: string;
   form: string;
+}
+
+export interface FilingReferenceInfo {
+  announcementTitle: string;
+  reportPeriod: string;
+  filingDate: string;
+  disclosureExchange: string;
+  searchUrl: string;
+  documentUrl?: string;
+  sections?: Array<{
+    label: string;
+    location: string;
+    pdfPage: number;
+    documentUrl?: string;
+  }>;
+}
+
+export interface CurrencyConversionAudit {
+  reportingCurrency: CurrencyCode;
+  quoteCurrency: CurrencyCode;
+  /** Reporting-currency units per unit of quote currency. */
+  fxRate: number | null;
+  fxPairLabel: string;
+  fxSource:
+    | "yahoo-live"
+    | "yahoo-cache"
+    | "manual-override"
+    | "identity"
+    | "unavailable";
+  fxAsOfDate: string | null;
+  filingReference?: FilingReferenceInfo;
+  note: string;
+}
+
+export interface ShareStructureInfo {
+  aShares: number;
+  hShares: number;
+  totalOrdinaryShares: number;
+  companionTicker?: string;
+  note: string;
+}
+
+export interface AhPriceComparison {
+  aQuote: ValuationQuoteSnapshot;
+  hQuote: ValuationQuoteSnapshot;
+  hkdToCny: CurrencyConversionAudit;
+  asOfDate: string | null;
+  premiumPct: number | null;
+}
+
+export interface BankOrdinaryBasis {
+  totalShareholdersEquity: number;
+  beginningShareholdersEquity: number;
+  preferenceEquity: number;
+  beginningPerpetualEquity: number;
+  endingPerpetualEquity: number;
+  beginningOrdinaryEquity: number;
+  endingOrdinaryEquity: number;
+  averageOrdinaryEquity: number;
+  netProfitToBankShareholders: number;
+  preferenceDividends: number;
+  perpetualInterest: number;
+  netProfitToOrdinaryShareholders: number;
+  officialReportedRoaePct?: number | null;
+  bvpsOrdinaryEnding?: number | null;
+  excludesPreferenceAndPerpetual: boolean;
+  basisNote: string;
 }
 
 export interface ConsecutiveTtmCheckResult {
@@ -46,8 +115,20 @@ export interface ValuationDirectFacts {
   ttmOperatingCashFlow: number | null;
   ttmCapex: number | null;
   ttmSbc: number | null;
+  annualCashFlowDetails?: {
+    managementFcf: number;
+    cashAssetPurchases: number;
+    leasePrincipalPaid: number;
+    interestPaid: number;
+  };
   dilutedShares: number | null;
   dilutedSharesSource: ShareCountProvenance | null;
+  ordinarySharesAtPeriodEnd?: {
+    issuedShares: number;
+    repurchasedPendingCancellation: number;
+    heldForShareAwards: number;
+    outstandingShares: number;
+  };
   balanceSheetAsOf: string;
   cashAndEquivalents: number | null;
   cashTag: string | null;
@@ -79,21 +160,34 @@ export interface ValuationRawInputs {
   cik: string;
   companyName: string;
   englishName: string;
+  market?: "美股" | "港股" | "A股";
   businessModel: BusinessModelCategory;
-  currency: "USD" | "CNY" | "HKD";
+  accountingStandard?: string;
+  /** Reporting currency of financial statements (e.g. CNY for Tencent/CMB, USD for US SEC stocks) */
+  currency: CurrencyCode;
   secUrl: string;
+  filingReference?: FilingReferenceInfo;
+  currencyConversion?: CurrencyConversionAudit;
+  shareStructure?: ShareStructureInfo;
+  ahPriceComparison?: AhPriceComparison;
+  bankOrdinaryBasis?: BankOrdinaryBasis;
   quote: ValuationQuoteSnapshot;
   directFacts: ValuationDirectFacts;
   fetchedAt: string;
 }
 
 export interface ValuationDerivedMetrics {
+  /** Quote price converted strictly into reporting currency */
+  priceInReportingCurrency: number | null;
   ttmStandardFcf: number | null;
   ttmOwnerFcfExSbc: number | null;
   totalCash: number | null;
   totalDebt: number | null;
   netDebt: number | null;
+  /** Market Cap strictly expressed in reportingCurrency */
   marketCap: number | null;
+  /** Market Cap expressed in native quoteCurrency (helpful for HKD stocks) */
+  marketCapInQuoteCurrency: number | null;
   enterpriseValue: number | null;
   evAvailable: boolean;
   evUnavailableReason: string | null;
@@ -131,6 +225,7 @@ export interface ReverseDcfSolveResult {
 
 export interface DcfValuationPoint {
   impliedEquityValue: number | null;
+  /** Implied share price in native quoteCurrency for direct comparison with market quote */
   impliedSharePrice: number | null;
   marginOfSafetyPct: number | null;
 }
@@ -151,6 +246,8 @@ export interface SensitivityMatrix {
 export interface BankPbRoeResult {
   actualPb: number | null;
   actualRoePct: number | null;
+  officialReportedRoaePct: number | null;
+  usesExactOrdinaryEquity: boolean;
   impliedSustainableRoePct: number | null;
   roeGapPct: number | null;
   costOfEquityPct: number;
@@ -178,10 +275,37 @@ export interface ValuationEvaluation {
   bankPbRoe: BankPbRoeResult | null;
 }
 
+export interface SavedValuationSnapshot {
+  id: string;
+  savedAt: string;
+  ticker: string;
+  companyName: string;
+  market: "美股" | "港股" | "A股";
+  modelKind: ValuationModelKind;
+  quotePrice: number | null;
+  quoteCurrency: CurrencyCode;
+  reportingCurrency: CurrencyCode;
+  fxRate: number | null;
+  reportPeriodLabel: string;
+  cashFlowBasis: CashFlowBasis;
+  terminalMode: TerminalValueMode;
+  discountRatePct: number;
+  exitMultiple: number;
+  perpetualGrowthPct: number;
+  assumedCagrPct: number;
+  impliedFiveYearCagrPct: number | null;
+  impliedBankRoePct: number | null;
+  userPriceThesis: string;
+  nextReviewDate: string;
+  inputs?: ValuationRawInputs;
+  evaluation?: ValuationEvaluation;
+}
+
 export type RiskFactorId =
   | "us_tech"
   | "high_duration_rates"
   | "usd_assets"
+  | "hkd_assets"
   | "ai_capex_cycle"
   | "consumer_cycle"
   | "credit_rate_cycle";
@@ -205,8 +329,8 @@ export const PORTFOLIO_RISK_FACTORS: RiskFactorOption[] = [
   },
   {
     id: "usd_assets",
-    label: "美元资产敞口",
-    desc: "主要资产已以美元计价，承受汇率波动同步影响",
+    label: "美元 / 港币联汇外币敞口",
+    desc: "主要资产已以美元或与美元挂钩的港币计价",
   },
   {
     id: "ai_capex_cycle",
@@ -215,13 +339,18 @@ export const PORTFOLIO_RISK_FACTORS: RiskFactorOption[] = [
   },
   {
     id: "consumer_cycle",
-    label: "居民消费与零售景气",
-    desc: "依赖终端消费支出与硬件换机/零售客流",
+    label: "居民消费与互联网广告景气",
+    desc: "依赖终端消费支出、游戏/广告或零售客流",
+  },
+  {
+    id: "hkd_assets",
+    label: "港币资产",
+    desc: "持仓包含港币计价资产，结算汇率受港币联系汇率影响",
   },
   {
     id: "credit_rate_cycle",
     label: "银行利差与信用违约周期",
-    desc: "对收益率曲线形态与实体信贷质量高度敏感",
+    desc: "对收益率曲线形态、净息差与实体信贷质量高度敏感",
   },
 ];
 
@@ -244,6 +373,9 @@ export const COMPANY_RISK_MAP: Record<string, RiskFactorId[]> = {
   AVGO: ["us_tech", "high_duration_rates", "usd_assets", "ai_capex_cycle"],
   JPM: ["usd_assets", "credit_rate_cycle"],
   LLY: ["high_duration_rates", "usd_assets"],
+  "0700.HK": ["hkd_assets", "consumer_cycle", "ai_capex_cycle"],
+  "600036.SS": ["credit_rate_cycle", "consumer_cycle"],
+  "3968.HK": ["hkd_assets", "credit_rate_cycle", "consumer_cycle"],
 };
 
 export interface PortfolioOverlapAssessment {
@@ -252,6 +384,13 @@ export interface PortfolioOverlapAssessment {
   level: "high" | "medium" | "low";
   label: string;
   guidance: string;
+}
+
+export interface HouseholdExposureDiagnosis {
+  level: "high" | "medium" | "low";
+  badge: string;
+  headline: string;
+  details: string[];
 }
 
 export function evaluatePortfolioOverlap(
@@ -293,7 +432,7 @@ export function evaluatePortfolioOverlap(
       level: "medium",
       label: "中度敞口重合",
       guidance:
-        "存在多条共同风险因子（如美元资产或利率久期），若加仓建议同步审视总组合在极端加息/行业回撤下的最大回撤承受度。",
+        "存在多条共同风险因子（如美元/联汇资产或利率久期），若加仓建议同步审视总组合在极端加息/行业回撤下的最大回撤承受度。",
     };
   }
   return {
@@ -303,6 +442,51 @@ export function evaluatePortfolioOverlap(
     label: "相对分散互补",
     guidance:
       "该标的与你勾选的现有核心敞口重叠较少，但在单股层面仍需独立核验估值隐含预期与财务安全垫。",
+  };
+}
+
+export function evaluateHouseholdPortfolioExposure(params: {
+  ticker: string;
+  companyName: string;
+  market: "美股" | "港股" | "A股";
+  businessModel: BusinessModelCategory;
+  profile: SavedHouseholdProfile;
+}): HouseholdExposureDiagnosis {
+  const { ticker, companyName, market, businessModel, profile } = params;
+  const isUs = market === "美股";
+  const marketWeight = isUs ? profile.usEquityPct : profile.cnHkEquityPct;
+  const marketLabel = isUs ? "美股" : "A股和港股";
+  const quoteCurrency = isUs ? "USD" : market === "港股" ? "HKD" : "CNY";
+  const hasFxExposure = quoteCurrency !== profile.baseCurrency;
+  const details = [
+    `家庭沙盘中的${marketLabel}权益占 ${marketWeight}%。这只股票会计入这组资产的敞口。`,
+  ];
+
+  if (isUs && COMPANY_RISK_MAP[ticker]?.includes("high_duration_rates")) {
+    details.push("如果美股持仓包含同类成长股或科技指数，加仓会叠加科技股对远期增长和利率变化的敏感度。");
+  }
+  if (market === "港股" && businessModel === "互联网平台") {
+    details.push("腾讯会增加中国互联网业务与港股流动性的敞口。");
+  }
+  if (!isUs && businessModel === "银行与金融") {
+    details.push("招行 A 股和 H 股对应同一家银行，净息差变化和贷款信用风险会传导到两类股份。");
+  }
+  if (hasFxExposure) {
+    details.push(
+      `本位币为 ${profile.baseCurrency}，沙盘外币敞口为 ${profile.fxExposurePct}%。以 ${quoteCurrency} 买入会增加这一结算币种相对本位币的汇率敞口。`
+    );
+  }
+  if (quoteCurrency === "HKD") {
+    details.push("港币结算受港币联系汇率影响，财报以人民币计量。");
+  }
+
+  const high = marketWeight >= 40 && hasFxExposure && profile.fxExposurePct >= 50;
+  const medium = marketWeight >= 25 || (hasFxExposure && profile.fxExposurePct >= 30);
+  return {
+    level: high ? "high" : medium ? "medium" : "low",
+    badge: high ? "市场与汇率敞口同时偏高" : medium ? "已有相关敞口" : "现有同类权重较低",
+    headline: `增持 ${companyName}（${ticker}）对家庭配置的影响`,
+    details,
   };
 }
 
@@ -368,7 +552,6 @@ export function validateConsecutiveFourQuarters(
     sorted[0].periodEnd,
     sorted[3].periodEnd
   );
-  // 4 consecutive quarters span 3 inter-quarter gaps plus the duration of the 1st quarter (~91.25 days)
   const estimatedCoverageDays = Math.round(endToEndDays + 91.25);
 
   if (estimatedCoverageDays < 330 || estimatedCoverageDays > 395) {
@@ -390,8 +573,6 @@ export function validateConsecutiveFourQuarters(
 
 /**
  * Resolves total cash strictly without double-counting short-term investments.
- * If CashCashEquivalentsAndShortTermInvestments is already selected, shortTermInvestments
- * MUST NEVER be added again.
  */
 export function resolveVerifiedCash(params: {
   cashVal: number | null;
@@ -413,7 +594,7 @@ export function resolveVerifiedCash(params: {
       shortTermInvestmentsUsed: null,
       shortTermInvestmentsTag: null,
       shortTermInvestmentsIncluded: false,
-      cashBasisNote: "未在 SEC XBRL 中核验到最新现金科目。",
+      cashBasisNote: "未核验到最新现金科目。",
     };
   }
 
@@ -431,7 +612,8 @@ export function resolveVerifiedCash(params: {
     };
   }
 
-  const isPureCashTag = cashTag === "CashAndCashEquivalentsAtCarryingValue";
+  const isPureCashTag = cashTag === "CashAndCashEquivalentsAtCarryingValue" ||
+    cashTag === "IFRS:CashAndCashEquivalents";
   if (
     isPureCashTag &&
     shortTermInvestmentsVal !== null &&
@@ -444,7 +626,7 @@ export function resolveVerifiedCash(params: {
       shortTermInvestmentsUsed: shortTermInvestmentsVal,
       shortTermInvestmentsTag,
       shortTermInvestmentsIncluded: true,
-      cashBasisNote: `采用纯现金科目 us-gaap:${cashTag} + 同日短期投资 us-gaap:${
+      cashBasisNote: `采用纯现金科目 ${cashTag} + 同日短期投资 ${
         shortTermInvestmentsTag || "ShortTermInvestments"
       }。`,
     };
@@ -456,7 +638,7 @@ export function resolveVerifiedCash(params: {
     shortTermInvestmentsUsed: null,
     shortTermInvestmentsTag: null,
     shortTermInvestmentsIncluded: false,
-    cashBasisNote: `仅采用纯现金科目 us-gaap:${
+    cashBasisNote: `仅采用纯现金科目 ${
       cashTag || "CashAndCashEquivalentsAtCarryingValue"
     }（同报表日未检出可叠加短期投资标签）。`,
   };
@@ -464,19 +646,19 @@ export function resolveVerifiedCash(params: {
 
 /**
  * Pure deterministic Equity-Side (Levered FCF) DCF Calculator.
- * US-GAAP CFO - CapEx already deducts cash interest paid, so it belongs to equity holders
- * and MUST be discounted at Required Return on Equity (r_e) to produce Implied Equity Value
- * (directly comparable to Market Cap, with NO EV / Net Debt mismatch).
+ * Operates strictly in reportingCurrency; converts implied share price back to
+ * quoteCurrency via `quoteToReportingFxRate` (1 quote = fxRate reporting) when needed.
  */
 export function computeEquityDcfValuation(params: {
   baseLeveredFcf: number;
   cagrPct: number;
   requiredEquityReturnPct: number;
   terminalMode: TerminalValueMode;
-  exitMultiple: number; // Year 5 P/FCF exit multiple
+  exitMultiple: number;
   perpetualGrowthPct: number;
   dilutedShares: number;
   currentPrice: number | null;
+  quoteToReportingFxRate?: number;
   years?: number;
 }): DcfValuationPoint {
   const {
@@ -488,13 +670,16 @@ export function computeEquityDcfValuation(params: {
     perpetualGrowthPct,
     dilutedShares,
     currentPrice,
+    quoteToReportingFxRate = 1,
     years = 5,
   } = params;
 
   if (
     !Number.isFinite(baseLeveredFcf) ||
     baseLeveredFcf <= 0 ||
-    dilutedShares <= 0
+    dilutedShares <= 0 ||
+    !Number.isFinite(quoteToReportingFxRate) ||
+    quoteToReportingFxRate <= 0
   ) {
     return {
       impliedEquityValue: null,
@@ -537,8 +722,9 @@ export function computeEquityDcfValuation(params: {
 
   const pvTerminal = terminalEquityValue / Math.pow(1 + re, years);
   const impliedEquityValue = pvExplicit + pvTerminal;
-  const impliedSharePrice =
+  const impliedPriceReporting =
     impliedEquityValue > 0 ? impliedEquityValue / dilutedShares : 0;
+  const impliedSharePrice = impliedPriceReporting / quoteToReportingFxRate;
 
   const marginOfSafetyPct =
     currentPrice && currentPrice > 0
@@ -554,7 +740,7 @@ export function computeEquityDcfValuation(params: {
 
 /**
  * Pure deterministic bisection solver for Equity-Side Reverse DCF.
- * Matches Levered FCF (CFO - CapEx, or FCF - SBC) directly against Market Cap
+ * Matches Levered FCF directly against Market Cap (both in reportingCurrency)
  * using Required Return on Equity (r_e).
  */
 export function solveImpliedFiveYearCagr(params: {
@@ -614,6 +800,7 @@ export function solveImpliedFiveYearCagr(params: {
       perpetualGrowthPct,
       dilutedShares: 1,
       currentPrice: null,
+      quoteToReportingFxRate: 1,
       years,
     });
     return res.impliedEquityValue ?? NaN;
@@ -682,14 +869,15 @@ export function solveImpliedFiveYearCagr(params: {
 
 /**
  * Bank Valuation Gate: P/B vs Sustainable ROE identity.
- * Explicitly discloses that TTM Net Income / Ending Stockholders' Equity is a
- * teaching approximation, whereas formal bank valuation uses Net Income Available to Common
- * divided by Average Common Equity (excluding Preferred Stock).
+ * Uses EXACT ordinary equity & average ordinary equity (excluding preference shares & perpetual bonds)
+ * whenever `bankOrdinaryBasis` is provided (e.g. China Merchants Bank), and explicitly labels
+ * ending-equity approximation otherwise (e.g. JPM SEC CompanyFacts).
  */
 export function computeBankPbRoeImplied(params: {
   marketCap: number | null;
   stockholdersEquity: number | null;
   ttmNetIncome: number | null;
+  bankOrdinaryBasis?: BankOrdinaryBasis;
   costOfEquityPct: number;
   perpetualGrowthPct: number;
 }): BankPbRoeResult {
@@ -697,55 +885,73 @@ export function computeBankPbRoeImplied(params: {
     marketCap,
     stockholdersEquity,
     ttmNetIncome,
+    bankOrdinaryBasis,
     costOfEquityPct,
     perpetualGrowthPct,
   } = params;
 
-  const roeBasisNote =
-    "口径说明：此处展示的为「期末股东权益近似 ROE（教学参考）」（近 12 个月净利润 ÷ 期末总股东权益）。正式银行估值应使用「归属普通股股东净利润 ÷ 期初期末平均普通股权益（排除优先股，即 ROAE / ROTCE）」。";
+  const ordinaryBasis = bankOrdinaryBasis?.excludesPreferenceAndPerpetual
+    ? bankOrdinaryBasis
+    : undefined;
+  const usesExactOrdinaryEquity = Boolean(ordinaryBasis);
+  const pbDenominator = ordinaryBasis?.endingOrdinaryEquity ?? stockholdersEquity;
+  const pb = marketCap && pbDenominator && pbDenominator > 0
+    ? marketCap / pbDenominator
+    : null;
+  const actualPb = pb !== null && !ordinaryBasis ? round2(pb) : pb;
 
-  const actualPb =
-    marketCap && stockholdersEquity && stockholdersEquity > 0
-      ? round2(marketCap / stockholdersEquity)
-      : null;
+  const actualRoePct = ordinaryBasis
+    ? ordinaryBasis.averageOrdinaryEquity > 0
+      ? (ordinaryBasis.netProfitToOrdinaryShareholders / ordinaryBasis.averageOrdinaryEquity) * 100
+      : null
+    : ttmNetIncome !== null && stockholdersEquity && stockholdersEquity > 0
+    ? round1((ttmNetIncome / stockholdersEquity) * 100)
+    : null;
 
-  const actualRoePct =
-    ttmNetIncome !== null && stockholdersEquity && stockholdersEquity > 0
-      ? round1((ttmNetIncome / stockholdersEquity) * 100)
-      : null;
+  const roeBasisNote = ordinaryBasis?.basisNote ??
+    "教学近似值采用净利润 ÷ 期末股东权益。普通股口径应使用归属于普通股股东的净利润和期内平均普通股权益。";
 
   if (actualPb === null || costOfEquityPct <= perpetualGrowthPct + 0.5) {
     return {
       actualPb,
       actualRoePct,
+      officialReportedRoaePct:
+        bankOrdinaryBasis?.officialReportedRoaePct ?? null,
+      usesExactOrdinaryEquity,
       impliedSustainableRoePct: null,
       roeGapPct: null,
       costOfEquityPct,
       perpetualGrowthPct,
       roeBasisNote,
       interpretation:
-        "缺少核验后的股东权益或股权要求回报率不高于永续增速，暂无法计算 P/B 隐含 ROE。",
+        "缺少核验后的普通股权益或股权要求回报率不高于永续增速，暂无法计算 P/B 隐含 ROE。",
     };
   }
 
-  const impliedRoe = round1(
-    perpetualGrowthPct + actualPb * (costOfEquityPct - perpetualGrowthPct)
-  );
+  const impliedRoeUnrounded =
+    perpetualGrowthPct + actualPb * (costOfEquityPct - perpetualGrowthPct);
+  const impliedRoe = ordinaryBasis ? impliedRoeUnrounded : round1(impliedRoeUnrounded);
   const roeGapPct =
     actualRoePct !== null ? round1(impliedRoe - actualRoePct) : null;
+
+  const roeLabel = usesExactOrdinaryEquity
+    ? "期初期末平均普通股 ROE"
+    : "期末近似 ROE";
 
   const interpretation =
     roeGapPct !== null
       ? roeGapPct > 1
-        ? `当前 ${actualPb.toFixed(2)}× 市净率（P/B）隐含市场要求该行长期维持约 ${impliedRoe.toFixed(1)}% 的可持续 ROE，高于期末近似 ROE（${actualRoePct?.toFixed(1)}%）约 +${roeGapPct.toFixed(1)} 个百分点，说明价格计入了较高的盈利韧性或资本回报溢价。`
+        ? `当前 ${actualPb.toFixed(2)}× 市净率（P/B）隐含市场要求该行长期维持约 ${impliedRoe.toFixed(1)}% 的可持续 ROE，高于${roeLabel}（${actualRoePct?.toFixed(1)}%）约 +${roeGapPct.toFixed(1)} 个百分点，说明价格计入了较高的盈利韧性或资本回报溢价。`
         : roeGapPct < -1
-        ? `当前 ${actualPb.toFixed(2)}× 市净率（P/B）隐含的长期可持续 ROE 要求约 ${impliedRoe.toFixed(1)}%，低于期末近似 ROE（${actualRoePct?.toFixed(1)}%），说明市场正在对未来净息差回落或信贷周期拨备上升计入折价。`
-        : `当前 ${actualPb.toFixed(2)}× 市净率（P/B）隐含的长期 ROE 要求（${impliedRoe.toFixed(1)}%）与期末近似 ROE（${actualRoePct?.toFixed(1)}%）基本匹配，定价接近中性均衡区间。`
+        ? `当前 ${actualPb.toFixed(2)}× 市净率（P/B）隐含的长期可持续 ROE 要求约 ${impliedRoe.toFixed(1)}%，低于${roeLabel}（${actualRoePct?.toFixed(1)}%），说明市场正在对未来净息差承压或信贷周期拨备上升计入折价。`
+        : `当前 ${actualPb.toFixed(2)}× 市净率（P/B）隐含的长期 ROE 要求（${impliedRoe.toFixed(1)}%）与${roeLabel}（${actualRoePct?.toFixed(1)}%）基本匹配，定价接近中性均衡区间。`
       : `当前 ${actualPb.toFixed(2)}× 市净率（P/B）在股权要求回报率 ${costOfEquityPct.toFixed(1)}% 与永续增速 ${perpetualGrowthPct.toFixed(1)}% 下，隐含长期可持续 ROE 约为 ${impliedRoe.toFixed(1)}%。`;
 
   return {
     actualPb,
     actualRoePct,
+    officialReportedRoaePct: bankOrdinaryBasis?.officialReportedRoaePct ?? null,
+    usesExactOrdinaryEquity,
     impliedSustainableRoePct: impliedRoe,
     roeGapPct,
     costOfEquityPct,
@@ -759,6 +965,7 @@ export function buildSensitivityMatrix(params: {
   baseLeveredFcf: number;
   dilutedShares: number;
   currentPrice: number | null;
+  quoteToReportingFxRate?: number;
   requiredEquityReturnPct: number;
   assumedCagrPct: number;
   terminalMode: TerminalValueMode;
@@ -787,6 +994,7 @@ export function buildSensitivityMatrix(params: {
         perpetualGrowthPct: params.perpetualGrowthPct,
         dilutedShares: params.dilutedShares,
         currentPrice: params.currentPrice,
+        quoteToReportingFxRate: params.quoteToReportingFxRate ?? 1,
         years: 5,
       });
       return {
@@ -801,14 +1009,71 @@ export function buildSensitivityMatrix(params: {
   return { rowDiscountRates, colCagrRates, cells };
 }
 
+/**
+ * Resolves the verified quoteCurrency -> reportingCurrency FX rate.
+ * Returns null if quoteCurrency !== reportingCurrency and no valid FX rate exists.
+ */
+function resolveQuoteToReportingFx(inputs: ValuationRawInputs): {
+  fxRate: number | null;
+  mismatchBlocked: boolean;
+  reason: string | null;
+} {
+  const conv = inputs.currencyConversion;
+  const quoteCcy = inputs.quote.priceCurrency ?? conv?.quoteCurrency ?? inputs.currency;
+  const currenciesMatch = !conv ||
+    (conv.reportingCurrency === inputs.currency && conv.quoteCurrency === quoteCcy);
+  if (currenciesMatch && quoteCcy === inputs.currency) {
+    return { fxRate: 1, mismatchBlocked: false, reason: null };
+  }
+
+  if (
+    conv &&
+    currenciesMatch &&
+    conv.fxSource !== "identity" &&
+    conv.fxSource !== "unavailable" &&
+    conv.fxRate !== null &&
+    Number.isFinite(conv.fxRate) &&
+    conv.fxRate > 0
+  ) {
+    return { fxRate: conv.fxRate, mismatchBlocked: false, reason: null };
+  }
+
+  return {
+    fxRate: null,
+    mismatchBlocked: true,
+    reason: `请核对报价与财报币种，并补齐从 ${conv?.quoteCurrency ?? quoteCcy} 到 ${inputs.currency} 的汇率。可以在上方输入人工演练汇率。`,
+  };
+}
+
+function valuationShareCount(inputs: ValuationRawInputs): number | null {
+  return inputs.shareStructure?.totalOrdinaryShares ??
+    inputs.directFacts.ordinarySharesAtPeriodEnd?.outstandingShares ??
+    inputs.directFacts.dilutedShares;
+}
+
 export function computeDerivedMetrics(
   inputs: ValuationRawInputs
 ): ValuationDerivedMetrics {
   const f = inputs.directFacts;
   const price = inputs.quote.price;
+  const validPrice = price !== null && Number.isFinite(price) && price > 0;
+  const fx = resolveQuoteToReportingFx(inputs);
 
+  const priceInReportingCurrency =
+    validPrice && fx.fxRate !== null
+      ? price * fx.fxRate
+      : null;
+
+  const annualCashFlow = f.annualCashFlowDetails;
   const ttmStandardFcf =
-    f.ttmOperatingCashFlow !== null && f.ttmCapex !== null
+    f.ttmOperatingCashFlow === null
+      ? null
+      : annualCashFlow
+      ? f.ttmOperatingCashFlow -
+        annualCashFlow.cashAssetPurchases -
+        annualCashFlow.leasePrincipalPaid -
+        annualCashFlow.interestPaid
+      : f.ttmCapex !== null
       ? f.ttmOperatingCashFlow - f.ttmCapex
       : null;
 
@@ -817,7 +1082,6 @@ export function computeDerivedMetrics(
       ? ttmStandardFcf - f.ttmSbc
       : null;
 
-  // Strictly avoid double-counting short-term investments if cashTag is already combined
   const cashResolved = resolveVerifiedCash({
     cashVal: f.cashAndEquivalents,
     cashTag: f.cashTag,
@@ -834,22 +1098,25 @@ export function computeDerivedMetrics(
   const netDebt =
     totalDebt !== null && totalCash !== null ? totalDebt - totalCash : null;
 
+  const shares = valuationShareCount(inputs);
+  const validShares = shares !== null && Number.isFinite(shares) && shares > 0;
+
   const marketCap =
-    price !== null &&
-    price > 0 &&
-    f.dilutedShares !== null &&
-    f.dilutedShares > 0
-      ? price * f.dilutedShares
+    priceInReportingCurrency !== null && validShares
+      ? priceInReportingCurrency * shares
       : null;
 
-  // Strict EV gate: ONLY compute EV when Market Cap, Total Cash, AND Total Debt are ALL verified!
-  // NEVER silently fall back to Market Cap when netDebt is missing.
+  const marketCapInQuoteCurrency =
+    validPrice && validShares
+      ? price * shares
+      : null;
+
   const evAvailable = marketCap !== null && netDebt !== null;
   const enterpriseValue = evAvailable ? marketCap + netDebt : null;
   const evUnavailableReason = evAvailable
     ? null
     : marketCap === null
-    ? "缺少有效市值，暂无法计算企业价值 EV。"
+    ? "缺少有效同币种市值，暂无法计算企业价值 EV。"
     : totalDebt === null
     ? "债务口径缺失，暂不估算 EV（绝不用市值静默冒充 EV）。"
     : "现金口径缺失，暂不估算 EV（绝不用市值静默冒充 EV）。";
@@ -859,17 +1126,21 @@ export function computeDerivedMetrics(
       ? round1(marketCap / f.ttmNetIncome)
       : null;
 
+  const equityForPb =
+    inputs.bankOrdinaryBasis?.endingOrdinaryEquity ?? f.stockholdersEquity;
+
   const pbRatio =
-    marketCap !== null &&
-    f.stockholdersEquity !== null &&
-    f.stockholdersEquity > 0
-      ? round2(marketCap / f.stockholdersEquity)
+    marketCap !== null && equityForPb !== null && equityForPb > 0
+      ? round2(marketCap / equityForPb)
       : null;
 
   const roeTtmPct =
-    f.ttmNetIncome !== null &&
-    f.stockholdersEquity !== null &&
-    f.stockholdersEquity > 0
+    inputs.bankOrdinaryBasis && inputs.bankOrdinaryBasis.averageOrdinaryEquity > 0
+      ? (inputs.bankOrdinaryBasis.netProfitToOrdinaryShareholders /
+          inputs.bankOrdinaryBasis.averageOrdinaryEquity) * 100
+      : f.ttmNetIncome !== null &&
+        f.stockholdersEquity !== null &&
+        f.stockholdersEquity > 0
       ? round1((f.ttmNetIncome / f.stockholdersEquity) * 100)
       : null;
 
@@ -899,12 +1170,14 @@ export function computeDerivedMetrics(
       : null;
 
   return {
+    priceInReportingCurrency,
     ttmStandardFcf,
     ttmOwnerFcfExSbc,
     totalCash,
     totalDebt,
     netDebt,
     marketCap,
+    marketCapInQuoteCurrency,
     enterpriseValue,
     evAvailable,
     evUnavailableReason,
@@ -921,6 +1194,7 @@ export function computeDerivedMetrics(
 
 /**
  * Master Gatekeeper + Deterministic Equity-Side Reverse Valuation Evaluator.
+ * Strictly enforces currency unification across USD / HKD / CNY markets.
  */
 export function evaluateValuation(
   inputs: ValuationRawInputs,
@@ -929,22 +1203,21 @@ export function evaluateValuation(
   const derived = computeDerivedMetrics(inputs);
   const f = inputs.directFacts;
   const isBank = inputs.businessModel === "银行与金融";
+  const fx = resolveQuoteToReportingFx(inputs);
+  const shares = valuationShareCount(inputs);
 
   const sbcAdjustedAvailable =
     f.ttmSbc !== null && derived.ttmOwnerFcfExSbc !== null;
   const sbcUnavailableReason = sbcAdjustedAvailable
     ? null
-    : "该标的未在 SEC XBRL 披露完整可核验的股权激励（SBC）口径，已禁用「扣 SBC 后」测算，绝不静默回退为标准 FCF。";
+    : "该标的未披露完整可核验的股权激励（SBC）口径，已禁用「扣 SBC 后」测算，绝不静默回退为标准 FCF。";
 
-  // Gate 1: Currency match check
-  if (
-    inputs.quote.priceCurrency &&
-    inputs.quote.priceCurrency !== inputs.currency
-  ) {
+  // Gate 1: Currency unification / FX verification check (NEVER mix HKD Market Cap with CNY FCF!)
+  if (fx.mismatchBlocked || fx.fxRate === null) {
     return {
       modelKind: "unverifiable",
       verifiable: false,
-      unverifiableReason: `报价币种（${inputs.quote.priceCurrency}）与 SEC 财报币种（${inputs.currency}）不一致，口径未核验前拒绝计算市值与估值。`,
+      unverifiableReason: fx.reason,
       bankGateNote: null,
       derived,
       sbcAdjustedAvailable: false,
@@ -961,13 +1234,13 @@ export function evaluateValuation(
     };
   }
 
-  // Gate 2: Diluted share count check
-  if (!f.dilutedShares || f.dilutedShares <= 0) {
+  // Gate 2: Diluted / ordinary share count check
+  if (shares === null || !Number.isFinite(shares) || shares <= 0) {
     return {
       modelKind: "unverifiable",
       verifiable: false,
       unverifiableReason:
-        "未在 SEC 官方 XBRL 中核验到最新稀释股本，无法可靠换算股权总市值。",
+        "未在官方财报中核验到最新股本，无法可靠换算股权总市值。",
       bankGateNote: null,
       derived,
       sbcAdjustedAvailable: false,
@@ -985,14 +1258,14 @@ export function evaluateValuation(
   }
 
   // Gate 3: Price availability check
-  if (!inputs.quote.price || inputs.quote.price <= 0) {
+  if (!inputs.quote.price || !Number.isFinite(inputs.quote.price) || inputs.quote.price <= 0) {
     return {
       modelKind: isBank ? "bank_pb_roe" : "unverifiable",
       verifiable: false,
       unverifiableReason:
         "未能拉取到可核验的实时市场报价（Yahoo Finance 临时超时或不可用），你可以在下方输入“手动演练股价”继续课堂测算。",
       bankGateNote: isBank
-        ? "银行股严禁套用工业企业自由现金流（FCF）反向 DCF，输入演练价后将自动切换为市净率（P/B）与期末近似 ROE 教学模型。"
+        ? "银行股严禁套用工业企业自由现金流（FCF）反向 DCF，输入演练价后将自动切换为市净率（P/B）与 ROE 隐含反推模型。"
         : null,
       derived,
       sbcAdjustedAvailable: false,
@@ -1015,6 +1288,7 @@ export function evaluateValuation(
       marketCap: derived.marketCap,
       stockholdersEquity: f.stockholdersEquity,
       ttmNetIncome: f.ttmNetIncome,
+      bankOrdinaryBasis: inputs.bankOrdinaryBasis,
       costOfEquityPct: assumptions.discountRatePct,
       perpetualGrowthPct: assumptions.perpetualGrowthPct,
     });
@@ -1028,10 +1302,11 @@ export function evaluateValuation(
       unverifiableReason: verifiable
         ? null
         : !f.flowPeriodValid
-        ? f.flowFallbackNote || "缺少连续 4 季 TTM 或完整 10-K 年报利润口径。"
+        ? f.flowFallbackNote || "缺少连续 4 季 TTM 或完整年报利润口径。"
         : "缺少可核验的股东权益数据或要求回报率设置过低，暂无法完成银行 P/B × ROE 隐含反推。",
-      bankGateNote:
-        "银行的存款与贷款本身就是“经营库存与原材料”，经营现金流会随存取款与放贷规模剧烈摆动，因此严禁对银行股套用工业企业 FCF 反向 DCF。本实验室对银行股采用「市净率 P/B = (ROE − g) / (Ke − g)」反向推导（注：此处采用期末股东权益近似 ROE 作为教学参考；正式银行估值应采用归属普通股股东净利润 ÷ 期初期末平均普通股权益，剔除优先股）。",
+      bankGateNote: inputs.bankOrdinaryBasis?.excludesPreferenceAndPerpetual
+        ? "银行的存款与贷款本身就是“经营库存与原材料”，严禁套用工业企业 FCF 反向 DCF。本标的已严格按年报合并 A+H 普通股总股本并剔除优先股与永续债，采用「归属普通股股东净利润 ÷ 期初期末平均普通股权益」核验真实 ROE，并按 P/B = (ROE − g) / (Ke − g) 反推隐含长期 ROE。"
+        : "银行的存款与贷款本身就是“经营库存与原材料”，严禁对银行股套用工业企业 FCF 反向 DCF。本实验室对银行股采用「市净率 P/B = (ROE − g) / (Ke − g)」反向推导（注：此处采用期末股东权益近似 ROE 作为教学参考；正式银行估值应采用归属普通股股东净利润 ÷ 期初期末平均普通股权益，剔除优先股）。",
       derived,
       sbcAdjustedAvailable: false,
       sbcUnavailableReason: "银行股采用 P/B × ROE 模型，不适用 FCF − SBC 口径。",
@@ -1047,14 +1322,14 @@ export function evaluateValuation(
     };
   }
 
-  // Gate 5: Strict flow period validity (consecutive 4Q TTM or verified 10-K FY)
+  // Gate 5: Strict flow period validity (consecutive 4Q TTM or verified full annual report)
   if (!f.flowPeriodValid || derived.marketCap === null) {
     return {
       modelKind: "unverifiable",
       verifiable: false,
       unverifiableReason:
         f.flowFallbackNote ||
-        "最近 4 条单季数据不连续且未核验到最新完整 10-K 年报，拒绝拼凑 TTM 强算反向 DCF。",
+        "最近 4 条单季数据不连续且未核验到最新完整年报，拒绝拼凑 TTM 强算反向 DCF。",
       bankGateNote: null,
       derived,
       sbcAdjustedAvailable: false,
@@ -1071,7 +1346,7 @@ export function evaluateValuation(
     };
   }
 
-  // Equity-side Reverse DCF: match Levered FCF strictly against Market Cap with Required Return on Equity (r_e)
+  // Equity-side Reverse DCF: strictly match Levered FCF to reporting-currency Market Cap with r_e
   const targetMarketCap = derived.marketCap;
 
   const reverseStandardFcf =
@@ -1087,7 +1362,6 @@ export function evaluateValuation(
         })
       : null;
 
-  // NEVER compute or fabricate sbcAdjusted when SBC is missing!
   const reverseOwnerFcfExSbc = sbcAdjustedAvailable
     ? solveImpliedFiveYearCagr({
         targetMarketCap,
@@ -1112,7 +1386,6 @@ export function evaluateValuation(
         )
       : null;
 
-  // NEVER silently fall back to standard_fcf when caller explicitly selected owner_fcf_ex_sbc but SBC is missing!
   const activeBaseFcf =
     assumptions.cashFlowBasis === "owner_fcf_ex_sbc"
       ? sbcAdjustedAvailable
@@ -1136,8 +1409,9 @@ export function evaluateValuation(
           terminalMode: assumptions.terminalMode,
           exitMultiple: assumptions.exitMultiple,
           perpetualGrowthPct: assumptions.perpetualGrowthPct,
-          dilutedShares: f.dilutedShares,
+          dilutedShares: shares,
           currentPrice: inputs.quote.price,
+          quoteToReportingFxRate: fx.fxRate,
           years: assumptions.projectionYears ?? 5,
         })
       : null;
@@ -1146,8 +1420,9 @@ export function evaluateValuation(
     activeBaseFcf !== null && activeBaseFcf > 0
       ? buildSensitivityMatrix({
           baseLeveredFcf: activeBaseFcf,
-          dilutedShares: f.dilutedShares,
+          dilutedShares: shares,
           currentPrice: inputs.quote.price,
+          quoteToReportingFxRate: fx.fxRate,
           requiredEquityReturnPct: assumptions.discountRatePct,
           assumedCagrPct: assumptions.assumedCagrPct,
           terminalMode: assumptions.terminalMode,
