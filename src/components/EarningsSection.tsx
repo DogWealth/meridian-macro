@@ -137,7 +137,7 @@ export function EarningsSection({
       const data = (await res.json()) as SecFullFilingSnapshot;
       setStarterFiling(data);
     } catch {
-      setStarterError("暂时未能加载英伟达（NVDA）官方 10-K 年报原表，请稍后刷新重试。");
+      setStarterError("暂未加载到英伟达（NVDA）10-K 年报原表，请稍后刷新重试。");
     } finally {
       setStarterLoading(false);
     }
@@ -164,7 +164,7 @@ export function EarningsSection({
         setLibraryFiling(data);
       } catch {
         setLibraryFilingError(
-          `暂时未能从 SEC EDGAR 拉取 ${ticker} 的官方审计原表，请稍后重试。`
+          `暂未获取到 ${ticker} 的 SEC 官方年报，请稍后重试。`
         );
       } finally {
         setLibraryFilingLoading(false);
@@ -187,7 +187,7 @@ export function EarningsSection({
       setLiveSnapshot(data);
     } catch {
       setLiveError(
-        `暂时未能拉取 ${ticker} 的 6 季趋势数据，请稍后重试。`
+        `暂未获取到 ${ticker} 的近 6 季财务趋势，请稍后重试。`
       );
     } finally {
       setLiveLoading(false);
@@ -261,7 +261,7 @@ export function EarningsSection({
       <header className="flex flex-col gap-4 border-b border-rule pb-7 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <div className="text-[13px] text-muted">
-            零基础跟读真实年报 · SEC 官方审计原表 · 每日 18:30 双 AI 财报课
+            跟读官方审计年报，每日 18:30 精解一家上市公司
           </div>
           <h1 className="font-editorial mt-2 text-[30px] font-bold leading-[1.2] text-ink sm:text-[40px]">
             财报精读
@@ -298,7 +298,7 @@ export function EarningsSection({
               }`}
             >
               <FileSpreadsheet className="h-4 w-4" />
-              完整财报库（12家）
+              完整财报库（12 家）
             </button>
             <button
               type="button"
@@ -389,7 +389,7 @@ export function EarningsSection({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-brand/40 bg-brand-wash px-4 py-3 text-[13.5px]">
               <div className="flex items-center gap-2 font-medium text-brand">
                 <FileSearch className="h-4 w-4 shrink-0" />
-                正在核验《每日精读课 · {verifyContext.companyName}（{verifyContext.ticker}）》对应官方原表，关键科目已高亮标注
+                正在核验《{verifyContext.companyName}（{verifyContext.ticker}）》官方原表，关键科目已为你高亮。
               </div>
               <button
                 type="button"
@@ -410,7 +410,7 @@ export function EarningsSection({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="text-[13px] font-semibold text-brand">
-                  SEC EDGAR 官方 10-K / 10-Q 完整财报库 · 12 家标杆覆盖 6 大商业模式
+                  SEC 官方财报库 · 12 家公司覆盖 6 种商业模式
                 </div>
                 <p className="mt-1 text-[13.5px] leading-[1.6] text-muted">
                   任选一家公司，直接在站内阅读经审计的完整三张表、附注目录，或切换到 6 季三联趋势图对比毛利率与自由现金流。
@@ -703,7 +703,7 @@ export function EarningsSection({
                                 latestReportQuarter.freeCashFlow,
                                 activeReport.currency
                               ),
-                              note: "下方已为你自动定位并高亮本期官方现金流量表的输入行，你可以亲自对照原始申报数字复算！",
+                              note: "下方已自动定位并高亮本期现金流量表中的对应科目，你可以直接对照原始数字复算。",
                               isDerived: true,
                             }
                           : null
@@ -729,7 +729,7 @@ export function EarningsSection({
               <section className="space-y-6">
                 <div className="flex items-center gap-2 text-[13px] font-semibold tracking-wide text-brand">
                   <Building2 className="h-4 w-4" />
-                  第一层 · 新手 3 分钟财报扫盲（点击每张表卡片可直接进原表对照）
+                  第一层 · 3 分钟读懂本期财报（点击卡片可直达原表核对）
                 </div>
 
                 {/* Core Opening Question */}
@@ -864,7 +864,7 @@ export function EarningsSection({
                         {c.lifeAnalogy}
                       </div>
                       <div className="rounded-[6px] bg-caution-wash px-3.5 py-2.5 text-[13px] leading-[1.65] text-caution">
-                        <span className="font-semibold">新手常见坑：</span>
+                        <span className="font-semibold">常见误区：</span>
                         {c.beginnerTrap}
                       </div>
                     </article>
@@ -874,7 +874,7 @@ export function EarningsSection({
                 {/* 3-Minute Interactive Quick Quiz */}
                 <div className="rounded-[10px] border border-brand/40 bg-surface p-5 sm:p-6">
                   <div className="text-[12.5px] font-semibold text-brand">
-                    3 分钟扫盲自检（选一个答案，检验三张表联动直觉）
+                    随堂自检（选出你的判断，检验三张表联动直觉）
                   </div>
                   <p className="mt-2 text-[16px] font-semibold text-ink">
                     {activeReport.beginnerLayer.quickQuiz.question}
@@ -916,7 +916,7 @@ export function EarningsSection({
                         <strong>
                           {quizChoice ===
                           activeReport.beginnerLayer.quickQuiz.correctIndex
-                            ? "答对了！"
+                            ? "回答正确。"
                             : "再核对一下思路："}
                         </strong>
                         {activeReport.beginnerLayer.quickQuiz.explanation}
@@ -931,10 +931,10 @@ export function EarningsSection({
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <div className="text-[13px] font-semibold tracking-wide text-brand">
-                      第二层 · 进阶财报深挖与 Gemini × GPT 独立审辩
+                      第二层 · 深度拆解与双模型审辩
                     </div>
                     <h3 className="font-editorial mt-1 text-[23px] font-bold text-ink sm:text-[27px]">
-                      多季财务三联图、盈利含金量与红旗排雷
+                      财务趋势、盈利质量与风险排查
                     </h3>
                   </div>
                   <button
@@ -1048,7 +1048,7 @@ export function EarningsSection({
                     <div className="space-y-3">
                       <div className="flex items-center gap-2 text-[14px] font-semibold text-ink">
                         <ShieldAlert className="h-4 w-4 text-caution" />
-                        财报质量与红旗排雷清单
+                        财报质量与风险排查
                       </div>
                       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                         {activeReport.deepDive.redFlags.map((rf) => (
@@ -1080,7 +1080,7 @@ export function EarningsSection({
                     {activeReport.debate.length > 0 && (
                       <div className="space-y-4 border-t border-rule pt-6">
                         <div className="text-[13px] font-semibold tracking-wide text-brand">
-                          背靠背双 AI 财报审辩（Gemini 拆解 vs GPT-6.2 Sol Max 排雷质疑）
+                          双模型背靠背审辩（Gemini 拆解 vs GPT 质疑）
                         </div>
                         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
                           {activeReport.debate.map((d) => {
@@ -1118,7 +1118,7 @@ export function EarningsSection({
                                   ))}
                                 </ul>
                                 <div className="rounded-[6px] bg-caution-wash px-3.5 py-2.5 text-[13.5px] leading-[1.65] text-caution">
-                                  <strong>最强反证 / 证伪点：</strong>
+                                  <strong>最强反证：</strong>
                                   {d.strongestCounterEvidence}
                                 </div>
                                 <div className="text-[13px] text-muted">
@@ -1134,7 +1134,7 @@ export function EarningsSection({
 
                         <div className="rounded-[10px] border border-rule bg-inset p-5">
                           <div className="text-[13px] font-semibold text-brand">
-                            核心分歧聚焦：{activeReport.coreDivergence.topic}
+                            核心分歧：{activeReport.coreDivergence.topic}
                           </div>
                           <div className="mt-3 grid grid-cols-1 gap-4 text-[14px] leading-[1.7] md:grid-cols-2">
                             <div>
@@ -1155,7 +1155,7 @@ export function EarningsSection({
                             </div>
                           </div>
                           <div className="mt-3 border-t border-rule pt-3 text-[13.5px] text-ink">
-                            <strong>下季决胜核验指标：</strong>
+                            <strong>下季关键验证指标：</strong>
                             {activeReport.coreDivergence.decidingMetricNextQuarter}
                           </div>
                         </div>

@@ -27,18 +27,18 @@ const FRESHNESS_META: Record<
   { label: string; shortTag: string; badgeCls: string }
 > = {
   live: {
-    label: "实时原口径",
+    label: "官方实时",
     shortTag: "实时",
     badgeCls: "bg-brand-wash text-brand",
   },
   cached: {
-    label: "6h 缓存",
+    label: "6 小时缓存",
     shortTag: "缓存",
     badgeCls: "bg-inset text-muted",
   },
   fallback_reference: {
-    label: "参考锚/降级",
-    shortTag: "锚/降级",
+    label: "参考基准",
+    shortTag: "参考",
     badgeCls: "bg-caution-wash text-caution",
   },
 };
@@ -69,7 +69,7 @@ export function MacroPulseStrip({ onOpenWorldLedger }: MacroPulseStripProps) {
         error?: string;
       };
       if (!data.snapshot) {
-        throw new Error(data.error || "未能获取慢变量快照");
+        throw new Error(data.error || "暂未获取到宏观数据");
       }
       setSnapshot(data.snapshot);
       setSelectedMetric((prev) => {
@@ -82,7 +82,7 @@ export function MacroPulseStrip({ onOpenWorldLedger }: MacroPulseStripProps) {
       });
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "慢变量快照暂时不可达"
+        err instanceof Error ? err.message : "暂未连上官方数据源"
       );
     } finally {
       setLoading(false);
@@ -117,21 +117,21 @@ export function MacroPulseStrip({ onOpenWorldLedger }: MacroPulseStripProps) {
 
   return (
     <section
-      aria-label="世界经济慢变量脉搏"
+      aria-label="世界经济慢变量"
       className="rounded-[10px] border border-rule bg-surface"
     >
       {/* Broadsheet Masthead Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-2 text-[12px]">
           <span className="font-editorial text-[14px] font-bold tracking-wide text-ink">
-            世界经济慢变量脉搏
+            世界经济慢变量
           </span>
           <span className="rounded bg-inset px-1.5 py-0.5 text-[11px] text-muted">
-            低频原口径 · 不拼凑伪温度计
+            官方低频原口径
           </span>
           {snapshot && (
             <span className="font-numeric text-[11.5px] text-muted">
-              {snapshot.fromCache ? "缓存快照" : "已同步"} ·{" "}
+              {snapshot.fromCache ? "近期缓存" : "刚刚更新"} ·{" "}
               {formatRelativeTime(snapshot.fetchedAt) || "刚刚"}
             </span>
           )}
@@ -145,12 +145,12 @@ export function MacroPulseStrip({ onOpenWorldLedger }: MacroPulseStripProps) {
           >
             {expandedAll ? (
               <>
-                收起为核心 4 锚
+                收起为 4 项核心指标
                 <ChevronUp className="h-3.5 w-3.5 text-muted" />
               </>
             ) : (
               <>
-                展开全部 {totalMetricCount} 项慢变量
+                展开全部 {totalMetricCount} 项
                 <ChevronDown className="h-3.5 w-3.5 text-muted" />
               </>
             )}
@@ -171,7 +171,7 @@ export function MacroPulseStrip({ onOpenWorldLedger }: MacroPulseStripProps) {
             type="button"
             onClick={() => void loadPulse(true)}
             disabled={loading || refreshing}
-            title="强制刷新慢变量数据（忽略 6 小时缓存）"
+            title="立即重新获取最新官方数据"
             className="inline-flex h-7 items-center gap-1 rounded-[5px] border border-rule bg-paper px-2 text-[11.5px] text-muted transition hover:bg-inset hover:text-ink disabled:opacity-50"
           >
             <RefreshCw
@@ -195,7 +195,7 @@ export function MacroPulseStrip({ onOpenWorldLedger }: MacroPulseStripProps) {
         ) : error && !snapshot ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] bg-caution-wash px-3.5 py-2.5 text-[12.5px] text-caution">
             <span>
-              慢变量脉搏暂时无法加载（{error}），已保持诚实降级不编造数字。
+              宏观指标暂未加载（{error}），请稍后刷新重试。
             </span>
             <button
               type="button"
@@ -386,25 +386,25 @@ export function MacroPulseStrip({ onOpenWorldLedger }: MacroPulseStripProps) {
 
                 <div className="mt-2.5 grid grid-cols-1 gap-2.5 border-t border-rule pt-2.5 md:grid-cols-2">
                   <div>
-                    <span className="font-semibold text-brand">原口径定义：</span>
+                    <span className="font-semibold text-brand">指标口径：</span>
                     <span className="text-ink">{selectedMetric.methodology}</span>
                   </div>
                   <div>
-                    <span className="font-semibold text-brand">慢变量作用：</span>
+                    <span className="font-semibold text-brand">宏观含义：</span>
                     <span className="text-ink">{selectedMetric.macroRole}</span>
                   </div>
                 </div>
 
                 {selectedMetric.unverifiableReason && (
                   <div className="mt-2.5 rounded-[6px] bg-caution-wash px-3 py-2 text-[12px] text-caution">
-                    <strong>数据诚实说明：</strong>
+                    <strong>数据说明：</strong>
                     {selectedMetric.unverifiableReason}
                   </div>
                 )}
 
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-rule pt-2.5 text-[12px]">
                   <span className="text-muted">
-                    官方/公开数据来源：{selectedMetric.sourceName}
+                    数据来源：{selectedMetric.sourceName}
                   </span>
                   <div className="flex items-center gap-3">
                     <a
@@ -413,7 +413,7 @@ export function MacroPulseStrip({ onOpenWorldLedger }: MacroPulseStripProps) {
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 font-medium text-brand hover:underline"
                     >
-                      打开原始溯源页面核验
+                      查看官方原始页面
                       <ExternalLink className="h-3.5 w-3.5" />
                     </a>
                     {onOpenWorldLedger && (
@@ -422,7 +422,7 @@ export function MacroPulseStrip({ onOpenWorldLedger }: MacroPulseStripProps) {
                         onClick={onOpenWorldLedger}
                         className="inline-flex items-center gap-1 font-medium text-ink hover:text-brand"
                       >
-                        在部门账本中追踪传导
+                        去部门账本看传导
                         <ArrowRight className="h-3.5 w-3.5" />
                       </button>
                     )}
@@ -433,11 +433,11 @@ export function MacroPulseStrip({ onOpenWorldLedger }: MacroPulseStripProps) {
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
               <span>
-                点击任意指标查看原口径、单位、频率与官方溯源链接。
+                点击任意指标，可查看口径说明与官方出处。
                 {expandedAll ? snapshot.editorialNote : ""}
               </span>
               {!expandedAll && (
-                <span>默认展示每组 1 个核心锚，点击右上按钮可展开全部 {totalMetricCount} 项</span>
+                <span>当前展示 4 项核心指标，点击右上角可展开全部 {totalMetricCount} 项</span>
               )}
             </div>
           </>

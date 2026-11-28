@@ -79,37 +79,37 @@ const ASSET_SLIDER_META: Array<{
   {
     key: "usEquityPct",
     label: "美股 / 发达权益",
-    roleHint: "长期增长引擎 · 外币敞口主力",
+    roleHint: "长期增长主力，也是主要外币敞口",
     barCls: "bg-brand",
   },
   {
     key: "cnHkEquityPct",
     label: "A 股 / 港股权益",
-    roleHint: "本土/离岸权益 · 估值周期分化",
+    roleHint: "本土与离岸权益，估值周期独立",
     barCls: "bg-gemini",
   },
   {
     key: "shortBondPct",
     label: "短债 / 存单 / 定存",
-    roleHint: "低久期稳定器（~1.5年）",
+    roleHint: "低久期稳定器（约 1.5 年）",
     barCls: "bg-control",
   },
   {
     key: "longBondPct",
     label: "长债（高久期利率债）",
-    roleHint: "衰退避险垫 · 惧通胀加息（~12年）",
+    roleHint: "衰退期避险垫，但怕高通胀加息（约 12 年）",
     barCls: "bg-gpt",
   },
   {
     key: "goldPct",
     label: "黄金",
-    roleHint: "滞胀与主权信用对冲",
+    roleHint: "对冲滞胀与主权信用波动",
     barCls: "bg-caution",
   },
   {
     key: "cashPct",
     label: "现金 / 货币基金",
-    roleHint: "再平衡弹药 · 长期跑输高通胀",
+    roleHint: "随时待命的再平衡弹药，长期跑输高通胀",
     barCls: "bg-inset border border-control",
   },
 ];
@@ -228,21 +228,21 @@ export function AllocationLabPanel({
         : "/api/macro/pulse";
       const res = await fetch(url, { cache: "no-store" });
       if (!res.ok) {
-        throw new Error(`慢变量接口返回 HTTP ${res.status}`);
+        throw new Error(`宏观指标暂未响应（HTTP ${res.status}）`);
       }
       const data = (await res.json()) as {
         snapshot?: MacroPulseSnapshot | null;
         error?: string;
       };
       if (!data?.snapshot) {
-        throw new Error(data?.error || "暂未能获取慢变量快照");
+        throw new Error(data?.error || "暂未获取到宏观数据");
       }
       setPulseSnapshot(data.snapshot);
     } catch (err) {
       setPulseError(
         err instanceof Error
           ? err.message
-          : "慢变量接口暂时不可达（账本对照功能仍可正常使用）"
+          : "暂未连上官方数据源，但账本对照仍可正常使用"
       );
     } finally {
       setPulseLoading(false);
@@ -387,7 +387,7 @@ export function AllocationLabPanel({
         // Preserve nearTermObligationCurrency so real spending currency is never silently corrupted
       }));
       setCurrencySwitchHint(
-        `已按参考汇率 ${rate.toFixed(2)} 将总金融资产与月度支出换算为 ${nextCurrency}；1~3 年刚性支出仍保留原结算币种 ${input.nearTermObligationCurrency} 并自动折算预留。`
+        `已按 ${rate.toFixed(2)} 的参考汇率，将资产与月度支出换算为 ${nextCurrency}；1~3 年刚性支出保持 ${input.nearTermObligationCurrency} 原币种并自动折算预留。`
       );
     },
     [
@@ -426,7 +426,7 @@ export function AllocationLabPanel({
       baseCurrency: input.baseCurrency,
     };
     setSavedCharterMeta(() => record);
-    setSaveFeedback("已保存参数与纪律条款。解锁后会同步纪律条款。");
+    setSaveFeedback("参数与纪律条款已保存，解锁个人模式后将自动同步。");
     setTimeout(() => setSaveFeedback(null), 3000);
   }, [input, result.disciplineCharter.plainText, setSavedCharterMeta]);
 
@@ -452,7 +452,7 @@ export function AllocationLabPanel({
       longBond: Math.round(base.longBond * 0.85),
     });
     setRebalanceFeedback(
-      "已模拟「美股大涨 +32% 叠加长债回调 -15%」后的组合偏离，便于演练新增资金补缺口。"
+      "已模拟美股上涨 32%、长债回落 15% 后的仓位偏离，可直接演练如何用新增资金补齐缺口。"
     );
     setTimeout(() => setRebalanceFeedback(null), 3500);
   }, [result.balanceSheet.investableCapital, result.input.weights]);
@@ -491,7 +491,7 @@ export function AllocationLabPanel({
     };
     setRebalanceLogs((prev) => [entry, ...prev].slice(0, 50));
     setRebalanceReasonNote("");
-    setRebalanceFeedback("已记入再平衡台账。解锁后自动同步。");
+    setRebalanceFeedback("已记入执行台账，解锁个人模式后将自动同步。");
     setTimeout(() => setRebalanceFeedback(null), 3000);
   }, [
     nextCheckDate,
@@ -529,13 +529,13 @@ export function AllocationLabPanel({
       <header className="flex flex-col gap-4 border-b border-rule pb-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <div className="text-[13px] text-muted">
-            家庭资产负债表约束 × 大类资产压力测试 × 中美部门复式记账
+            家庭资产约束 · 大类资产压力测试 · 中美部门资金账本
           </div>
           <h1 className="font-editorial mt-1.5 text-[28px] font-bold leading-[1.2] text-ink sm:text-[36px]">
             配置沙盘与世界经济账本
           </h1>
           <p className="reading-measure mt-2.5 text-[15px] leading-[1.75] text-muted">
-            先从家庭现金流与支出期限守住安全垫，再把宏观看法落回可验证的大类敞口与中美部门资金循环。
+            先按家庭现金流与支出期限守住安全垫，再通过压力测试和中美部门账本，把宏观看法落到具体的资产配置上。
           </p>
         </div>
 
@@ -574,7 +574,7 @@ export function AllocationLabPanel({
           <section className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[13px] font-semibold text-ink">
-                教学情景模板（一键切换典型家庭约束）
+                典型家庭情景模板
               </span>
               <button
                 type="button"
@@ -739,7 +739,7 @@ export function AllocationLabPanel({
                 <div className="rounded-[8px] border border-rule bg-inset/70 p-3.5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-ink text-[13px]">
-                      1~3 年内刚性大额支出（强制匹配现金/短债）
+                      1~3 年刚性大额支出（须用现金或短债锁定）
                     </span>
                     <select
                       aria-label="刚性支出结算币种"
@@ -804,7 +804,7 @@ export function AllocationLabPanel({
               <div className="space-y-2.5 border-t border-rule pt-4">
                 <div className="flex items-center justify-between text-[12.5px]">
                   <span className="font-semibold text-ink">
-                    资金分层瀑布（先安全垫，后可投资）
+                    资金分层（先留安全垫，再算可投资金）
                   </span>
                   <span className="font-numeric text-muted">
                     可投资金占比 {bs.investablePctOfTotal.toFixed(1)}%
@@ -886,10 +886,10 @@ export function AllocationLabPanel({
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule pb-3">
                 <div>
                   <div className="text-[11.5px] font-semibold tracking-wide text-brand">
-                    第二步 · 剩余可投资资金配置、外币敞口与费率
+                    第二步 · 可投资金配比、汇率敞口与费率
                   </div>
                   <h2 className="font-editorial text-[19px] font-bold text-ink">
-                    大类资产配比（针对 ③ 可投资金）
+                    大类资产配比
                   </h2>
                 </div>
                 <div className="flex items-center gap-2">
@@ -1010,7 +1010,7 @@ export function AllocationLabPanel({
                 <div className="rounded-[8px] bg-inset p-3 space-y-1.5">
                   <div className="flex items-center justify-between text-[12.5px]">
                     <span className="font-semibold text-ink">
-                      单情景期末估算亏损容忍线
+                      单情景最大亏损容忍线
                     </span>
                     <span className="font-numeric font-bold text-caution">
                       -{input.maxDrawdownTolerancePct.toFixed(0)}%
@@ -1030,7 +1030,7 @@ export function AllocationLabPanel({
                     className="w-full accent-[var(--dd-brand)]"
                   />
                   <div className="font-numeric text-[10.5px] text-muted">
-                    教学情景期末损益（非历史路径峰谷最大回撤）· 权益 {bs.totalEquityPctOfTotal.toFixed(0)}%
+                    教学情景期末估算 · 总权益占比 {bs.totalEquityPctOfTotal.toFixed(0)}%
                   </div>
                 </div>
               </div>
@@ -1089,7 +1089,7 @@ export function AllocationLabPanel({
                 </h2>
               </div>
               <div className="rounded-[6px] border border-caution/30 bg-caution-wash px-3 py-1.5 text-[12px] text-caution">
-                口径说明：下方展示「单情景期末估算损益（教学情景，非历史路径峰谷最大回撤）」，绝非未来收益预测。
+                口径说明：以下为教学情景下的期末估算损益，并非历史峰谷回撤，也不构成收益预测。
               </div>
             </div>
 
@@ -1112,7 +1112,7 @@ export function AllocationLabPanel({
               <div>
                 <div className="flex items-center gap-1.5 text-[12px] font-semibold tracking-wide text-brand">
                   <History className="h-3.5 w-3.5" />
-                  真实历史危机路径回放 · 检验峰谷最大回撤与同期汇率效应
+                  历史危机回放 · 检验最大回撤与汇率影响
                 </div>
                 <h2 className="font-editorial mt-1 text-[22px] font-bold text-ink">
                   {regimeReplay.regime.title}
@@ -1531,7 +1531,7 @@ export function AllocationLabPanel({
 
               <label className="space-y-1.5 md:col-span-3">
                 <span className="text-[12.5px] font-semibold text-ink">
-                  允许空仓 / 提高现金比例的客观条件（提前写死，防止盘中拍脑袋）
+                  允许提高现金比例的客观条件（提前写清，避免盘中情绪化操作）
                 </span>
                 <textarea
                   rows={2}
@@ -1593,7 +1593,7 @@ export function AllocationLabPanel({
                   月度投入与偏离再平衡执行台账
                 </h2>
                 <p className="mt-1 text-[13.5px] text-muted">
-                  填入当前各类资产实际市值与本月新增储蓄，优先用新增资金补齐低配缺口（最小化卖出税费与滑点摩擦），并留存可回溯的执行决策台账。
+                  填入各类资产当前市值与本月新增储蓄，系统会优先用新钱补齐低配仓位，减少不必要的卖出摩擦，并留存执行记录。
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1790,7 +1790,7 @@ export function AllocationLabPanel({
             {/* Record Execution Decision to REBALANCE_LOGS_STORAGE_KEY */}
             <div className="rounded-[8px] border border-rule bg-inset/70 p-4 space-y-3">
               <div className="text-[13px] font-semibold text-ink">
-                记入个人再平衡执行台账（持久化至本机与云端同步字段）
+                记入个人再平衡台账
               </div>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
                 <div className="space-y-1">
@@ -1822,7 +1822,7 @@ export function AllocationLabPanel({
 
                 <label className="space-y-1 md:col-span-2">
                   <span className="text-[11.5px] font-medium text-muted">
-                    原因备注（为什么执行或暂缓？写下当时客观依据）
+                    操作备注（记下执行或暂缓的客观理由）
                   </span>
                   <input
                     type="text"
@@ -1926,10 +1926,10 @@ export function AllocationLabPanel({
           <section className="space-y-5">
             <div className="space-y-1">
               <div className="text-[12px] font-semibold tracking-wide text-brand">
-                复式记账资金循环追踪 · 拒绝只听结论不看账本
+                复式记账视角 · 追踪资金的真实去向
               </div>
               <h2 className="font-editorial text-[24px] font-bold text-ink">
-                点选宏观冲击：看清谁的资产增、谁的负债增、钱流向哪儿
+                选择一项宏观冲击，看清各部门账本如何联动
               </h2>
             </div>
 
@@ -1978,7 +1978,7 @@ export function AllocationLabPanel({
               {/* Step-by-Step Money Flow Chain */}
               <div className="space-y-2.5">
                 <div className="text-[13px] font-semibold text-ink">
-                  一、资金流向链路（钱从哪个账户流向哪个账户）
+                  一、资金流向路径
                 </div>
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                   {activeShock.moneyFlowChain.map((flow) => (
@@ -2008,7 +2008,7 @@ export function AllocationLabPanel({
               {/* Double-Entry Accounting Table */}
               <div className="space-y-2.5">
                 <div className="text-[13px] font-semibold text-ink">
-                  二、部门复式记账变动表（资产端 vs 负债端）
+                  二、各部门资产负债变动
                 </div>
                 <div className="overflow-x-auto rounded-[8px] border border-rule">
                   <table className="w-full min-w-[680px] border-collapse text-left text-[13px] leading-[1.6]">
@@ -2098,7 +2098,7 @@ export function AllocationLabPanel({
                 <div className="flex items-start gap-2.5">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                   <div>
-                    <strong>何时教科书传导会失效？</strong>
+                    <strong>这套传导何时失效？</strong>
                     <p className="mt-1 text-ink/90">
                       {activeShock.counterExampleBoundary}
                     </p>
@@ -2110,11 +2110,11 @@ export function AllocationLabPanel({
               <div className="space-y-2 border-t border-rule pt-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
                   <span className="font-semibold text-ink">
-                    三、当前可核验慢变量对照（对应本冲击的官方观察锚）
+                    三、对应宏观指标对照
                   </span>
                   <div className="flex items-center gap-2">
                     {pulseLoading && (
-                      <span className="text-muted">同步慢变量数据中…</span>
+                      <span className="text-muted">正在获取数据…</span>
                     )}
                     {pulseError && (
                       <button
@@ -2123,7 +2123,7 @@ export function AllocationLabPanel({
                         disabled={pulseLoading}
                         className="rounded border border-caution/40 bg-caution-wash px-2 py-0.5 text-[11.5px] font-medium text-caution hover:bg-paper"
                       >
-                        重试同步慢变量
+                        重新获取
                       </button>
                     )}
                   </div>
@@ -2131,7 +2131,7 @@ export function AllocationLabPanel({
 
                 {pulseError && !pulseSnapshot ? (
                   <div className="rounded-[6px] border border-caution/30 bg-caution-wash px-3.5 py-2.5 text-[12.5px] text-caution">
-                    慢变量上游暂不可用（{pulseError}）。已停止自动重试以保护连接，上方部门复式记账模型仍可完整使用；可点击「重试同步慢变量」手动刷新。
+                    暂未获取到官方宏观指标（{pulseError}），不影响上方账本推演。可稍后点击「重新获取」刷新数据。
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
@@ -2144,8 +2144,8 @@ export function AllocationLabPanel({
                             className="rounded-[6px] border border-rule bg-paper px-3 py-2 text-[12px] text-muted"
                           >
                             {pulseLoading
-                              ? `指标 ${metricId} 加载中…`
-                              : `指标 ${metricId} 暂未返回`}
+                              ? "正在获取数据…"
+                              : "暂未返回数据"}
                           </div>
                         );
                       }
@@ -2186,7 +2186,7 @@ export function AllocationLabPanel({
             <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
               <div>
                 <div className="text-[12px] font-semibold tracking-wide text-brand">
-                  量化复式记账对账实验室 · 真实金额 × 交易对手 × 自动配平检验
+                  量化复式记账 · 金额、对手方与自动配平
                 </div>
                 <h2 className="font-editorial mt-1 text-[23px] font-bold text-ink">
                   中美部门资产负债表量化分录对照
@@ -2260,9 +2260,9 @@ export function AllocationLabPanel({
               <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
                 <span className="inline-flex items-center gap-1.5">
                   <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  程序自动配平校验：
+                  复式配平校验：
                   {activeQuantReconciliation.isFullyReconciled
-                    ? "全部部门与跨部门对手方严格配平"
+                    ? "各部门及对手方严格配平"
                     : "检测到对账差异"}
                 </span>
                 <span className="font-numeric text-[12px]">
@@ -2274,7 +2274,7 @@ export function AllocationLabPanel({
                   逐部门检验 Δ资产 = Δ负债 + Δ净值：
                   <strong>
                     {activeQuantReconciliation.allSectorsBalanced
-                      ? "4/4 差额 === 0"
+                      ? "全部配平（差额为 0）"
                       : "异常"}
                   </strong>
                 </span>
@@ -2441,7 +2441,7 @@ export function AllocationLabPanel({
                     中美六部门资产负债表结构总对照
                   </span>
                   <span className="ml-2 hidden text-[12.5px] text-muted sm:inline">
-                    （为什么同一政策在美国与中国传导效果不同？）
+                    （为何同一项政策，在中美两国传导效果迥异）
                   </span>
                 </div>
               </div>

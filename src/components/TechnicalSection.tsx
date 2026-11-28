@@ -474,16 +474,16 @@ export function TechnicalSection({
       <header className="flex flex-col gap-4 border-b border-rule pb-7 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <div className="text-[13px] text-muted">
-            PA 价格行为 × ICT 机构流动性 × 订单流微观本质
+            价格行为（PA）· 机构流动性（ICT）· 微观订单流
             {mtfFetchedAt
-              ? ` · 多周期行情同步于 ${formatRelativeTime(mtfFetchedAt)}`
+              ? ` · 行情更新于 ${formatRelativeTime(mtfFetchedAt)}`
               : ""}
           </div>
           <h1 className="font-editorial mt-2 text-[30px] font-bold leading-[1.2] text-ink sm:text-[40px]">
             盘面技析
           </h1>
           <p className="reading-measure mt-3 text-[16px] leading-[1.75] text-muted">
-            告别浅层指标堆砌：用<strong>四级多周期互动 K 线</strong>、<strong>无未来函数规则标注</strong>与<strong>实时盘口/足迹实验室</strong>，看穿不同流派背后的同一个市场本质。
+            跳出孤立指标的堆砌。通过<strong>四周期联动 K 线</strong>、<strong>严格无未来函数的结构标注</strong>与<strong>实时盘口观察</strong>，看清不同流派背后的同一个市场机制。
           </p>
         </div>
 
@@ -543,10 +543,10 @@ export function TechnicalSection({
             <BookOpen className="h-4 w-4 text-brand" />
             <div>
               <span className="text-[15px] font-semibold text-ink">
-                新手必读：PA、ICT、订单流为什么其实在讲同一件事？
+                读图入门：PA、ICT 与订单流为何在讲同一件事？
               </span>
               <span className="ml-2 hidden text-[13px] text-muted sm:inline">
-                （展开查看四问统一本质对照表）
+                （展开查看四维对照表）
               </span>
             </div>
           </div>
@@ -561,7 +561,7 @@ export function TechnicalSection({
           <div className="space-y-4 border-t border-rule px-5 py-5">
             <p className="reading-measure text-[15px] leading-[1.75] text-ink">
               <strong>第一性原理：</strong>
-              每笔成交都有等量的买方与卖方。价格短期能推进多远，只取决于<strong>主动市价单有多急着成交 × 对手限价盘口有多厚（以及被吃掉后是补单还是撤单）</strong>。PA 和 ICT 经常是在给同一组 K 线起不同名字；订单流则是把 K 线内部拆开看逐价主动成交与盘口深度。
+              每一笔成交，买方与卖方数量永远相等。价格短期能走多远，取决于两个力量：<strong>主动市价单有多急于成交</strong>，以及<strong>对手方限价挂单有多厚、被消化后是继续补单还是撤单</strong>。PA 与 ICT 常常只是给同一组 K 线起了不同名字，订单流则把 K 线拆开，直接观察逐价成交与盘口深度。
             </p>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] border-collapse text-left text-[13.5px] leading-[1.65]">
@@ -580,7 +580,7 @@ export function TechnicalSection({
                     </td>
                     <td className="py-3 px-3">前高/前低/箱体边界（曾转向处）</td>
                     <td className="py-3 px-3">
-                      等高/等低（EQH/EQL）候选流动性池（聚集止损与突破单）
+                      等高或等低位（EQH / EQL），通常聚集止损单与突破单
                     </td>
                     <td className="py-3 pl-3">
                       盘口可见的厚限价挂单墙（未触发的止损盘口不可见）
@@ -622,7 +622,7 @@ export function TechnicalSection({
                       周/日线定大区间，1H/15m 找入场与失效位
                     </td>
                     <td className="py-3 px-3">
-                      高周期 Premium/Discount 约束低周期；结合活跃时段
+                      以高周期溢价/折价区约束低周期，并结合活跃交易时段
                     </td>
                     <td className="py-3 pl-3">
                       脱离高周期关键位置的单根足迹 Delta 没有方向意义
@@ -648,7 +648,7 @@ export function TechnicalSection({
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2 text-[12px]">
                     <span className="rounded bg-brand px-2 py-0.5 font-semibold text-on-brand">
-                      今日双 AI 盘面深度复盘特写 · {briefing.technicalSpotlight.editionDate}
+                      今日双模型盘面特写 · {briefing.technicalSpotlight.editionDate}
                     </span>
                     <span className="font-numeric font-medium text-muted">
                       {briefing.technicalSpotlight.name}（{briefing.technicalSpotlight.symbol}）·{" "}
@@ -792,14 +792,14 @@ export function TechnicalSection({
           ) : !activeStudy || !activeTfAnalysis ? (
             <div className="rounded-[10px] bg-inset p-10 text-center">
               <p className="font-editorial text-[20px] font-semibold text-ink">
-                暂时未能拉取到多周期行情数据
+                暂未获取到多周期行情数据
               </p>
               <button
                 type="button"
                 onClick={onRefreshMtf}
                 className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-[6px] bg-brand px-5 text-[14px] font-medium text-on-brand"
               >
-                重新拉取多周期数据
+                重新获取
               </button>
             </div>
           ) : (
@@ -867,7 +867,7 @@ export function TechnicalSection({
               <section className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-[13px] font-semibold text-ink">
-                    第一步：自上而下四周期联看（先看大周期箱体，再看小周期结构与确认）
+                    第一步 · 自上而下联看四周期（先定大周期区间，再看小周期结构）
                   </div>
                   <div className="text-[12px] text-muted">
                     {activeStudy.orderflowSourceNote}
@@ -1016,7 +1016,7 @@ export function TechnicalSection({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="space-y-0.5">
                         <div className="font-numeric text-[12px] font-semibold text-brand">
-                          逐根盲测模式（严格无未来函数 · 先锁首答再揭晓）· 当前进度{" "}
+                          逐根盲测模式（先锁首答，再逐根揭晓）· 进度{" "}
                           {revealedBarCount} / {totalRevealBars} 根
                         </div>
                         <div className="text-[16px] font-semibold text-ink">
@@ -1117,14 +1117,14 @@ export function TechnicalSection({
                         disabled={isFirstAnswerLocked}
                         value={userInvalidationNote}
                         onChange={(e) => setUserInvalidationNote(e.target.value)}
-                        placeholder="写一句你的「失效条件」（例如：实体收破哪一价位说明我看错了）…"
+                        placeholder="写一句你的失效条件，例如实体收破哪一价位即说明看错…"
                         className="h-10 flex-1 rounded-[6px] border border-control bg-surface px-3 text-[13.5px] text-ink placeholder:text-muted focus:border-brand focus:outline-none disabled:opacity-65"
                       />
                     </div>
 
                     {!isFirstAnswerLocked && (
                       <div className="text-[12px] text-muted">
-                        先在上方选择 A / B / C 方向判断（选填下方仓位与止损位），点击「锁定首答并开始揭晓」后才能逐根推进 K 线；锁定后首答不可篡改，避免事后诸葛亮。
+                        请先在上方选择方向判断，下方仓位与止损为选填项。点击「锁定首答并开始揭晓」后即可逐根推进 K 线；首答锁定后不可更改，以防事后修正记忆。
                       </div>
                     )}
 
@@ -1138,7 +1138,7 @@ export function TechnicalSection({
                         <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
                           <Scale className="h-3.5 w-3.5 text-brand" />
                           <span className="font-semibold text-ink">
-                            揭晓前置纪律：仓位、失效位与交易成本
+                            入场前纪律：仓位、止损与交易成本
                             {isFirstAnswerLocked ? "（已锁定）" : ""}
                           </span>
                           <span className="font-numeric text-[11.5px] text-muted">
@@ -1343,7 +1343,7 @@ export function TechnicalSection({
                             </div>
                           ) : (
                             <div className="text-[12px] text-muted">
-                              输入「止损失效价位」后，自动核算含双边滑点/手续费的反推仓位与计划止损预算（注：若后续发生开盘跳空穿仓，实际模拟亏损可能超过计划预算）。
+                              填入止损价位后，系统会自动核算计入双边摩擦后的建议仓位与计划亏损预算。若后续出现开盘跳空，实际模拟亏损可能超出预算。
                             </div>
                           )}
 
@@ -1362,7 +1362,7 @@ export function TechnicalSection({
                         <div className="space-y-1.5 text-[12.5px]">
                           <div className="flex items-center gap-1.5 font-semibold text-brand">
                             <Lock className="h-3.5 w-3.5" />
-                            <span>已锁定首答（揭晓期间不可篡改）</span>
+                            <span>已锁定首答</span>
                           </div>
                           <div className="text-ink">
                             方向判断：
@@ -1409,7 +1409,7 @@ export function TechnicalSection({
                             replayStopSimulation.plannedBudgetLossPct !== null ? (
                             <div className="rounded-[6px] bg-danger-wash px-3 py-2 text-[12px] leading-[1.6] text-danger">
                               <strong>
-                                发生开盘跳空穿仓，实际模拟亏损已超过计划止损预算（市价止损无法锁死跳空风险）！
+                                触发开盘跳空穿仓，模拟亏损已超出计划预算（市价止损无法规避跳空缺口）。
                               </strong>
                               <div className="font-numeric mt-0.5 text-ink">
                                 {replayStopSimulation.hitBarTime} 开盘价{" "}
@@ -1463,8 +1463,8 @@ export function TechnicalSection({
                           <span className="text-[13px] font-medium text-ink">
                             你锁定的首答（{BLIND_PICK_LABEL[lockedAnswer.pick]}）：
                             {lockedAnswer.pick === replayCase.expectedOutcome
-                              ? "与后续走势一致！"
-                              : "与后续演变不同——重点复盘失效条件为何重要"}
+                              ? "与后续走势一致"
+                              : "与后续走势不同，正好复盘失效条件的价值"}
                           </span>
                         </div>
                         <p className="text-[14.5px] leading-[1.7] text-ink">
@@ -1497,7 +1497,7 @@ export function TechnicalSection({
                               <span className="font-numeric">
                                 -{replayStopSimulation.plannedBudgetLossPct.toFixed(2)}%
                               </span>
-                              （市价止损无法锁死跳空风险；重大财报/宏观数据前应主动控仓而非盲信止损单）。
+                              。市价止损无法规避跳空缺口，重大财报或宏观数据公布前更应提前控仓。
                             </p>
                           ) : replayStopSimulation.status === "intrabar_stop" &&
                             replayStopSimulation.simulatedAccountLossPct !== null ? (
@@ -1511,7 +1511,7 @@ export function TechnicalSection({
                                 -{replayStopSimulation.simulatedAccountLossPct.toFixed(2)}%
                               </span>
                               （含常规双边成本 -
-                              {replayStopSimulation.simulatedCostDragPct?.toFixed(2)}%）。记住：该模拟假设连续成交，遇到极端流动性骤降时实盘滑点仍可能放大。
+                              {replayStopSimulation.simulatedCostDragPct?.toFixed(2)}%）。上述测算假设市场连续成交；若遭遇极端流动性骤降，实盘滑点仍会放大。
                             </p>
                           ) : replayStopSimulation.status === "not_triggered" &&
                             lockedAnswer.plannedStopLossPct !== null ? (
@@ -1520,7 +1520,7 @@ export function TechnicalSection({
                               <span className="font-numeric font-semibold">
                                 {formatPrice(lockedAnswer.stopPrice!)}
                               </span>
-                              。注意：你设定的计划止损预算（
+                              。你设定的计划止损预算（
                               <span className="font-numeric">
                                 -{lockedAnswer.plannedStopLossPct.toFixed(2)}%
                               </span>
@@ -1528,7 +1528,7 @@ export function TechnicalSection({
                             </p>
                           ) : (
                             <p className="text-muted">
-                              本次锁定首答未填写数字止损失效位。真实交易中，若揭晓前未算清「计划止损预算 + 双边滑点摩擦 + 隔夜跳空风险」，单次极端反向波动即可抹平多笔盈利。
+                              本次未填写具体止损价位。真实交易中，如果入场前不算清止损预算、双边摩擦与隔夜跳空风险，一次极端反向波动就可能吞掉多笔盈利。
                             </p>
                           )}
                           {lockedAnswer.invalidationNote && (
@@ -1572,7 +1572,7 @@ export function TechnicalSection({
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                   <div>
                     <div className="text-[12px] font-semibold tracking-wide text-brand">
-                      同图三派本质拆解 · 拒绝割裂黑话
+                      同图三派拆解 · 穿透术语看本质
                     </div>
                     <h2 className="font-editorial mt-1 text-[23px] font-bold text-ink sm:text-[27px]">
                       {selectedEvent
@@ -1710,7 +1710,7 @@ export function TechnicalSection({
                           : activeStudy.unifiedLesson.invalidation}
                       </div>
                       <p className="text-[13.5px] text-muted">
-                        <strong className="text-ink">新手防坑提醒：</strong>
+                        <strong className="text-ink">常见误区：</strong>
                         {activeStudy.unifiedLesson.commonPitfall}
                       </p>
                     </div>
@@ -1723,7 +1723,7 @@ export function TechnicalSection({
                 briefing.technicalAnalysis.length > 0 && (
                   <details className="rounded-[10px] border border-rule bg-surface px-5 py-4">
                     <summary className="cursor-pointer text-[14px] font-semibold text-ink">
-                      展开本期早报（{briefing.editionDate}）冻结日线双 AI 摘要（独立快照，不与上方实时多周期混用）
+                      展开本期早报（{briefing.editionDate}）日线摘要（出刊时的独立快照）
                     </summary>
                     <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
                       {briefing.technicalAnalysis.map((item) => (

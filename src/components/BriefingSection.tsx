@@ -48,8 +48,8 @@ const REGION_LABEL: Record<RegionTag, string> = {
 
 const STATUS_NOTE: Record<DailyBriefing["status"], string | null> = {
   dual_model: null,
-  single_model: "单模型降级版",
-  facts_only: "仅核验事实版",
+  single_model: "单模型版",
+  facts_only: "事实速览版",
   delayed: "本期延迟",
 };
 
@@ -284,7 +284,7 @@ export function BriefingSection({
     return (
       <div className="mx-auto max-w-[680px] border-t-2 border-danger py-12">
         <p className="font-editorial text-2xl font-semibold text-ink">
-          研报加载暂时中断
+          研报暂时无法加载
         </p>
         <p className="mt-3 text-[16px] leading-[1.75] text-muted">{error}</p>
         <button
@@ -292,7 +292,7 @@ export function BriefingSection({
           className="mt-6 inline-flex min-h-[44px] items-center gap-2 rounded-[6px] bg-brand px-5 text-[14px] font-medium text-on-brand transition hover:bg-brand-hover"
         >
           <RefreshCw className="h-4 w-4" />
-          重新拉取研报
+          重新加载
         </button>
       </div>
     );
@@ -305,14 +305,10 @@ export function BriefingSection({
           Meridian · 经纬早刊
         </p>
         <h1 className="font-editorial mt-3 text-3xl font-bold leading-snug text-ink">
-          尚无已发布的双 AI 研报
+          暂未发布新刊
         </h1>
         <p className="mt-4 text-[17px] leading-[1.8] text-muted">
-          云端定时任务生成每日研报并投递至{" "}
-          <code className="font-numeric rounded bg-inset px-1.5 py-0.5 text-[14px] text-ink">
-            POST /api/briefings
-          </code>{" "}
-          后，这里会呈现完整晨报。你可以先浏览实时财经新闻库。
+          每日 09:00 出刊后，这里会呈现完整晨报。在此之前，你可以先浏览财经新闻资料库。
         </p>
         <div className="mt-7 flex flex-wrap gap-3">
           <button
@@ -326,7 +322,7 @@ export function BriefingSection({
             onClick={() => onJumpToTarget({ tab: "news" })}
             className="inline-flex min-h-[44px] items-center gap-2 rounded-[6px] bg-brand px-5 text-[14px] font-medium text-on-brand transition hover:bg-brand-hover"
           >
-            浏览财经新闻库
+            浏览财经新闻
             <ArrowRight className="h-4 w-4" />
           </button>
         </div>
@@ -499,15 +495,15 @@ export function BriefingSection({
                 <div className="flex items-start gap-2">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>
-                    所选历史期（
+                    所选往期（
                     <code className="font-numeric font-semibold">
                       {selectedId}
                     </code>
-                    ）已滚出 120 期热存档，当前为你展示最新一期（
+                    ）已不在近期存档中，当前为你展示最新一期（
                     <span className="font-numeric font-semibold">
                       {activeBriefing.editionDate}
                     </span>
-                    ）。常设教材章与冻结证据快照仍可在「体系课」中查阅。
+                    ）。对应的理论章节与证据快照，仍可在「体系课」中查阅。
                   </span>
                 </div>
                 <div className="flex shrink-0 items-center gap-3">
@@ -516,7 +512,7 @@ export function BriefingSection({
                     onClick={() => onJumpToTarget({ tab: "primer" })}
                     className="font-semibold underline underline-offset-4"
                   >
-                    去体系课查快照
+                    去体系课查阅
                   </button>
                   <button
                     type="button"
@@ -655,7 +651,7 @@ export function BriefingSection({
           {activeBriefing.editorialOpenQuestion && (
             <div className="mt-5 rounded-[8px] border-l-2 border-caution bg-caution-wash/60 px-4 py-3 text-[15px] leading-[1.7] text-ink">
               <span className="font-semibold text-caution">
-                本期最大待核验问题：
+                本期核心待核验：
               </span>
               {activeBriefing.editorialOpenQuestion}
             </div>
@@ -669,7 +665,7 @@ export function BriefingSection({
                   <div className="flex flex-wrap items-center gap-2 text-[12px]">
                     <span className="inline-flex items-center gap-1 font-semibold text-brand">
                       <BookOpen className="h-3.5 w-3.5" />
-                      配套经济学导读章
+                      配套经济学导读
                     </span>
                     <span className="text-muted">·</span>
                     <span className="font-numeric text-muted">
@@ -688,7 +684,7 @@ export function BriefingSection({
                     {chapter.review.status === "pending_review" && (
                       <span className="inline-flex items-center gap-1 rounded-[4px] bg-caution-wash px-1.5 py-0.5 text-[11px] font-medium text-caution">
                         <Clock className="h-3 w-3" />
-                        教材待审
+                        待审校
                       </span>
                     )}
                   </div>
@@ -735,7 +731,7 @@ export function BriefingSection({
                   }
                   className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-[6px] bg-brand px-4 text-[13px] font-medium text-on-brand transition hover:bg-brand-hover"
                 >
-                  <span>先读配套导读章</span>
+                  <span>先读配套导读</span>
                   <ArrowRight className="h-3.5 w-3.5" />
                 </button>
               </div>
@@ -783,7 +779,7 @@ export function BriefingSection({
                 href={hasTransmission ? "#transmission" : "#debate"}
                 className="inline-flex items-center gap-1 font-medium text-brand hover:underline underline-offset-4"
               >
-                <span>直达宏观传导与双模型交锋</span>
+                <span>直达传导与交锋</span>
                 <ArrowDown className="h-3.5 w-3.5" />
               </a>
               <button
@@ -851,10 +847,10 @@ export function BriefingSection({
           <div className="flex flex-wrap items-baseline justify-between gap-3">
             <div>
               <h2 className="font-editorial text-[22px] font-semibold leading-[1.35] text-ink sm:text-[26px]">
-                冻结证据与核验事实
+                本期核验事实
               </h2>
               <p className="mt-1 text-[13px] text-muted">
-                所有推演严格锁定于同一份证据包 · 数据截止{" "}
+                以下推演均基于同一份公开证据 · 截至{" "}
                 <span className="font-numeric">
                   {formatRelativeTime(activeBriefing.cutoffAt)}
                 </span>
@@ -869,8 +865,8 @@ export function BriefingSection({
             >
               <span>
                 {showRawEvidence
-                  ? "收起原始信源索引"
-                  : `查看原始摘录与原件 (${activeBriefing.evidence.length})`}
+                  ? "收起原始出处"
+                  : `查看原始出处（${activeBriefing.evidence.length} 条）`}
               </span>
               {showRawEvidence ? (
                 <ChevronUp className="h-4 w-4" />
@@ -932,7 +928,7 @@ export function BriefingSection({
           {showRawEvidence && (
             <div className="mt-5 rounded-[10px] bg-inset p-5 sm:p-6">
               <div className="text-[13px] font-semibold text-muted">
-                原始信源摘录与外链（点击任意正文中的 e1..e6 亦可原地预览）
+                原始摘录与出处（点击正文中的引用编号也可直接预览）
               </div>
               <div className="mt-3 divide-y divide-rule">
                 {activeBriefing.evidence.map((ev) => (
@@ -992,7 +988,7 @@ export function BriefingSection({
                 宏观传导机制
               </h2>
               <p className="reading-measure text-[15px] leading-[1.7] text-muted">
-                已观察事件 → 待检验的定价变量 → 条件性资产影响（成立前提与最脆弱一环直接标明）
+                从已发生事件出发，沿定价变量推演资产影响，并标明成立前提与薄弱环节。
               </p>
             </div>
 
@@ -1030,17 +1026,17 @@ export function BriefingSection({
             <div className="mt-7 grid grid-cols-1 gap-4 md:grid-cols-3">
               {[
                 {
-                  step: "01 已观察触发",
+                  step: "01 触发事件",
                   sub: activePath.actor,
                   body: activePath.action,
                 },
                 {
-                  step: "02 核心定价变量",
+                  step: "02 定价变量",
                   sub: "传导中介",
                   body: activePath.variable,
                 },
                 {
-                  step: "03 条件性资产影响",
+                  step: "03 资产影响",
                   sub: "跨市场映射",
                   body: activePath.assetImpact,
                 },
@@ -1079,7 +1075,7 @@ export function BriefingSection({
               </div>
               {activePath.weakestLink && (
                 <div className="rounded-[6px] bg-caution-wash px-3.5 py-2.5 text-caution">
-                  <span className="font-semibold">最脆弱一环：</span>
+                  <span className="font-semibold">薄弱环节：</span>
                   {activePath.weakestLink}
                 </div>
               )}
@@ -1087,7 +1083,7 @@ export function BriefingSection({
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-rule pt-3 text-[13px]">
                   <span className="text-muted">
                     {activePath.primerHint ||
-                      "这条传导的经济学推导已收录在本期配套前导课中"}
+                      "这条传导背后的经济学推导，已收录在本期配套导读中"}
                   </span>
                   <button
                     type="button"
@@ -1100,7 +1096,7 @@ export function BriefingSection({
                     }
                     className="inline-flex items-center gap-1 font-medium text-brand hover:underline underline-offset-4"
                   >
-                    <span>回看配套教材推导</span>
+                    <span>查看教材推导</span>
                     <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
@@ -1152,7 +1148,7 @@ export function BriefingSection({
               </div>
             ) : (
               <p className="reading-measure mt-3 text-[16px] leading-[1.7] text-muted">
-                两套模型基于同一份冻结证据包背靠背独立完成研判。
+                两个模型基于同一份公开证据，背靠背独立完成分析。
               </p>
             )}
 
@@ -1217,14 +1213,14 @@ export function BriefingSection({
                 {leadDivergence.verdictSummary && (
                   <p className="text-ink">
                     <span className="font-semibold text-caution">
-                      当前证据裁决：
+                      证据小结：
                     </span>
                     {leadDivergence.verdictSummary}
                   </p>
                 )}
                 <p className="text-ink">
                   <span className="font-semibold text-brand">
-                    共同裁决信号：
+                    关键验证信号：
                   </span>
                   <span>{leadDivergence.decidingSignal}</span>
                   <span className="ml-2 text-[13px] text-muted">
@@ -1236,7 +1232,7 @@ export function BriefingSection({
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] bg-brand-wash/45 px-3.5 py-2.5 text-[14px]">
                     <span className="text-ink">
                       <span className="font-semibold text-brand">
-                        教材机理提示：
+                        相关原理：
                       </span>
                       {leadDivergence.primerHint}
                     </span>
@@ -1252,7 +1248,7 @@ export function BriefingSection({
                         }
                         className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-brand hover:underline underline-offset-4"
                       >
-                        <span>回看对应章节推导</span>
+                        <span>回看教材推导</span>
                         <ArrowRight className="h-3.5 w-3.5" />
                       </button>
                     )}
@@ -1372,7 +1368,7 @@ export function BriefingSection({
                 {activeBriefing.consensus.length > 0 && (
                   <div className="reading-measure">
                     <div className="text-[14px] font-semibold text-brand">
-                      双方共识（基于同一证据包一致确认）
+                      双方共识
                     </div>
                     <ul className="mt-3 space-y-2.5 text-[15px] leading-[1.75] text-ink">
                       {activeBriefing.consensus.map((c, idx) => (
@@ -1393,7 +1389,7 @@ export function BriefingSection({
                 {activeBriefing.divergences.length > 1 && (
                   <div className="reading-measure space-y-5 border-t border-rule pt-5">
                     <div className="text-[14px] font-semibold text-caution">
-                      其余分歧维度
+                      其他分歧
                     </div>
                     {activeBriefing.divergences.slice(1).map((d, idx) => (
                       <div
@@ -1455,7 +1451,7 @@ export function BriefingSection({
                 aria-expanded={showFlashesExpanded}
                 className="inline-flex min-h-[36px] items-center gap-1 text-[13px] font-medium text-brand hover:underline underline-offset-4"
               >
-                <span>{showFlashesExpanded ? "收起详文" : "展开机理简评"}</span>
+                <span>{showFlashesExpanded ? "收起详文" : "展开简评"}</span>
                 {showFlashesExpanded ? (
                   <ChevronUp className="h-4 w-4" />
                 ) : (
@@ -1494,7 +1490,7 @@ export function BriefingSection({
                       <p>{flash.summary}</p>
                       <p className="border-l-2 border-brand pl-3 text-ink">
                         <span className="font-semibold text-brand">
-                          机理点睛：
+                          核心机理：
                         </span>
                         {flash.mechanismNote}
                       </p>
@@ -1616,7 +1612,7 @@ export function BriefingSection({
                     })
                   }
                   rows={4}
-                  placeholder="用 2~3 句话写下你的判断、所看证据与改判条件（自动保存在本机）..."
+                  placeholder="用两三句话写下你的判断、依据和改判条件，内容会自动保存…"
                   className="w-full rounded-[6px] border border-control bg-surface p-4 text-[16px] leading-[1.75] text-ink placeholder:text-muted/70"
                 />
 
@@ -1633,7 +1629,7 @@ export function BriefingSection({
                       </button>
                     )}
                     <span className="text-[12px] text-muted">
-                      {attempt.submittedAnswer !== undefined ? "首答已锁定" : hasDraft ? "已保存草稿" : "输入后自动保存"}
+                      {attempt.submittedAnswer !== undefined ? "首答已锁定" : hasDraft ? "已保存草稿" : "自动保存草稿"}
                     </span>
                   </div>
 
@@ -1702,7 +1698,7 @@ export function BriefingSection({
                 观察与验证清单
               </h2>
               <p className="mt-1 text-[14px] text-muted">
-                把每条判断落成可执行规则：「看什么指标 → 何时复查 → 看到 X 就修正 Y」
+                把每条判断落成具体规则：盯住什么指标、何时复查、出现什么信号就修正看法。
               </p>
             </div>
 
@@ -1748,7 +1744,7 @@ export function BriefingSection({
                       </p>
                       {w.dataSource && (
                         <p className="text-[13px] text-muted">
-                          核对口径/来源：{w.dataSource}
+                          数据来源：{w.dataSource}
                         </p>
                       )}
                       {w.reviewNote && (

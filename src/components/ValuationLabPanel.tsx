@@ -444,7 +444,7 @@ export function ValuationLabPanel({
       }
       return true;
     } catch {
-      setJournalStatus({ text: "浏览器未能写入估值日志。", error: true });
+      setJournalStatus({ text: "暂时无法保存估值快照，请检查浏览器存储权限。", error: true });
       return false;
     }
   };
@@ -485,7 +485,7 @@ export function ValuationLabPanel({
     if (updateJournal((current) => [snap, ...current])) {
       setUserThesis("");
       setJournalExpanded(true);
-      setJournalStatus({ text: "已保存估值快照。解锁后自动同步。" });
+      setJournalStatus({ text: "估值快照已保存，解锁个人模式后将自动同步。" });
     }
   };
 
@@ -503,10 +503,10 @@ export function ValuationLabPanel({
           <div>
             <div className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-brand">
               <Scale className="h-4 w-4" />
-              美股 × 港股 × A股 跨市场反向估值与敏感性实验室 · 「好公司 ≠ 好价格」
+              美股、港股与 A 股反向估值实验室 · 好公司不等于好价格
             </div>
             <h2 className="font-editorial mt-1 text-[22px] font-bold text-ink sm:text-[26px]">
-              从完整财报反推股价里包含的预期
+              从官方财报反推股价隐含的预期
             </h2>
             <p className="reading-measure mt-1 text-[13.5px] leading-[1.65] text-muted">
               跟读英伟达、腾讯和招商银行的原表，再看当前股价需要怎样的现金流增速或银行股东回报来支撑。
@@ -553,7 +553,7 @@ export function ValuationLabPanel({
         <div className="space-y-2">
           <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-brand">
             <Globe2 className="h-3.5 w-3.5" />
-            三地跨市场原表复算标杆（港股 / A股经审计 FY2024 年报）
+            港股与 A 股年报复算标杆（经审计 FY2024 年报）
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             {CROSS_MARKET_BENCHMARKS.map((b) => {
@@ -592,7 +592,7 @@ export function ValuationLabPanel({
         {/* 12 US SEC Companies */}
         <div className="space-y-2 border-t border-rule pt-3">
           <div className="text-[11.5px] font-semibold text-muted">
-            美股 SEC EDGAR 12 家官方 XBRL 标杆（USD 报价 / US-GAAP）
+            美股 12 家代表公司（SEC 官方数据 · 美元报价）
           </div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
             {SAMPLE_COMPANIES.map((c) => {
@@ -668,7 +668,7 @@ export function ValuationLabPanel({
                     ) : (
                       <>
                         <AlertTriangle className="h-3.5 w-3.5" />
-                        口径受限 / 待补报价或汇率
+                        缺少报价或汇率
                       </>
                     )}
                   </span>
@@ -997,7 +997,7 @@ export function ValuationLabPanel({
             <div className="space-y-2 rounded-[10px] border border-caution/40 bg-caution-wash p-5 text-[14px] text-caution">
               <div className="flex items-center gap-2 font-semibold">
                 <AlertTriangle className="h-4 w-4" />
-                口径核验未通过：已拦截估值计算
+                数据口径不全，暂无法测算
               </div>
               <p className="leading-[1.7] text-ink">
                 {evaluation.unverifiableReason}
@@ -1011,7 +1011,7 @@ export function ValuationLabPanel({
               <div className="space-y-2 rounded-[10px] border border-caution/40 bg-caution-wash p-5">
                 <div className="flex items-center gap-2 text-[14px] font-semibold text-caution">
                   <Landmark className="h-4 w-4" />
-                  银行股口径闸门：禁止套用工业 FCF 反向 DCF，已自动切换为 P/B × ROE 反推模型
+                  银行股专用模型：已自动切换为市净率（P/B）与长期 ROE 反推
                 </div>
                 <p className="text-[13.5px] leading-[1.7] text-ink">
                   {evaluation.bankGateNote}
@@ -1159,7 +1159,7 @@ export function ValuationLabPanel({
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rule pb-4">
                   <div>
                     <div className="text-[12.5px] font-semibold text-brand">
-                      第一步 · 股权侧反向预期拆解（Levered FCF 匹配同币种总市值）
+                      第一步 · 反推隐含增速（股权自由现金流匹配总市值）
                     </div>
                     <h3 className="font-editorial mt-1 text-[21px] font-bold text-ink">
                       以当前总市值买入 {effectiveInputs.companyName}，在这些假设下，股权自由现金流未来 5 年每年要增长多少？
@@ -1215,7 +1215,7 @@ export function ValuationLabPanel({
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                   <div className="rounded-[10px] border-2 border-brand/40 bg-brand-wash/70 p-5">
                     <div className="text-[12px] font-semibold text-brand">
-                      市值隐含 5 年 Levered FCF 年化增速（
+                      当前市值隐含的 5 年自由现金流年化增速（
                       {cashFlowBasis === "owner_fcf_ex_sbc" &&
                       evaluation.sbcAdjustedAvailable
                         ? "扣 SBC 口径"
@@ -1332,7 +1332,7 @@ export function ValuationLabPanel({
                       </div>
                     </div>
                     <p className="mt-2 text-[12px] leading-[1.55] text-muted">
-                      把“市值隐含增速”和“历史真实增速 + 体量基数”放一起对比，立刻明白当前价格是在赌加速、维持还是折价。
+                      将市值隐含增速与历史增速、现有体量对照，就能看清市场眼下是在押注加速、维持现状，还是已经给出折价。
                     </p>
                   </div>
                 </div>
@@ -1344,16 +1344,16 @@ export function ValuationLabPanel({
                   <div>
                     <div className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-brand">
                       <SlidersHorizontal className="h-4 w-4" />
-                      第二步 · 单变量敏感性演练与 3×3 参考矩阵（报价币种：{activeQuoteCurrency}）
+                      第二步 · 敏感性演练与 3×3 参考矩阵（{activeQuoteCurrency} 计价）
                     </div>
                     <p className="mt-1 text-[13px] text-muted">
-                      每次只拨动 1 个核心假设，感受股权要求回报率 r_e、5 年增速或退出市现率对合理价值的杠杆冲击。
+                      每次只调整一项假设，观察要求回报率、5 年增速或退出倍数如何牵动估值区间。
                     </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="rounded bg-caution-wash px-2.5 py-1 text-[11.5px] font-semibold text-caution">
-                      课堂假设敏感性测算，非投资建议或目标价
+                      课堂敏感性演练，不构成目标价或投资建议
                     </span>
                     <div className="inline-flex rounded-[6px] border border-control bg-paper p-0.5 text-[12px]">
                       <button
@@ -1413,7 +1413,7 @@ export function ValuationLabPanel({
                   <div className="space-y-2 rounded-[8px] border border-rule bg-paper p-4">
                     <div className="flex items-center justify-between text-[13px]">
                       <span className="font-medium text-ink">
-                        你的 5 年 Levered FCF 增速假设
+                        你的 5 年自由现金流增速假设
                       </span>
                       <span className="font-numeric font-bold text-brand">
                         {assumedCagrPct >= 0 ? "+" : ""}
@@ -1557,7 +1557,7 @@ export function ValuationLabPanel({
                             effectiveInputs.currency
                           )}
                         </strong>
-                        。仅反映你手动输入的假设推演，不构成买卖建议或目标价。
+                        。以上仅反映你设定的参数推演，不构成目标价或买卖建议。
                       </p>
                     </div>
 
@@ -1634,7 +1634,7 @@ export function ValuationLabPanel({
                   </div>
                 ) : (
                   <div className="rounded-[8px] bg-inset p-4 text-[13px] text-muted">
-                    当前所选口径基准 Levered FCF ≤ 0 或股权要求回报率设置不满足永续增长约束，请调整上方口径或参数。
+                    当前口径下的基期自由现金流不大于零，或要求回报率未高于永续增速，请调整上方口径或参数。
                   </div>
                 )}
               </div>

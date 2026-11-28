@@ -230,7 +230,7 @@ export function CurriculumSection({
       }
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "暂时无法加载常设经济学课程树"
+        err instanceof Error ? err.message : "暂未加载到经济学体系课"
       );
     } finally {
       setLoading(false);
@@ -342,7 +342,7 @@ export function CurriculumSection({
             }`}
           >
             <Layers className="h-4 w-4" />
-            <span>经济学体系课程树</span>
+            <span>经济学体系课</span>
             {dataset && (
               <span className="font-numeric text-[12px] opacity-85">
                 ({dataset.stats.publishedChapters} 章)
@@ -360,7 +360,7 @@ export function CurriculumSection({
             }`}
           >
             <BookOpen className="h-4 w-4" />
-            <span>本期配套前导章与术语表</span>
+            <span>本期配套导读与术语表</span>
           </button>
         </div>
 
@@ -375,7 +375,7 @@ export function CurriculumSection({
               <RefreshCw
                 className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
               />
-              <span>同步常设章</span>
+              <span>刷新课程</span>
             </button>
           )}
           <button
@@ -383,7 +383,7 @@ export function CurriculumSection({
             onClick={() => onJumpToTarget({ tab: "track-record" })}
             className="inline-flex min-h-[36px] items-center gap-1 font-medium text-muted transition hover:text-brand hover:underline underline-offset-4"
           >
-            <span>去观点回访验真</span>
+            <span>去回访账本</span>
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>
@@ -409,15 +409,15 @@ export function CurriculumSection({
           <header className="border-b border-rule pb-7">
             <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
               <span className="font-medium text-brand">
-                独立常设课程库 · 永不随 120 期研报滚出丢失
+                长期沉淀的体系教材
               </span>
               {dataset && (
                 <>
                   <span>·</span>
                   <span className="font-numeric">
-                    {dataset.stats.totalModules} 大主干模块 /{" "}
-                    {dataset.stats.publishedChapters} 篇已上线常设章 /{" "}
-                    {dataset.stats.syncedBriefingCases} 关联实战案例
+                    {dataset.stats.totalModules} 大模块 ·{" "}
+                    {dataset.stats.publishedChapters} 篇精编章节 ·{" "}
+                    {dataset.stats.syncedBriefingCases} 个关联案例
                   </span>
                 </>
               )}
@@ -426,7 +426,7 @@ export function CurriculumSection({
               宏观与金融经济学体系课
             </h1>
             <p className="reading-measure mt-3 text-[16px] leading-[1.78] text-muted">
-              按「先修因果链」组织的个人长期教材：先打通底层机制，再用<strong>换素材迁移题</strong>与<strong>隔周复答</strong>检验是否真懂、用<strong>最强反例边界</strong>防死背口诀、用<strong>经典金融史对照</strong>锚定真实周期。
+              按先修顺序编排的宏观与金融教材。先讲透底层机制，再借<strong>反例</strong>划清边界、用<strong>金融史</strong>对照周期，最后以<strong>迁移题</strong>与<strong>隔周复答</strong>检验是否真懂。
             </p>
 
             {/* Spaced Transfer Review Queue Bar */}
@@ -435,7 +435,7 @@ export function CurriculumSection({
                 <div className="flex flex-wrap items-center gap-2.5 text-[13px]">
                   <CalendarClock className="h-4 w-4 text-brand" />
                   <span className="font-semibold text-ink">
-                    隔周换素材迁移复答队列
+                    隔周复答清单
                   </span>
                   <span className="font-numeric rounded-[4px] bg-caution-wash px-2 py-0.5 text-[12px] font-medium text-caution">
                     已到期 {spacedQueueSummary.dueNow.length}
@@ -454,7 +454,7 @@ export function CurriculumSection({
                     onClick={() => jumpToDelayedReview(activeChapter.chapterKey)}
                     className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] bg-brand px-3 text-[12px] font-medium text-on-brand transition hover:bg-brand-hover"
                   >
-                    <span>立即进入本章隔周复答检验</span>
+                    <span>开始本章隔周复答</span>
                     <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 )}
@@ -499,7 +499,7 @@ export function CurriculumSection({
                 </div>
               ) : (
                 <p className="mt-2 text-[13px] text-muted">
-                  完成任意常设章的首次「换素材迁移题」并揭晓解析后，系统将自动安排 7 天后的不同国家/年代隔周复答（也可随时点击右侧按钮提前演练）。
+                  完成任意章节的首次迁移题后，系统会自动在 7 天后安排一次跨情境复答，帮你确认是否真正掌握了背后的因果机制。
                 </p>
               )}
             </div>
@@ -526,7 +526,7 @@ export function CurriculumSection({
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <div className="flex items-center gap-2 text-[14px] font-semibold text-ink">
                     <GitBranch className="h-4 w-4 text-brand" />
-                    <span>六大模块先修主干（点击筛选模块）</span>
+                    <span>六大课程模块（点击筛选）</span>
                   </div>
                   {selectedModuleId !== "all" && (
                     <button
@@ -606,11 +606,11 @@ export function CurriculumSection({
                 {/* Left Standing Chapter Rail */}
                 <aside className="space-y-3">
                   <div className="text-[12px] font-semibold tracking-wider text-muted uppercase">
-                    已上线常设章节（{visibleChapters.length}）
+                    已上线章节（{visibleChapters.length}）
                   </div>
                   {visibleChapters.length === 0 ? (
                     <div className="rounded-[8px] bg-inset p-4 text-[14px] text-muted">
-                      该模块已纳入 6 阶课程主干，正随后续研报案例逐步精编上线。你可以先阅读相邻模块已上线章节。
+                      该模块正在编撰中，将随后续研报案例陆续上线。你可以先阅读相邻模块的已上线章节。
                     </div>
                   ) : (
                     <div className="space-y-2.5">
@@ -676,7 +676,7 @@ export function CurriculumSection({
                             {ch.attachedCases.length === 0 &&
                               ch.source === "builtin" && (
                                 <div className="mt-1.5 text-[11px] leading-[1.45] text-muted/90">
-                                  常设基础骨架 · 后续 09:00 研报命中同主题将自动挂载真实案例
+                                  基础核心章，后续研报涉及同主题时会自动收入案例
                                 </div>
                               )}
                           </button>
@@ -776,18 +776,14 @@ export function CurriculumSection({
                               className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[6px] border border-brand/50 bg-surface px-3 text-[13px] font-medium text-brand transition hover:bg-brand-wash"
                             >
                               <BookOpen className="h-3.5 w-3.5" />
-                              <span>切换本期逐段锚点导读</span>
+                              <span>查看本期逐段导读</span>
                             </button>
                           </div>
                         </div>
                       ) : (
                         activeChapter.source === "builtin" && (
                           <div className="mt-4 rounded-[8px] border border-rule bg-inset/70 px-4 py-2.5 text-[13px] text-muted">
-                            常设基础骨架 · 后续 09:00 研报命中同主题（
-                            <code className="font-numeric text-ink">
-                              {activeChapter.chapterKey}
-                            </code>
-                            ）将自动挂载真实案例
+                            基础核心章：后续每日研报涉及同一机制时，会自动将真实案例收入本章。
                           </div>
                         )
                       )}
@@ -818,7 +814,7 @@ export function CurriculumSection({
                           <div className="flex items-center gap-2 text-ink">
                             <Compass className="h-4 w-4 shrink-0 text-brand" />
                             <span>
-                              本章配套了一条<strong>可一键直连 FRED 官方数据核验</strong>的实战条目
+                              本章配有一条<strong>可直连 FRED 官方数据核验</strong>的实战条目
                             </span>
                           </div>
                           <button
@@ -828,7 +824,7 @@ export function CurriculumSection({
                             }
                             className="inline-flex items-center gap-1 font-semibold text-brand hover:underline underline-offset-4"
                           >
-                            <span>去「回访」立刻实测</span>
+                            <span>去「回访」核验</span>
                             <ArrowRight className="h-3.5 w-3.5" />
                           </button>
                         </div>
@@ -1085,7 +1081,7 @@ export function CurriculumSection({
                             }))
                           }
                           rows={3}
-                          placeholder="换了国家/场景，先用 2~3 句话写下你的推导，再对照解析..."
+                          placeholder="换个场景，先用两三句话写下你的推导，再对照解析…"
                           className="w-full rounded-[6px] border border-control bg-surface p-3.5 text-[15px] leading-[1.7] text-ink placeholder:text-muted/70"
                         />
 
@@ -1216,12 +1212,12 @@ export function CurriculumSection({
                                   </span>
                                 ) : (
                                   <span className="rounded-[4px] bg-surface px-2 py-0.5 text-muted">
-                                    换国家/年代二次检验
+                                    跨情境二次检验
                                   </span>
                                 )}
                               </div>
                               <p className="mt-1 text-[13px] text-muted">
-                                用全新国家与历史年代的陌生素材，检验你是否真正掌握了本章因果模型，而非记住原题答案。
+                                换到陌生国家与年代，检验你掌握的是否是底层机制，而不只是记住了原题答案。
                               </p>
                             </div>
 
@@ -1238,7 +1234,7 @@ export function CurriculumSection({
                               <span>
                                 {isDelayedOpen
                                   ? "收起隔周复答题"
-                                  : "立即进入隔周复答检验"}
+                                  : "开始隔周复答"}
                               </span>
                               {isDelayedOpen ? (
                                 <ChevronUp className="h-4 w-4" />
@@ -1262,7 +1258,7 @@ export function CurriculumSection({
                                 readOnly={isDelayedDone}
                                 onChange={(e) => updateDelayedDraft(activeChapter.chapterKey, e.target.value)}
                                 rows={3}
-                                placeholder="不翻回上文，用本章核心恒等式与边界条件写下你的跨情境推导（自动持久化）..."
+                                placeholder="试着不翻回上文，用本章的核心逻辑与边界条件写出推导，输入后会自动保存…"
                                 className="w-full rounded-[6px] border border-control bg-surface p-3.5 text-[15px] leading-[1.7] text-ink placeholder:text-muted/70"
                               />
 
@@ -1374,8 +1370,7 @@ export function CurriculumSection({
                       {activeChapter.attachedCases.length > 0 && (
                         <div className="rounded-[8px] bg-inset p-4">
                           <div className="text-[12px] font-semibold text-muted">
-                            本章沉淀的历史研报实战案例与冻结证据快照（
-                            {activeChapter.attachedCases.length} 期 · 滚出 120 期热存档仍可回看）
+                            本章收录的往期研报案例与证据快照（共 {activeChapter.attachedCases.length} 期，长期保留）
                           </div>
                           <div className="mt-3 space-y-3">
                             {activeChapter.attachedCases.map((c) => {
@@ -1407,7 +1402,7 @@ export function CurriculumSection({
                                       <span>
                                         {stillInHotArchive
                                           ? "回看该期研报"
-                                          : "尝试打开该期（已归档）"}
+                                          : "查看归档摘要"}
                                       </span>
                                       <ArrowRight className="h-3 w-3" />
                                     </button>
@@ -1417,7 +1412,7 @@ export function CurriculumSection({
                                     c.evidenceSnapshot.length > 0 && (
                                       <div className="mt-2.5 space-y-1.5 border-t border-rule pt-2.5 text-[12px] leading-[1.6] text-muted">
                                         <div className="font-semibold text-ink">
-                                          冻结证据快照（防 120 期断链）：
+                                          同期证据快照：
                                         </div>
                                         {c.evidenceSnapshot.map((ev) => (
                                           <div
@@ -1460,11 +1455,7 @@ export function CurriculumSection({
                         <div className="flex items-center gap-2 text-[13px] text-muted">
                           <AlertTriangle className="h-3.5 w-3.5 text-brand" />
                           <span>
-                            后续每日研报涉及该机制时，将自动按{" "}
-                            <code className="font-numeric text-ink">
-                              {activeChapter.chapterKey}
-                            </code>{" "}
-                            挂载新案例到本章。
+                            后续每日研报涉及同一机制时，会自动将对应案例收录到本章。
                           </span>
                         </div>
                       )}

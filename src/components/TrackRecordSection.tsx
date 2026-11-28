@@ -154,7 +154,7 @@ export function TrackRecordSection({
     (msg?: string) => {
       const text =
         msg ||
-        "当前为只读模式：请先点击右上角「口令解锁」输入个人口令后，再执行核验或保存操作。";
+        "当前为只读模式。请先点击右上角「口令解锁」输入口令，再进行核验或保存。";
       setAuthBanner(text);
       onNotify?.(text);
     },
@@ -183,7 +183,7 @@ export function TrackRecordSection({
       setReflectionDrafts(drafts);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "暂时无法加载观点回访与错题账本"
+        err instanceof Error ? err.message : "暂未加载到回访账本"
       );
     } finally {
       setLoading(false);
@@ -248,7 +248,7 @@ export function TrackRecordSection({
       );
       if (data.stats) emitStats(data.stats);
       onNotify?.(
-        `核验完成：${VERDICT_META[data.record.status].label}（事件窗 ${data.record.verification?.referenceMonth ?? ""} / ${data.record.verification?.asOfDate ?? "最新"}）`
+        `核验完成：${VERDICT_META[data.record.status].label}（截至 ${data.record.verification?.asOfDate ?? "最新"}）`
       );
     } catch (err) {
       onNotify?.(
@@ -276,7 +276,7 @@ export function TrackRecordSection({
       (!newTargetMonth.trim() || !newEventDate.trim())
     ) {
       onNotify?.(
-        "FRED 自动核验必须填写锁定的 CPI 月份（YYYY-MM）与对应官方发布日（YYYY-MM-DD）"
+        "使用 FRED 自动核验时，需填写目标 CPI 月份（如 2026-11）和官方发布日（如 2026-12-10）"
       );
       return;
     }
@@ -335,7 +335,7 @@ export function TrackRecordSection({
       setNewTargetMonth("");
       setNewEventDate("");
       setShowCreateForm(false);
-      onNotify?.("已锁定新判断，原话已写入回访账本");
+      onNotify?.("判断已锁定并写入回访账本");
     } catch (err) {
       onNotify?.(
         `创建失败：${err instanceof Error ? err.message : "请求失败"}`
@@ -382,7 +382,7 @@ export function TrackRecordSection({
             }
           : prev
       );
-      onNotify?.("错题反思已持久化保存");
+      onNotify?.("复盘笔记已保存");
     } catch (err) {
       onNotify?.(
         `保存反思失败：${err instanceof Error ? err.message : "请求失败"}`
@@ -396,14 +396,14 @@ export function TrackRecordSection({
     setManualError(null);
     setAuthBanner(null);
     if (!manualDraft.status) {
-      setManualError("请先主动选择一项核验裁决（不得默认预选）");
+      setManualError("请先选择本次核验结论");
       return;
     }
     if (
       !manualDraft.premiseObserved.trim() ||
       !manualDraft.outcomeObserved.trim()
     ) {
-      setManualError("请填写前提观测事实与实际市场/结果观测");
+      setManualError("请补全前提事实与实际结果记录");
       return;
     }
     if (
@@ -418,7 +418,7 @@ export function TrackRecordSection({
         manualDraft.verdictExplanation.trim().length >= 8;
       if (!hasValidUrl && !hasDetailedSummary) {
         setManualError(
-          "判定为「已证实」或「已证伪」时，必须填写有效的官方原件链接（http/https）或不少于 8 字的核对裁决摘要"
+          "选择「已证实」或「已证伪」时，请附上官方原文链接，或写明不少于 8 字的核对说明"
         );
         return;
       }
@@ -465,7 +465,7 @@ export function TrackRecordSection({
       if (data.stats) emitStats(data.stats);
       setManualOpenId(null);
       onNotify?.(
-        `官方人工核对已入账：${VERDICT_META[data.record.status].label}`
+        `核对结果已记录：${VERDICT_META[data.record.status].label}`
       );
     } catch (err) {
       setManualError(err instanceof Error ? err.message : "保存核对失败");
@@ -499,7 +499,7 @@ export function TrackRecordSection({
           <div className="flex items-center gap-2">
             <ClipboardCheck className="h-4 w-4 text-brand" />
             <span className="font-medium text-brand">
-              观点到期锁窗核验 · 错题与复盘账本
+              观点到期核验与复盘账本
             </span>
           </div>
           <div className="flex items-center gap-3">
@@ -529,7 +529,7 @@ export function TrackRecordSection({
           观点回访与错题账本
         </h1>
         <p className="reading-measure mt-3 text-[16px] leading-[1.78] text-muted">
-          把每日研报的观察清单与你自己的宏观判断提前<strong>原话锁死并绑定精确事件窗</strong>，到期用 FRED 官方免费 CSV 或官方发布原件核验，严格保留历史核验快照，彻底杜绝跨期拼接与事后诸葛亮。
+          把每日研报的观察清单与你的个人判断提前<strong>锁死原话并写明复查窗口</strong>。到期后对照 FRED 或官方发布原件逐项核验，留存每次历史记录，避免事后改口。
         </p>
 
         {/* Stats Strip */}
@@ -588,10 +588,10 @@ export function TrackRecordSection({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule pb-3">
             <div className="flex items-center gap-2 font-semibold text-ink">
               <Lock className="h-4 w-4 text-brand" />
-              <span>新建个人锁定判断（提交后原话锁死不可篡改）</span>
+              <span>记录新判断（提交后原话锁定）</span>
             </div>
             <span className="text-[12px] text-muted">
-              支持 FRED 严格锁窗自动核验 或 中国 CPI/跨市场人工口径
+              支持 FRED 自动核验，也可手动对照官方公告入账
             </span>
           </div>
 
@@ -622,13 +622,13 @@ export function TrackRecordSection({
                 className="mt-1.5 min-h-[40px] w-full rounded-[6px] border border-control bg-paper px-3 text-[14px] text-ink"
               >
                 <option value="fred_us_cpi_dfii10">
-                  FRED 锁窗自动核验（US CPIAUCNS + DFII10）
+                  FRED 自动核验（美国 CPI 与 10 年期实际利率）
                 </option>
                 <option value="cn_nbs_cpi_manual">
-                  中国国家统计局 CPI（官方原件结构化核对）
+                  中国国家统计局 CPI（对照官方公告核对）
                 </option>
                 <option value="manual_rule">
-                  跨市场/其他官方指标（人工口径核对）
+                  其他官方指标（手动核对）
                 </option>
               </select>
             </div>
@@ -703,14 +703,14 @@ export function TrackRecordSection({
                 rows={2}
                 value={newHypothesis}
                 onChange={(e) => setNewHypothesis(e.target.value)}
-                placeholder="写清你的判断逻辑，而不是模糊看涨/看跌..."
+                placeholder="写清具体逻辑，避免笼统看涨或看跌…"
                 className="mt-1.5 w-full rounded-[6px] border border-control bg-paper p-3 text-[14px] text-ink"
               />
             </div>
 
             <div>
               <label className="block text-[13px] font-medium text-ink">
-                触发前提（前提未发生则不计错）*
+                触发前提（未触发则不计错）*
               </label>
               <textarea
                 required
@@ -738,7 +738,7 @@ export function TrackRecordSection({
 
             <div className="md:col-span-2">
               <label className="block text-[13px] font-medium text-ink">
-                证伪规则（看到什么立刻承认判断错了）
+                证伪条件（出现什么结果即承认判断失误）
               </label>
               <input
                 type="text"
@@ -764,7 +764,7 @@ export function TrackRecordSection({
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[6px] bg-brand px-5 text-[13px] font-medium text-on-brand hover:bg-brand-hover disabled:opacity-50"
             >
               <Lock className="h-3.5 w-3.5" />
-              <span>{creating ? "锁定中..." : "原话锁定并入账"}</span>
+              <span>{creating ? "保存中…" : "锁定并保存"}</span>
             </button>
           </div>
         </form>
@@ -892,11 +892,11 @@ export function TrackRecordSection({
                       <span className="rounded-[4px] bg-inset px-2 py-0.5 text-muted">
                         {record.origin === "builtin_demo"
                           ? record.verifier.kind === "fred_us_cpi_dfii10"
-                            ? "美国线 FRED 锁窗标杆"
-                            : "中国线官方宏观标杆"
+                            ? "美国 FRED 核验示例"
+                            : "中国官方数据示例"
                           : record.origin === "briefing_watch"
                             ? `研报观察清单 · ${record.editionDate ?? ""}`
-                            : "个人原话锁定"}
+                            : "个人记录"}
                       </span>
 
                       <span className="font-numeric text-muted">
@@ -930,10 +930,10 @@ export function TrackRecordSection({
                         />
                         <span>
                           {isVerifying
-                            ? "拉取 FRED 官方 CSV 中..."
+                            ? "正在获取 FRED 数据…"
                             : record.verification
-                              ? "刷新 FRED 锁窗核验"
-                              : "一键拉取 FRED 官方核验"}
+                              ? "重新拉取 FRED 核验"
+                              : "直连 FRED 核验"}
                         </span>
                       </button>
                     )}
@@ -977,7 +977,7 @@ export function TrackRecordSection({
                       }}
                       className="inline-flex min-h-[38px] items-center gap-1 rounded-[6px] border border-control px-3 text-[13px] font-medium text-ink transition hover:bg-inset"
                     >
-                      <span>{isManualOpen ? "收起人工核对" : "官方人工核对"}</span>
+                      <span>{isManualOpen ? "收起手动核对" : "手动核对"}</span>
                     </button>
                   </div>
                 </div>
@@ -1025,7 +1025,7 @@ export function TrackRecordSection({
                   <div className="rounded-[10px] border border-rule bg-paper p-4.5">
                     <div className="flex items-center gap-1.5 text-[12px] font-semibold text-muted uppercase">
                       <Lock className="h-3.5 w-3.5 text-brand" />
-                      <span>原话锁死（锁定后不可修改）</span>
+                      <span>原始判断（已锁定）</span>
                     </div>
                     <dl className="mt-3 space-y-2.5 text-[14px] leading-[1.7]">
                       <div>
@@ -1087,40 +1087,40 @@ export function TrackRecordSection({
                   <div className="rounded-[10px] border border-rule bg-inset p-4.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
                       <span className="font-semibold text-brand uppercase">
-                        实测核验数据与裁决
+                        核验数据与结论
                       </span>
                       {record.verification && (
                         <span className="font-numeric text-muted">
                           事件日 {record.verification.asOfDate} ·{" "}
                           {record.verification.cacheMode === "live"
-                            ? "实时拉取"
+                            ? "实时数据"
                             : record.verification.cacheMode === "cache"
-                              ? "本地缓存"
+                              ? "近期缓存"
                               : record.verification.cacheMode === "stale_cache"
-                                ? "旧缓存降级"
-                                : "官方人工录入"}
+                                ? "历史缓存"
+                                : "手动录入"}
                         </span>
                       )}
                     </div>
 
                     {!record.verification ? (
                       <div className="mt-4 space-y-2 text-[14px] leading-[1.7] text-muted">
-                        <p>尚未执行实测核验。</p>
+                        <p>尚未执行核验。</p>
                         {isFred ? (
                           <p>
-                            点击右上角「一键拉取 FRED 官方核验」，系统将按锁定事件窗（
+                            点击右上角「直连 FRED 核验」，系统会按对应窗口（
                             <code className="font-numeric text-ink">
                               {record.verifier.targetMonth}
-                            </code>{" "}
-                            ↔{" "}
+                            </code>
+                            ，发布日{" "}
                             <code className="font-numeric text-ink">
                               {record.verifier.eventDate}
                             </code>
-                            ）免 Key 直连 FRED 官方 CSV 自动复算并保留核验快照。
+                            ）拉取 FRED 官方数据自动复算，并留存核验记录。
                           </p>
                         ) : (
                           <p>
-                            该条目涉及跨市场或中国国家统计局官方发布，点击「官方人工核对」按原件读数入账。
+                            该条目对应跨市场或中国官方发布数据，可点击「手动核对」，对照原文录入结果。
                           </p>
                         )}
                       </div>
@@ -1216,7 +1216,7 @@ export function TrackRecordSection({
                             >
                               <History className="h-3.5 w-3.5" />
                               <span>
-                                历史核验快照（共 {historyList.length} 次，只追加不覆盖）
+                                历史核验记录（共 {historyList.length} 次，完整留档）
                               </span>
                               {showHistory ? (
                                 <ChevronUp className="h-3.5 w-3.5" />
@@ -1238,7 +1238,15 @@ export function TrackRecordSection({
                                           #{historyList.length - sIdx} ·{" "}
                                           {snap.verifiedAt.slice(0, 19).replace("T", " ")}
                                         </span>
-                                        <span>{snap.cacheMode}</span>
+                                        <span>
+                                          {snap.cacheMode === "live"
+                                            ? "实时数据"
+                                            : snap.cacheMode === "cache"
+                                              ? "近期缓存"
+                                              : snap.cacheMode === "stale_cache"
+                                                ? "历史缓存"
+                                                : "手动录入"}
+                                        </span>
                                       </div>
                                       <div className="mt-1 text-ink">
                                         {snap.outcomeObserved}
@@ -1261,7 +1269,7 @@ export function TrackRecordSection({
                 {isManualOpen && (
                   <div className="mt-4 space-y-3 rounded-[10px] border border-brand/30 bg-paper p-5">
                     <div className="text-[13px] font-semibold text-brand">
-                      录入官方实测核对（适用中国国家统计局 CPI 或跨市场复核）
+                      录入官方数据核对
                     </div>
                     {manualError && (
                       <div className="rounded-[6px] bg-danger-wash px-3 py-2 text-[13px] font-medium text-danger">
@@ -1271,7 +1279,7 @@ export function TrackRecordSection({
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                       <div>
                         <label className="block text-[12px] font-medium text-ink">
-                          核验裁决（必选）*
+                          核验结论（必选）*
                         </label>
                         <select
                           value={manualDraft.status}
@@ -1285,7 +1293,7 @@ export function TrackRecordSection({
                           }
                           className="mt-1 min-h-[38px] w-full rounded-[6px] border border-control bg-surface px-2.5 text-[13px] text-ink"
                         >
-                          <option value="">-- 请主动选择裁决 --</option>
+                          <option value="">请选择核验结论</option>
                           <option value="confirmed">已证实</option>
                           <option value="falsified">已证伪</option>
                           <option value="premise_untriggered">前提未触发</option>
@@ -1358,7 +1366,7 @@ export function TrackRecordSection({
                       </div>
                       <div>
                         <label className="block text-[12px] text-ink">
-                          官方原件链接（选证实/证伪时与摘要二选一必填）
+                          官方原文链接（证实或证伪时，与下方说明二选一）
                         </label>
                         <input
                           type="url"
@@ -1392,7 +1400,7 @@ export function TrackRecordSection({
                       </div>
                       <div className="sm:col-span-3">
                         <label className="block text-[12px] text-ink">
-                          市场/结果实测观测 *
+                          市场与结果实测 *
                         </label>
                         <input
                           type="text"
@@ -1403,13 +1411,13 @@ export function TrackRecordSection({
                               outcomeObserved: e.target.value,
                             }))
                           }
-                          placeholder="写清对应时间窗口内的实际利率/股债汇结果"
+                          placeholder="写清对应时间窗口内利率、股市或汇率的实际表现"
                           className="mt-1 min-h-[38px] w-full rounded-[6px] border border-control bg-surface px-2.5 text-[13px] text-ink"
                         />
                       </div>
                       <div className="sm:col-span-3">
                         <label className="block text-[12px] text-ink">
-                          裁决理由与口径摘要（至少 8 字或填上方官方原件链接）
+                          核对说明（不少于 8 字，或填写上方链接）
                         </label>
                         <input
                           type="text"
@@ -1449,7 +1457,7 @@ export function TrackRecordSection({
                 <div className="mt-5 border-t border-rule pt-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
                     <span className="font-semibold text-muted uppercase">
-                      错题分类与个人复盘反思（持久化至服务端账本）
+                      归因标签与个人复盘
                     </span>
                     {record.userReflection.updatedAt && (
                       <span className="font-numeric text-muted">
@@ -1496,7 +1504,7 @@ export function TrackRecordSection({
                           },
                         }))
                       }
-                      placeholder="写下这条复盘带给你的下一条交易/研究纪律..."
+                      placeholder="记下这次复盘留给下一次研究或交易的纪律…"
                       className="min-h-[40px] rounded-[6px] border border-control bg-paper px-3 text-[14px] text-ink placeholder:text-muted/70"
                     />
 
@@ -1524,10 +1532,10 @@ export function TrackRecordSection({
                     <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-brand/35 bg-brand-wash/45 px-4 py-3 text-[13px]">
                       <div className="text-ink">
                         <span className="font-semibold text-brand">
-                          闭环检验已完成（{meta.label}）
+                          本次核验已完成（{meta.label}）
                         </span>
                         <span className="ml-2 text-muted">
-                          趁真实数据反馈仍在记忆高点，用全新素材复测底层机制。
+                          趁结果印象还深，不妨换一组新素材，回到配套章节再测一遍底层逻辑。
                         </span>
                       </div>
                       <button
@@ -1541,7 +1549,7 @@ export function TrackRecordSection({
                         className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-[6px] bg-brand px-3.5 font-medium text-on-brand transition hover:bg-brand-hover"
                       >
                         <span>
-                          带着这次真实结果，回到对应常设章做隔周迁移复答
+                          回到对应章节做迁移复答
                         </span>
                         <ArrowRight className="h-3.5 w-3.5" />
                       </button>

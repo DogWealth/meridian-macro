@@ -63,9 +63,9 @@ import { usePersonalStorage } from "./usePersonalStorage";
 function SectionLoadingCard({ label }: { label: string }) {
   return (
     <div className="mx-auto max-w-[960px] rounded-[10px] border border-rule bg-surface px-6 py-12 text-center">
-      <div className="text-[14px] font-medium text-ink">正在按需加载{label}...</div>
+      <div className="text-[14px] font-medium text-ink">正在打开{label}…</div>
       <div className="mt-1.5 text-[12px] text-muted">
-        已启用模块按需分包以保持首屏轻快与低内存占用
+        请稍候，内容即将呈现
       </div>
     </div>
   );
@@ -81,23 +81,23 @@ const TrackRecordSection = dynamic(
 );
 const EarningsSection = dynamic(
   () => import("./EarningsSection").then((m) => m.EarningsSection),
-  { ssr: false, loading: () => <SectionLoadingCard label="财报原表与反向估值实验室" /> }
+  { ssr: false, loading: () => <SectionLoadingCard label="财报与反向估值实验室" /> }
 );
 const TechnicalSection = dynamic(
   () => import("./TechnicalSection").then((m) => m.TechnicalSection),
-  { ssr: false, loading: () => <SectionLoadingCard label="盘面技析与订单流实验室" /> }
+  { ssr: false, loading: () => <SectionLoadingCard label="盘面与订单流实验室" /> }
 );
 const AllocationLabPanel = dynamic(
   () => import("./AllocationLabPanel").then((m) => m.AllocationLabPanel),
-  { ssr: false, loading: () => <SectionLoadingCard label="家庭配置与世界经济账本" /> }
+  { ssr: false, loading: () => <SectionLoadingCard label="家庭配置与世界账本" /> }
 );
 const NewsSection = dynamic(
   () => import("./NewsSection").then((m) => m.NewsSection),
-  { ssr: false, loading: () => <SectionLoadingCard label="财经新闻证据池" /> }
+  { ssr: false, loading: () => <SectionLoadingCard label="财经新闻资料库" /> }
 );
 const InboxSection = dynamic(
   () => import("./InboxSection").then((m) => m.InboxSection),
-  { ssr: false, loading: () => <SectionLoadingCard label="通知收件箱" /> }
+  { ssr: false, loading: () => <SectionLoadingCard label="收件箱" /> }
 );
 const ToolsSection = dynamic(
   () => import("./ToolsSection").then((m) => m.ToolsSection),
@@ -105,7 +105,7 @@ const ToolsSection = dynamic(
 );
 const SettingsSection = dynamic(
   () => import("./SettingsSection").then((m) => m.SettingsSection),
-  { ssr: false, loading: () => <SectionLoadingCard label="设置与数据备份" /> }
+  { ssr: false, loading: () => <SectionLoadingCard label="设置与备份" /> }
 );
 
 type LabSubTab = "earnings" | "technical" | "allocation";
@@ -614,9 +614,9 @@ export function DailyDeskApp() {
         });
 
         setBriefings(mergedList);
-        if (!silent) notify(`已同步 ${rows.length} 期研报索引与当前全文`);
+        if (!silent) notify(`已更新，共 ${rows.length} 期研报`);
       } catch {
-        setBriefingsError("暂时无法连接研报服务，请稍后重试。");
+        setBriefingsError("暂未连上研报服务，请稍后重试。");
         if (!silent) notify("刷新研报失败，请稍后重试");
       } finally {
         setBriefingsLoading(false);
@@ -727,14 +727,14 @@ export function DailyDeskApp() {
         error?: string;
       };
       if (!res.ok || !data.ok) {
-        setPasscodeError(data.error || "个人口令不正确，请重试。");
+        setPasscodeError(data.error || "口令有误，请重新输入。");
         return;
       }
       setAuthUnlocked(true);
       setPasscodeInput("");
       setLockModalOpen(false);
       await hydrateCloudState();
-      notify("个人口令已解锁（30 天免重复输入）");
+      notify("已解锁个人模式，30 天内无需重复输入");
     } catch {
       setPasscodeError("网络异常，暂时无法验证口令。");
     } finally {
@@ -749,7 +749,7 @@ export function DailyDeskApp() {
       setAuthUnlocked(false);
       setCloudReady(false);
       setLockModalOpen(false);
-      notify("已锁定当前设备为只读模式");
+      notify("已切换回只读模式");
     } catch {
       notify("锁定失败，请重试");
     }
@@ -786,9 +786,9 @@ export function DailyDeskApp() {
           acknowledgePersonalStorageChanges(storageChanges);
           restorePersonalStorage(data.state);
           setCloudSyncAt(data.state.updatedAt);
-          if (!silent) notify("个人学习进度与记录已同步至云端");
+          if (!silent) notify("学习进度与笔记已同步");
         } catch {
-          if (!silent) notify("云端同步失败，已保留在本地浏览器");
+          if (!silent) notify("同步未完成，记录已暂存在本机");
         }
       };
       const job = cloudWriteQueue.current.then(send);
@@ -809,9 +809,9 @@ export function DailyDeskApp() {
         };
         setEarningsReports(data.reports ?? []);
         if (!silent)
-          notify(`已同步 ${data.reports?.length ?? 0} 期每日财报精读课`);
+          notify(`已更新 ${data.reports?.length ?? 0} 期财报课`);
       } catch {
-        if (!silent) notify("刷新财报精读课失败，请稍后重试");
+        if (!silent) notify("刷新财报课失败，请稍后重试");
       } finally {
         setEarningsLoading(false);
         setEarningsInitialized(true);
@@ -834,7 +834,7 @@ export function DailyDeskApp() {
         setMtfFetchedAt(data.fetchedAt ?? new Date().toISOString());
         setMtfInitialized(true);
         if (!silent)
-          notify(`已同步 ${data.studies?.length ?? 0} 个标的四周期结构数据`);
+          notify(`已更新 ${data.studies?.length ?? 0} 个标的的多周期行情`);
       } catch {
         if (!silent) notify("刷新多周期行情失败，请稍后重试");
       } finally {
@@ -1199,10 +1199,10 @@ export function DailyDeskApp() {
       method: "POST",
       headers,
       body: JSON.stringify({
-        title: "财经晨报 Webhook 测试通知",
+        title: "经纬日课测试通知",
         content:
-          "你的 Webhook 接收通道正常！云端定时任务发布双 AI 研报或盘中监控告警时，都可以自动推送到这里。",
-        source: "Webhook 测试",
+          "接收通道已打通。每日自动出刊或盘中提醒发出后，都会直接送到这里。",
+        source: "通道测试",
         tag: "测试推送",
         priority: "important",
       }),
@@ -1262,7 +1262,7 @@ export function DailyDeskApp() {
     if (res.ok) {
       const data = (await res.json()) as { messages: InboxMessage[] };
       setMessages(data.messages);
-      notify("已清理非星标的已读消息");
+      notify("已清空未标星的已读消息");
     }
   };
 
@@ -1351,7 +1351,7 @@ export function DailyDeskApp() {
     a.download = `meridian-macro-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    notify("已导出个人学习与配置备份");
+    notify("已导出学习记录与偏好备份");
   };
 
   const handleImportBackup = (file: File) => {
@@ -1380,9 +1380,9 @@ export function DailyDeskApp() {
           setAttempts(parsed.attempts);
         if (Array.isArray(parsed.masteredLessonIds))
           setMasteredLessonIds(parsed.masteredLessonIds);
-        notify("数据备份恢复成功");
+        notify("已从备份恢复数据");
       } catch {
-        notify("导入失败：JSON 文件格式不正确");
+        notify("导入失败：备份文件格式有误");
       }
     };
     reader.readAsText(file);
@@ -1395,7 +1395,7 @@ export function DailyDeskApp() {
     setTodos(DEFAULT_TODOS);
     setLinks(DEFAULT_QUICK_LINKS);
     setNotes(DEFAULT_NOTES);
-    notify("已恢复默认财经学习配置");
+    notify("已恢复默认设置");
   };
 
   const unreadInboxCount = messages.filter((m) => !m.read).length;
@@ -1426,38 +1426,38 @@ export function DailyDeskApp() {
     const briefingId = latestBriefing.id;
     if (!latestAttempt?.completedAt || !latestAttempt.userAnswer.trim()) {
       focus = {
-        label: "读最新研报并提交首答",
+        label: "读本期研报并作答",
         detail: latestBriefing.headline,
         target: { tab: "briefing", briefingId, anchorId: latestAttempt?.userAnswer.trim() ? "study" : "hero" },
       };
     } else if (companionKey && !masteredLessonIds.includes("chapter:" + companionKey) && !spacedReviews[companionKey]) {
       focus = {
-        label: "完成配套课的迁移题",
-        detail: latestBriefing.primerChapter?.title ?? latestChapter?.title ?? "用一组新素材检验研报里的因果机制。",
+        label: "做一道配套迁移题",
+        detail: latestBriefing.primerChapter?.title ?? latestChapter?.title ?? "换一组陌生素材，检验本期研报的因果逻辑。",
         target: { tab: "primer", briefingId, anchorId: "chapter:" + companionKey },
       };
     } else if (dueSpacedReview) {
       focus = {
-        label: "完成一条到期复答",
+        label: "完成到期隔周复答",
         detail: dueSpacedReview.chapterTitle,
         target: { tab: "primer", anchorId: "review:" + dueSpacedReview.chapterKey },
       };
     } else if (dueReflection) {
       focus = {
-        label: "复查之前的判断",
-        detail: attempts[dueReflection.briefingId].watchNote || "核对最新证据并更新下次复查日。",
+        label: "复查往期判断",
+        detail: attempts[dueReflection.briefingId].watchNote || "对照最新证据，更新下一次复查日期。",
         target: { tab: "briefing", briefingId: dueReflection.briefingId, anchorId: "daily-reflection" },
       };
     } else if (dueRecord) {
       focus = {
-        label: "回访一条待核验观点",
+        label: "回访待核验观点",
         detail: dueRecord.title,
         target: { tab: "track-record", anchorId: "track-record:" + dueRecord.id },
       };
     } else if (!latestAttempt.watchNote.trim() || !latestAttempt.nextReviewDate) {
       focus = {
-        label: "记下判断与下次复查日",
-        detail: "写清什么证据会改变你的判断。",
+        label: "记下本期判断与复查日",
+        detail: "写清哪条证据出现后，你会推翻现在的判断。",
         target: { tab: "briefing", briefingId, anchorId: "daily-reflection" },
       };
     }
@@ -1485,17 +1485,17 @@ export function DailyDeskApp() {
     {
       id: "earnings",
       label: "财报与反向估值",
-      desc: "SEC 原表 · 5 步跟读 · 隐含预期与敏感性",
+      desc: "从官方原表起步，反推当前股价隐含的经营预期",
     },
     {
       id: "technical",
       label: "盘面与订单流",
-      desc: "四周期结构 · 盲测仓位纪律 · OKX 实时足迹",
+      desc: "四周期结构读图、逐根盲测演练与实时盘口观察",
     },
     {
       id: "allocation",
       label: "家庭配置与世界账本",
-      desc: "本位币压力测试 · 中美部门资产负债表对照",
+      desc: "测算家庭组合的危机耐受度，追踪中美部门资金流向",
     },
   ];
 
@@ -1566,12 +1566,12 @@ export function DailyDeskApp() {
                   setLockModalOpen(true);
                 }}
                 aria-label={
-                  authUnlocked ? "个人口令已解锁与云端同步" : "输入个人口令解锁写入"
+                  authUnlocked ? "已解锁个人模式并开启同步" : "输入口令解锁保存"
                 }
                 title={
                   authUnlocked
-                    ? "已解锁个人写入与跨端云同步"
-                    : "当前只读模式：点击输入个人口令解锁"
+                    ? "已解锁，进度与笔记将自动跨设备同步"
+                    : "当前为只读浏览，输入口令后可保存记录"
                 }
                 className={`inline-flex h-11 items-center gap-1.5 rounded-[6px] px-2.5 text-[13px] font-medium transition ${
                   authUnlocked
@@ -1632,7 +1632,7 @@ export function DailyDeskApp() {
                   className="absolute top-[calc(100%+8px)] right-0 z-50 w-64 rounded-[10px] border border-rule bg-surface p-2 shadow-xl"
                 >
                   <div className="px-2.5 py-1.5 text-[11px] font-medium tracking-wider text-muted uppercase">
-                    轻工具与资料库
+                    资料与工具
                   </div>
                   <div className="mt-1 space-y-0.5">
                     <button
@@ -1647,7 +1647,7 @@ export function DailyDeskApp() {
                     >
                       <span className="inline-flex items-center gap-2.5">
                         <Newspaper className="h-4 w-4 text-muted" />
-                        财经新闻证据池
+                        财经新闻资料库
                       </span>
                       {newsInitialized && (
                         <span className="font-numeric text-[12px] text-muted">
@@ -1687,7 +1687,7 @@ export function DailyDeskApp() {
                     >
                       <span className="inline-flex items-center gap-2.5">
                         <Settings className="h-4 w-4 text-muted" />
-                        设置与数据备份
+                        设置与备份
                       </span>
                     </button>
                   </div>
@@ -1786,24 +1786,24 @@ export function DailyDeskApp() {
             <div className="flex flex-col divide-y divide-rule">
               {(
                 [
-                  ["briefing", "今日（宏观晨报 + 世界经济脉搏）"],
-                  ["primer", "体系课（常设经济学课程树 + 前导章）"],
-                  ["lab", "实验室（财报估值 / 盘面订单流 / 家庭配置）"],
+                  ["briefing", "今日 · 宏观晨报与经济脉搏"],
+                  ["primer", "体系课 · 经济学课程与前导章"],
+                  ["lab", "实验室 · 财报、盘面与家庭配置"],
                   [
                     "track-record",
                     pendingWatchCount > 0
-                      ? `回访（观点核验与错题账本 · ${pendingWatchCount} 待验）`
-                      : "回访（观点核验与错题账本）",
+                      ? `回访 · 观点核验（${pendingWatchCount} 项待验）`
+                      : "回访 · 观点核验与错题账本",
                   ],
-                  ["news", "财经新闻证据池"],
+                  ["news", "财经新闻资料库"],
                   ["tools", "复盘笔记与清单"],
                   [
                     "inbox",
                     unreadInboxCount > 0
-                      ? `通知收件箱 (${unreadInboxCount})`
-                      : "通知收件箱",
+                      ? `收件箱（${unreadInboxCount}）`
+                      : "收件箱",
                   ],
-                  ["settings", "设置与数据备份"],
+                  ["settings", "设置与备份"],
                 ] as Array<[NavTab, string]>
               ).map(([id, label]) => (
                 <button
@@ -1830,8 +1830,8 @@ export function DailyDeskApp() {
               >
                 <span>
                   {authUnlocked
-                    ? "个人口令已解锁 · 云端同步"
-                    : "输入个人口令解锁写入与云同步"}
+                    ? "个人模式已解锁 · 自动同步"
+                    : "输入口令解锁并开启同步"}
                 </span>
                 {authUnlocked ? (
                   <ShieldCheck className="h-4 w-4" />
@@ -1869,11 +1869,11 @@ export function DailyDeskApp() {
               <section aria-label="今日日课" className="rounded-[10px] border border-rule bg-surface p-5 sm:p-6">
                 <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-rule pb-3">
                   <h2 className="font-editorial text-[22px] font-semibold text-ink">今日日课</h2>
-                  <p className="text-[12px] text-muted">研报 · 迁移题 · 核验 · 复盘　约 15–25 分钟</p>
+                  <p className="text-[12px] text-muted">读报、迁移、核验、复盘，约 15–25 分钟</p>
                 </div>
                 <div className="flex flex-col gap-4 py-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">
-                    <p className="line-clamp-2 font-semibold text-ink">{focus?.detail ?? "本期复盘已记录"}</p>
+                    <p className="line-clamp-2 font-semibold text-ink">{focus?.detail ?? "今日功课已全部完成"}</p>
                   </div>
                   {focus && (
                     <button
@@ -1941,7 +1941,7 @@ export function DailyDeskApp() {
           <div className="space-y-8">
             <div className="border-b border-rule pb-5">
               <div className="text-[12px] font-medium tracking-wider text-muted uppercase">
-                实操实验室 · Practical Lab
+                实操实验室
               </div>
               <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 {labSubTabs.map((sub) => {
@@ -2152,10 +2152,10 @@ export function DailyDeskApp() {
                   ) : (
                     <Lock className="h-4 w-4" />
                   )}
-                  <span>个人写保护 · 跨设备云同步</span>
+                  <span>个人档案与跨设备同步</span>
                 </div>
                 <h2 className="font-editorial mt-1 text-[20px] font-bold text-ink">
-                  {authUnlocked ? "个人模式已解锁" : "输入个人口令解锁"}
+                  {authUnlocked ? "已开启个人模式" : "输入个人口令"}
                 </h2>
               </div>
               <button
@@ -2173,17 +2173,17 @@ export function DailyDeskApp() {
                 <div className="rounded-[8px] border border-rule bg-inset/70 p-3.5 text-[13px] leading-[1.65] text-muted">
                   <p className="text-ink">
                     {authRequired
-                      ? "当前设备已通过个人口令验证（30 天免重复输入）。"
-                      : "当前为本地开发环境（未设置服务器口令，默认开放写入与同步）。"}
+                      ? "本设备已完成口令验证，30 天内无需重复输入。"
+                      : "当前运行在本地环境，未启用口令保护，可直接保存记录。"}
                   </p>
                   <p className="mt-1.5">
                     {cloudReady
-                      ? "跨设备同步答题、复答、笔记、估值快照与再平衡记录。"
-                      : "等待连接云端，当前修改会先保存在此设备。"}
+                      ? "你的答题、隔周复答、笔记、估值快照与再平衡台账将自动跨设备同步。"
+                      : "正在连接同步服务，新改动会先保存在本机。"}
                   </p>
                   {cloudSyncAt && (
                     <p className="font-numeric mt-2 text-[12px] text-brand">
-                      最近云端同步：{new Date(cloudSyncAt).toLocaleString("zh-CN")}
+                      上次同步：{new Date(cloudSyncAt).toLocaleString("zh-CN")}
                     </p>
                   )}
                 </div>
@@ -2195,7 +2195,7 @@ export function DailyDeskApp() {
                     className="inline-flex min-h-[42px] items-center gap-1.5 rounded-[6px] bg-brand px-4 text-[13px] font-medium text-on-brand transition hover:bg-brand-hover"
                   >
                     <Cloud className="h-4 w-4" />
-                    立即同步到云端
+                    立即同步
                   </button>
                   {authRequired && (
                     <button
@@ -2204,7 +2204,7 @@ export function DailyDeskApp() {
                       className="inline-flex min-h-[42px] items-center gap-1.5 rounded-[6px] border border-rule bg-paper px-3.5 text-[13px] font-medium text-muted transition hover:border-danger hover:text-danger"
                     >
                       <Lock className="h-3.5 w-3.5" />
-                      锁定为只读
+                      切回只读模式
                     </button>
                   )}
                 </div>
@@ -2212,11 +2212,7 @@ export function DailyDeskApp() {
             ) : (
               <form onSubmit={handleUnlockSubmit} className="mt-4 space-y-4">
                 <p className="text-[13px] leading-[1.65] text-muted">
-                  为防止公网访问者误改你的回访账本与个人学习档案，写入操作需先输入服务器个人口令（默认复用线上
-                  <code className="font-numeric mx-1 rounded bg-inset px-1.5 py-0.5 text-[12px] text-ink">
-                    DESK_PASSCODE / BRIEFING_SECRET
-                  </code>
-                  ）。解锁后本设备 30 天内自动保持登录并开启跨端云同步。
+                  为保护个人回访账本与学习档案不被误改，保存记录前需验证口令。解锁后，本设备 30 天内保持登录，并自动跨设备同步。
                 </p>
 
                 <div>
@@ -2232,7 +2228,7 @@ export function DailyDeskApp() {
                     autoFocus
                     value={passcodeInput}
                     onChange={(e) => setPasscodeInput(e.target.value)}
-                    placeholder="输入个人口令..."
+                    placeholder="请输入口令"
                     className="mt-1.5 min-h-[44px] w-full rounded-[6px] border border-control bg-paper px-3.5 text-[15px] text-ink"
                   />
                   {passcodeError && (
@@ -2248,7 +2244,7 @@ export function DailyDeskApp() {
                     onClick={() => setLockModalOpen(false)}
                     className="inline-flex min-h-[42px] items-center rounded-[6px] border border-rule px-4 text-[13px] text-muted hover:bg-inset"
                   >
-                    继续只读浏览
+                    暂不解锁，仅浏览
                   </button>
                   <button
                     type="submit"
@@ -2256,7 +2252,7 @@ export function DailyDeskApp() {
                     className="inline-flex min-h-[42px] items-center gap-1.5 rounded-[6px] bg-brand px-4 text-[13px] font-medium text-on-brand transition hover:bg-brand-hover disabled:opacity-50"
                   >
                     <Unlock className="h-4 w-4" />
-                    {unlocking ? "验证中..." : "解锁并开启云同步"}
+                    {unlocking ? "验证中…" : "解锁并同步"}
                   </button>
                 </div>
               </form>
