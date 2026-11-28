@@ -14,6 +14,7 @@ import {
   FileSearch,
   FileSpreadsheet,
   RefreshCw,
+  Scale,
   ShieldAlert,
 } from "lucide-react";
 import type { DailyEarningsReport } from "@/lib/types";
@@ -30,6 +31,7 @@ import {
   type ReaderSectionKey,
 } from "./FinancialStatementReader";
 import { BeginnerFilingWalkthrough } from "./BeginnerFilingWalkthrough";
+import { ValuationLabPanel } from "./ValuationLabPanel";
 
 interface EarningsSectionProps {
   reports: DailyEarningsReport[];
@@ -37,7 +39,11 @@ interface EarningsSectionProps {
   onRefresh: () => void;
 }
 
-type EarningsViewMode = "walkthrough" | "filing_library" | "daily_lesson";
+type EarningsViewMode =
+  | "walkthrough"
+  | "filing_library"
+  | "daily_lesson"
+  | "valuation";
 type LibrarySubView = "statements" | "trends";
 
 interface VerifyDeepLink {
@@ -74,6 +80,7 @@ export function EarningsSection({
 
   // 12-Company Full Filing Library state
   const [libraryTicker, setLibraryTicker] = useState<string>("NVDA");
+  const [valuationTicker, setValuationTicker] = useState<string>("NVDA");
   const [librarySubView, setLibrarySubView] =
     useState<LibrarySubView>("statements");
   const [librarySection, setLibrarySection] =
@@ -294,31 +301,48 @@ export function EarningsSection({
               <BookOpen className="h-4 w-4" />
               每日精读课
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setValuationTicker(libraryTicker);
+                setViewMode("valuation");
+              }}
+              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-[6px] px-3.5 text-[13.5px] font-medium transition ${
+                viewMode === "valuation"
+                  ? "bg-brand text-on-brand"
+                  : "text-muted hover:text-ink"
+              }`}
+            >
+              <Scale className="h-4 w-4" />
+              反向估值（好公司 vs 好价格）
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              if (viewMode === "daily_lesson") onRefresh();
-              else if (viewMode === "walkthrough") void loadStarterFiling();
-              else if (librarySubView === "statements")
-                void loadLibraryFiling(libraryTicker);
-              else void loadTrendSnapshot(libraryTicker);
-            }}
-            disabled={
-              loading || starterLoading || libraryFilingLoading || liveLoading
-            }
-            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-[6px] border border-control bg-surface px-3.5 text-[13px] font-medium text-ink transition hover:bg-inset disabled:opacity-50"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${
+          {viewMode !== "valuation" && (
+            <button
+              type="button"
+              onClick={() => {
+                if (viewMode === "daily_lesson") onRefresh();
+                else if (viewMode === "walkthrough") void loadStarterFiling();
+                else if (librarySubView === "statements")
+                  void loadLibraryFiling(libraryTicker);
+                else void loadTrendSnapshot(libraryTicker);
+              }}
+              disabled={
                 loading || starterLoading || libraryFilingLoading || liveLoading
-                  ? "animate-spin"
-                  : ""
-              }`}
-            />
-            刷新
-          </button>
+              }
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-[6px] border border-control bg-surface px-3.5 text-[13px] font-medium text-ink transition hover:bg-inset disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${
+                  loading || starterLoading || libraryFilingLoading || liveLoading
+                    ? "animate-spin"
+                    : ""
+                }`}
+              />
+              刷新
+            </button>
+          )}
         </div>
       </header>
 
@@ -381,30 +405,43 @@ export function EarningsSection({
                   任选一家公司，直接在站内阅读经审计的完整三张表、附注目录，或切换到 6 季三联趋势图对比毛利率与自由现金流。
                 </p>
               </div>
-              <div className="inline-flex rounded-[8px] border border-control bg-surface p-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-[8px] border border-control bg-surface p-1">
+                  <button
+                    type="button"
+                    onClick={() => setLibrarySubView("statements")}
+                    className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] px-3 text-[12.5px] font-medium transition ${
+                      librarySubView === "statements"
+                        ? "bg-brand text-on-brand"
+                        : "text-muted hover:text-ink"
+                    }`}
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5" />
+                    完整官方原表
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLibrarySubView("trends")}
+                    className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] px-3 text-[12.5px] font-medium transition ${
+                      librarySubView === "trends"
+                        ? "bg-brand text-on-brand"
+                        : "text-muted hover:text-ink"
+                    }`}
+                  >
+                    <BarChart3 className="h-3.5 w-3.5" />
+                    6 季趋势三联图
+                  </button>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setLibrarySubView("statements")}
-                  className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] px-3 text-[12.5px] font-medium transition ${
-                    librarySubView === "statements"
-                      ? "bg-brand text-on-brand"
-                      : "text-muted hover:text-ink"
-                  }`}
+                  onClick={() => {
+                    setValuationTicker(libraryTicker);
+                    setViewMode("valuation");
+                  }}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[6px] border border-brand bg-brand-wash px-3 text-[12.5px] font-semibold text-brand transition hover:bg-brand hover:text-on-brand"
                 >
-                  <FileSpreadsheet className="h-3.5 w-3.5" />
-                  完整官方原表
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLibrarySubView("trends")}
-                  className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] px-3 text-[12.5px] font-medium transition ${
-                    librarySubView === "trends"
-                      ? "bg-brand text-on-brand"
-                      : "text-muted hover:text-ink"
-                  }`}
-                >
-                  <BarChart3 className="h-3.5 w-3.5" />
-                  6 季趋势三联图
+                  <Scale className="h-3.5 w-3.5" />
+                  去测算 {libraryTicker} 反向估值
                 </button>
               </div>
             </div>
@@ -1119,6 +1156,21 @@ export function EarningsSection({
             </div>
           )}
         </>
+      )}
+
+      {/* ================= VIEW 4: REVERSE VALUATION & SENSITIVITY LAB ================= */}
+      {viewMode === "valuation" && (
+        <ValuationLabPanel
+          initialTicker={valuationTicker}
+          onJumpToFiling={(targetTicker) => {
+            setVerifyContext(null);
+            setLibraryTicker(targetTicker);
+            setLibrarySubView("statements");
+            setLibrarySection("income");
+            setViewMode("filing_library");
+            void loadLibraryFiling(targetTicker);
+          }}
+        />
       )}
     </div>
   );

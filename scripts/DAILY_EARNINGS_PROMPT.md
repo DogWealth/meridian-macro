@@ -36,3 +36,10 @@ node scripts/collect-earnings.mjs
 node scripts/publish-earnings.mjs .data/packets/earnings-report-YYYY-MM-DD-TICKER.json
 ```
 确认输出 `PUBLISHED_EARNINGS_OK HTTP=201`（或 `200`）后简明汇报本期公司、报告期、核心财报教学问题与发布结果。
+
+## 附：反向估值与价格隐含预期纪律（好公司 ≠ 好价格）
+- 在撰写 `guidanceAndExpectation`、`postEarningsPriceNote` 与双 AI 审辩时，**严禁编造任何 AI“目标价”或无依据的估值倍数预测**；
+- 如需讨论估值高低，必须围绕**「当前价格隐含了什么经营假设」**展开（对应站内「反向估值」实验室）：
+  1. 区分标准自由现金流（`OCF − CapEx`）与扣除股权激励后的真实股东现金流（`FCF − SBC`），明确提醒 SBC 稀释如何抬高市场隐含增速门槛；
+  2. 对银行与金融股（如 `JPM`），严禁套用工业企业 FCF 反向 DCF，必须改用市净率（`P/B`）与长期可持续 `ROE` 的隐含关系讨论定价；
+  3. 当期若因重资本开支（CapEx 翻倍）压低短期 FCF，须诚实提示基期 FCF 失真风险，避免机械照搬单季数据推演 5 年复利。
