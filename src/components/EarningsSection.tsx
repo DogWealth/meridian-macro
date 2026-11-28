@@ -267,7 +267,7 @@ export function EarningsSection({
             财报精读
           </h1>
           <p className="reading-measure mt-3 text-[16px] leading-[1.75] text-muted">
-            先从一份真实的<strong>英伟达完整 10-K 年报</strong>开始 5 步手把手跟读，看懂三张表怎么排列与勾稽；再随时切换 12 家标杆公司原表，或对照每日双 AI 财报课逐行核验。
+            先跟读<strong>英伟达完整 10-K 年报</strong>，看懂三张表各回答什么、数字怎么相互核对。想练习港股和 A 股，可以在「反向估值」打开腾讯和招商银行的完整年报，跟着页码复算。
           </p>
         </div>
 
@@ -325,7 +325,7 @@ export function EarningsSection({
               }`}
             >
               <Scale className="h-4 w-4" />
-              反向估值（好公司 vs 好价格）
+              跨市场反向估值
             </button>
           </div>
 
@@ -1174,6 +1174,10 @@ export function EarningsSection({
         <ValuationLabPanel
           initialTicker={valuationTicker}
           onJumpToFiling={(targetTicker) => {
+            const isSecSample = SAMPLE_COMPANIES.some(
+              (c) => c.ticker.toUpperCase() === targetTicker.toUpperCase()
+            );
+            if (!isSecSample) return;
             setVerifyContext(null);
             setLibraryTicker(targetTicker);
             setLibrarySubView("statements");
