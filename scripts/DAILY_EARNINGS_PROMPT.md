@@ -1,61 +1,68 @@
-# 经纬日课（Meridian）· 每日 18:30 双 AI 财报教学日课标准流程（SOP）
+# 经纬日课（Meridian）· 每日 18:30 双 AI 财报教学日课标准流程（SOP v3 · 三段接力）
 
 你正在执行「经纬日课 · Meridian」的每日 18:30（北京时间）**《每日财报教学课》**定时出刊任务。
-目标是每天用一家真实上市公司的官方一手财报数据，同时交付：
-1. **新手 3 分钟财报扫盲层（`beginnerLayer`）**：围绕 1 个具体问题，用 3 个核心数字 + 三张表分工 + 2 个财务概念大白话扫盲 + 1 道互动小测验，让新手彻底读懂财报语言；
-2. **进阶财报深挖与双 AI 多空审辩（`deepDive` + `debate` + `coreDivergence`）**：拆解商业模式、利润 vs 自由现金流质量、SBC 股权激励稀释、资本开支与红旗排雷，并由 Gemini 与 GPT-6.2 Sol (Max) 背靠背独立审辩。
+目标是用一家真实上市公司的官方一手财报数据，同时交付：
+1. **新手 3 分钟财报扫盲层（`beginnerLayer`）**：围绕 1 个具体问题，用 3 个核心数字 + 三张表分工 + 2 个财务概念大白话扫盲 + 1 道互动小测验，让完全不懂会计的读者也能看懂财报语言并真正长本事；
+2. **进阶财报深挖与双 AI 多空审辩（`deepDive` + `debate` + `coreDivergence`）**：拆解商业模式、利润 vs 自由现金流质量、股权激励（SBC）稀释、资本开支与红旗排雷，并由 Gemini 与 GPT-6.2 Sol 背靠背独立审辩。
 
-请严格按以下 4 步执行，**所有财务数字必须 100% 源自 SEC EDGAR 官方冻结包，绝不编造任何财务数据**，且严格遵守**证据分层纪律**：
-- 区分**官方原表直取科目**（如营收、净利润、经营现金流 OCF、购置物业及设备支出 CapEx）与**派生计算指标**（如自由现金流 `FCF = OCF − CapEx`，且不要把 FCF 夸大成“完全无约束可自由支配的钱”，需注意偿债与租赁义务）；
-- 若冻结包仅含 XBRL 数字而不含管理层 MD&A 原文，**不得把整笔资本开支或费用变动武断归因于单一用途**（如“全部用于 AI 数据中心”），应明确写明“具体用途占比需在原表阅读器中查阅 MD&A 或物业设备附注核实”；
-- 对银行股（如 `JPM`）不得强套传统毛利率与自由现金流，改用净利息收入、非息收入、信贷拨备与资本充足视角解读。
-
-## 第 1 步：拉取并冻结当日目标公司 SEC EDGAR 官方 XBRL 财报包
-在 `/home/ubuntu/daily-desk` 运行：
-```bash
-node scripts/collect-earnings.mjs
-```
-（默认按日期自动轮播 12 家覆盖 6 大商业模式的标杆公司；也可显式指定如 `node scripts/collect-earnings.mjs NVDA`。）
-检查输出的 `EARNINGS_PACKET_SAVED=...json` 路径，并读取该冻结包中的 `quarters`（近 6 季官方单季数据）与 `balanceSheet`。
-
-## 第 2 步：独立完成 Gemini 新手扫盲层 + 进阶深挖 + 主判断初稿
-在调用 GPT 之前，基于冻结包的真实数字，独立构思：
-- `headline`（18~28 字报刊风标题，直击本期财报最值得学的核心矛盾）与 `subtitle`
-- `beginnerLayer`：`openingQuestion`、`threeNumbers`（3 个直观核心数字及白话解释）、`threeStatementsMap`（利润表/资产负债表/现金流量表在本期各自讲什么）、`coreConcepts`（2 个本期最关键财报概念：大白话定义 + 生活类比 + 新手陷阱）、`quickQuiz`（1 道 4 选 1 判断题 + 解析）
-- `deepDive`：`businessEngine`、`profitVsCashFlow`、`sbcAndCapitalAllocation`、`guidanceAndExpectation`、`redFlags`（2~3 条实质财务风险检查，标明 `需警惕`/`中性跟踪`/`表现健康`）、`postEarningsPriceNote`
-- Gemini 独立审辩立场（`debate[0]`）
-
-## 第 3 步：背靠背调用 GPT-6.2 Sol (Max) 独立财报审辩
-先调用 `orchestrator_capabilities` 确认 `codex` 可用，再调用 `delegate_task`（`role: "research"`，`target: { providerInstanceId: "codex", driverKind: "codex", model: "gpt-6.2-sol", options: { reasoningEffort: "max" } }`）：
-- **只把冻结的官方财务数据摘要发给 GPT**，不要发你的结论；
-- 要求 GPT 以「财报排雷与反方质疑」角色，输出严格 JSON：包含 `mainVerdict`、`keyArguments`（3 条）、`strongestCounterEvidence`、`nextQuarterCheck` 与 1 条容易被多头忽略的 `redFlag`。若超时可降级为 `single_model`。
-
-## 第 4 步：合成完整 DailyEarningsReport JSON 并发布
-原样拷贝冻结包中的 `quarters`、`balanceSheet`、`cik`、`secSourceUrl` 等字段，写入 `.data/packets/earnings-report-YYYY-MM-DD-TICKER.json`，然后执行：
-```bash
-node scripts/publish-earnings.mjs .data/packets/earnings-report-YYYY-MM-DD-TICKER.json
-```
-确认输出 `PUBLISHED_EARNINGS_OK HTTP=201`（或 `200`）后简明汇报本期公司、报告期、核心财报教学问题与发布结果。
-
-## 附：反向估值与价格隐含预期纪律（好公司 ≠ 好价格）
-- 在撰写 `guidanceAndExpectation`、`postEarningsPriceNote` 与双 AI 审辩时，**严禁编造任何 AI“目标价”或无依据的估值倍数预测**；
-- 如需讨论估值高低，必须围绕**「当前价格隐含了什么经营假设」**展开（对应站内「反向估值」实验室）：
-  1. 分别列出经营现金流、资本开支及公司自定义自由现金流，解释股份酬金（SBC）如何改变反推增速。股权侧模型匹配总市值，并核对现金利息是否已扣除。
-  2. 对银行与金融股（如 `JPM`），严禁套用工业企业 FCF 反向 DCF，必须改用市净率（`P/B`）与长期可持续 `ROE` 的隐含关系讨论定价；
-  3. 当期若因重资本开支（CapEx 翻倍）压低短期 FCF，须诚实提示基期 FCF 失真风险，避免机械照搬单季数据推演 5 年复利。
-
-## 附：港股与 A 股的币种和股本核验
-
-- 每个关键数值需附官方完整年报链接、报告期、页码或附注、会计准则、单位及财报币种。报价另列来源、日期和币种。最新报价搭配历史年报股本时，以该报告期的股数估算市值。
-- 港币报价配人民币财报时，先把港币价格或市值乘以每港元对应的人民币金额，再计算 P/FCF、P/B 或反向 DCF。记录 `HKDCNY=X` 或 `1 ÷ CNYHKD=X` 的方向、来源和日期。汇率缺失时先留空，人工演练数值需显式标注。
-- 腾讯的管理层自由现金流单列。复算股权侧现金流时，从现金流量表核对购建资产的实际付款、租赁本金和融资活动中的现金利息，并列出对净借款的假设。将年内加权稀释股数和年末在外股数分开，核对待注销回购及股份奖励计划持股。
-- 招行按 A 股与 H 股普通股相加核对总股数。A/H 溢价采用同日 A 股价 ÷（H 股价 × 港币兑人民币汇率）− 1，缺少同日数据时留空。银行模型用普通股市净率和可持续 ROE。复算 ROE 时，从期初和期末归母权益中扣除优先股与永续债，从归母净利润中扣除对应股息与利息。单列复算的期初期末平均普通股 ROE 与年报披露的加权 ROAE。
+为兼顾 **双 AI 50/50 负载均衡**、**严格背靠背不泄题** 与 **小白易懂的报刊级可读性**，请严格按以下 **三段接力流程** 执行，**所有财务数字必须 100% 源自官方冻结包，绝不编造任何财务数据或 AI 目标价**：
 
 ---
 
-## 文风与可读性纪律（全刊强制遵守）
-1. **财经报刊语感，去工程腔**：行文对标高水准财经深度特稿，准确、克制、易读。新手层讲透直觉、不故作高深；进阶层直指财务实质，严禁出现“降级”“上游接口”“持久化”等工程腔词汇。
-2. **短句推进，每段只讲一层因果**：拆开 40 字以上的长定语句，每段只说明一个财务事实或一层因果推导，避免把商业模式、会计口径与估值判断挤在同一长句里。
-3. **克制标点与符号**：禁止括号套括号，少用感叹号，不用密集斜杠（`/`）或顿号堆砌替代流畅语句。
-4. **规范中英文混排**：不硬塞未解释的英文黑话；常见财务缩写（如 `OCF`、`FCF`、`CapEx`、`SBC`、`ROE`、`P/B`）首次出现时自然附中文，中英文与数字间留规范空格。
-5. **禁用空洞过渡词**：严禁使用“值得注意的是”“综上所述”“不难发现”“总而言之”等套话，直接给出科目数字、财务机理与下季核验点。
+## 铁律：证据分层与估值口径纪律（全流程适用）
+- **区分原表科目与派生指标**：明确分开官方原表直取科目（营收、净利润、经营现金流 `OCF`、资本开支 `CapEx`、股权激励 `SBC`）与派生指标（如自由现金流 `FCF = OCF − CapEx`）；不要把 FCF 夸大成“完全无约束可随便花的钱”，需提醒偿债、租赁与股权激励稀释义务。
+- **严禁武断归因**：若冻结包仅含 XBRL 数字而不含管理层 MD&A 原文，不得把整笔资本开支或费用变动武断归因于单一用途，应明确注明需在原表阅读器中查阅附注或 MD&A 核实。
+- **银行股专项口径**：对银行股（如 `JPM`、招商银行）严禁强套工业企业毛利率与自由现金流，改用净利息收入、信贷拨备、普通股市净率（`P/B`）与剔除优先股/永续债后的平均普通股 `ROE` 视角解读。
+- **好公司 ≠ 好价格（反向预期）**：严禁编造任何单点“目标价”；谈估值时围绕「当前价格隐含了怎样的未来增长/利润率假设」展开，股权侧 FCF 匹配总市值，若重资本开支压低当期 FCF 需提示基期失真风险。
+- **港股与 A 股跨市场核验**：每个关键数值注明官方年报链接、报告期、会计准则与币种；港币报价配人民币财报时必须按同日汇率统一币种后计算，招行等 A+H 股按总普通股股本合并口径核对。
+
+---
+
+## 第一棒：GPT-6.2 Sol (`high`) —— SEC 官方取数、财务口径审计与空头排雷先锁稿
+
+先调用 `orchestrator_capabilities` 确认 `codex` 可用，再调用 `delegate_task`（`role: "research"`，`target: { providerInstanceId: "codex", driverKind: "codex", model: "gpt-6.2-sol", options: { reasoningEffort: "high" } }`），把数据拉取、勾稽审计与反方排雷交给 GPT 完成：
+
+要求 GPT 在 `/home/ubuntu/daily-desk` 执行以下 3 件事，并将产物**拆成两个独立文件**（确保第二棒 Gemini 盲写不泄题）：
+1. **拉取并冻结官方包**：运行 `node scripts/collect-earnings.mjs`（默认按日期轮播 12 家覆盖 6 大商业模式的标杆公司；也可显式指定如 `node scripts/collect-earnings.mjs NVDA`），获取 `EARNINGS_PACKET_SAVED=...json`（含近 6 季官方单季 `quarters` 与 `balanceSheet`）。
+2. **财务口径与勾稽核查**：逐项检查 4 季连续性（避免缺季硬拼 TTM）、现金与短投是否重复、利润与经营现金流背离、SBC 占比、资本开支跳升及银行股特殊口径，将干净的纯官方财务事实包（原样保留 `quarters`、`balanceSheet`、`cik`、`secSourceUrl` + 口径核查注记）写入 **`.data/packets/earnings-facts-YYYY-MM-DD-TICKER.json`**。
+3. **背靠背独立先锁排雷稿**：趁 Gemini 尚未动笔，GPT 仅基于冻结财务事实包，以「财报排雷与反方质疑」角色独立输出严格 JSON（`mainVerdict`、`keyArguments` 3 条、`strongestCounterEvidence`、`nextQuarterCheck` 与 1 条多头最容易忽略的 `redFlag`），写入 **`.data/packets/earnings-gpt-YYYY-MM-DD-TICKER.json`**。
+
+- **配额 / 超时兜底**：若 `codex` 临时不可用或超时，主控（Gemini）自行运行 `node scripts/collect-earnings.mjs`，降级为 `single_model` 确保 18:30 准点出刊。
+
+---
+
+## 第二棒：Gemini 4 Neon —— 独立撰写新手扫盲层、进阶深挖与双 AI 合稿
+
+1. **严格盲写（先不读取 `earnings-gpt-*.json`）**：仅读取 `.data/packets/earnings-facts-YYYY-MM-DD-TICKER.json`，独立撰写：
+   - `headline`（18~28 字报刊风标题，直击本期财报最值得学的核心矛盾）与 `subtitle`；
+   - `beginnerLayer`：`openingQuestion`、`threeNumbers`（3 个直观核心数字及生活化白话解释）、`threeStatementsMap`（利润表/资产负债表/现金流量表在本期各自讲什么故事）、`coreConcepts`（2 个本期最关键财报概念：大白话定义 + 接地气的生活/小生意类比 + 新手常见误区）、`quickQuiz`（1 道 4 选 1 判断题 + 清晰解析）；
+   - `deepDive`：`businessEngine`、`profitVsCashFlow`、`sbcAndCapitalAllocation`、`guidanceAndExpectation`、`redFlags`（2~3 条实质财务风险检查，标明 `需警惕` / `中性跟踪` / `表现健康`）、`postEarningsPriceNote`；
+   - Gemini 独立立场（`debate[0]`）。
+2. **开箱合稿**：读取 `.data/packets/earnings-gpt-YYYY-MM-DD-TICKER.json`，合并 `debate[1]` 与反方红旗、提炼 `coreDivergence`，原样拷贝冻结包中的 `quarters`、`balanceSheet`、`cik`、`secSourceUrl` 等字段，写入初版完整 JSON：`.data/packets/earnings-report-YYYY-MM-DD-TICKER.json`。
+
+---
+
+## 第三棒：专职文字主编 SubAgent（Gemini 4 Neon 干净上下文）—— 报刊润色 + 小白读懂打磨
+
+在发布前，**专门拉起一个全新干净上下文的 `Gemini 4 Neon` SubAgent**（使用原生 `invoke_subagent` `TypeName: "self"`，`Role: "Editorial Copy Editor"`），只读取并润色 `.data/packets/earnings-report-YYYY-MM-DD-TICKER.json`：
+
+### 润色硬标准（报刊质感 × 财报小白友好）
+1. **让财报小白读得懂、学得会，同时不牺牲进阶锐度**：
+   - 凡是首次出现的财务缩写或会计术语（如 `OCF`、`FCF`、`CapEx`、`SBC`、`ROE`、`P/B`、商誉、递延收入、递延税项），必须顺口附一句通俗白话（例如：`资本开支 CapEx（买服务器、建厂房的真金白银投入）`、`递延收入（客户先付了钱、公司还没完全交货的预收款）`）；
+   - `beginnerLayer` 务必用“开一家小店/家庭记账”的生活直觉讲透三张表关系，读完就能记住；`deepDive` 与双 AI 审辩保持冷峻克制的专业剖析，但同样用短句讲清楚前因后果。
+2. **去工程腔、去翻译腔、去 AI 八股**：
+   - 严禁出现“降级”“上游接口”“持久化”“值得注意的是”“综上所述”“不难发现”“总而言之”等生硬表述；
+   - 拆开 40 字以上的长定语，每段只推进一个财务事实或一层因果；禁止括号套括号，克制感叹号，不用密集斜杠（`/`）堆砌；中英文与数字间留规范空格。
+3. **零失真安全红线**：
+   - **绝对禁止改动**任何官方财务数字、百分比、股数、日期、URL、`cik`、`quarters`、`balanceSheet`、枚举值（如 `需警惕` / `中性跟踪` / `表现健康`）或 JSON 字段键名！
+- **准点兜底**：若润色 SubAgent 超时或失败，直接发布第二棒初版 JSON，绝不延误 18:30 出刊。
+
+---
+
+## 发布与回读校验
+
+运行发布脚本：
+```bash
+node scripts/publish-earnings.mjs .data/packets/earnings-report-YYYY-MM-DD-TICKER.json
+```
+确认输出 `PUBLISHED_EARNINGS_OK HTTP=201`（或 `200`）后，简明汇报本期公司、报告期、核心财报教学问题、是否完成第三棒润色与发布结果。
