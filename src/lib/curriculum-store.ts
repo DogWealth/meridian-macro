@@ -826,13 +826,20 @@ function mergeChapterLists(
     } else if (ch.source === "manual") {
       byKey.set(ch.chapterKey, ch);
     } else {
-      // Preserve attached cases from disk while keeping latest builtin prose upgrades
+      // Preserve attached cases & merged extra terms from disk while keeping latest builtin prose upgrades
       const caseMap = new Map<string, AttachedBriefingCase>();
       for (const c of [...existing.attachedCases, ...(ch.attachedCases ?? [])]) {
         caseMap.set(c.briefingId, c);
       }
+      const termMap = new Map<string, PrimerInlineTerm>();
+      for (const t of [...existing.terms, ...(ch.terms ?? [])]) {
+        if (t.id && !termMap.has(t.id)) {
+          termMap.set(t.id, t);
+        }
+      }
       byKey.set(ch.chapterKey, {
         ...existing,
+        terms: Array.from(termMap.values()),
         attachedCases: Array.from(caseMap.values()).sort((a, b) =>
           b.editionDate.localeCompare(a.editionDate)
         ),
@@ -853,10 +860,30 @@ function mergeChapterLists(
     };
 
     if (existing) {
-      if (!existing.attachedCases.some((c) => c.briefingId === b.id)) {
+      const existingCaseIdx = existing.attachedCases.findIndex(
+        (c) => c.briefingId === b.id
+      );
+      if (existingCaseIdx === -1) {
         existing.attachedCases = [caseRef, ...existing.attachedCases].sort(
           (a, c) => c.editionDate.localeCompare(a.editionDate)
         );
+      } else {
+        const nextCases = [...existing.attachedCases];
+        nextCases[existingCaseIdx] = caseRef;
+        existing.attachedCases = nextCases.sort((a, c) =>
+          c.editionDate.localeCompare(a.editionDate)
+        );
+      }
+
+      // Append any newly introduced terms without overwriting curated builtin prose/transfer/counterexample/history
+      if (b.primerChapter.terms && b.primerChapter.terms.length > 0) {
+        const seenTermIds = new Set(existing.terms.map((t) => t.id));
+        const extraTerms = b.primerChapter.terms.filter(
+          (t) => t.id && !seenTermIds.has(t.id)
+        );
+        if (extraTerms.length > 0) {
+          existing.terms = [...existing.terms, ...extraTerms];
+        }
       }
     } else {
       const converted = briefingChapterToStanding(b);
