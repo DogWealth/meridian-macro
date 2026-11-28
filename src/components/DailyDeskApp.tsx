@@ -1,21 +1,26 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   ArrowLeft,
   ArrowRight,
   ClipboardCheck,
+  Cloud,
   FileSpreadsheet,
   Inbox,
   LayoutGrid,
+  Lock,
   Menu,
   Moon,
   Newspaper,
   Scale,
   Settings,
+  ShieldCheck,
   SlidersHorizontal,
   Sun,
   TrendingUp,
+  Unlock,
   X,
 } from "lucide-react";
 import {
@@ -42,21 +47,116 @@ import type {
   StorageMode,
   TodoItem,
 } from "@/lib/types";
+import type { PersonalLearningState } from "@/lib/personal-state-store";
 import type { CrossNavigationTarget } from "./PrimerSection";
-import { CurriculumSection } from "./CurriculumSection";
-import { TrackRecordSection } from "./TrackRecordSection";
 import { BriefingSection } from "./BriefingSection";
-import { EarningsSection } from "./EarningsSection";
-import { TechnicalSection } from "./TechnicalSection";
 import { MacroPulseStrip } from "./MacroPulseStrip";
-import { AllocationLabPanel } from "./AllocationLabPanel";
-import { NewsSection } from "./NewsSection";
-import { InboxSection } from "./InboxSection";
-import { ToolsSection } from "./ToolsSection";
-import { SettingsSection } from "./SettingsSection";
+
+function SectionLoadingCard({ label }: { label: string }) {
+  return (
+    <div className="mx-auto max-w-[960px] rounded-[10px] border border-rule bg-surface px-6 py-12 text-center">
+      <div className="text-[14px] font-medium text-ink">正在按需加载{label}...</div>
+      <div className="mt-1.5 text-[12px] text-muted">
+        已启用模块按需分包以保持首屏轻快与低内存占用
+      </div>
+    </div>
+  );
+}
+
+const CurriculumSection = dynamic(
+  () => import("./CurriculumSection").then((m) => m.CurriculumSection),
+  { ssr: false, loading: () => <SectionLoadingCard label="经济学体系课" /> }
+);
+const TrackRecordSection = dynamic(
+  () => import("./TrackRecordSection").then((m) => m.TrackRecordSection),
+  { ssr: false, loading: () => <SectionLoadingCard label="观点回访与错题账本" /> }
+);
+const EarningsSection = dynamic(
+  () => import("./EarningsSection").then((m) => m.EarningsSection),
+  { ssr: false, loading: () => <SectionLoadingCard label="财报原表与反向估值实验室" /> }
+);
+const TechnicalSection = dynamic(
+  () => import("./TechnicalSection").then((m) => m.TechnicalSection),
+  { ssr: false, loading: () => <SectionLoadingCard label="盘面技析与订单流实验室" /> }
+);
+const AllocationLabPanel = dynamic(
+  () => import("./AllocationLabPanel").then((m) => m.AllocationLabPanel),
+  { ssr: false, loading: () => <SectionLoadingCard label="家庭配置与世界经济账本" /> }
+);
+const NewsSection = dynamic(
+  () => import("./NewsSection").then((m) => m.NewsSection),
+  { ssr: false, loading: () => <SectionLoadingCard label="财经新闻证据池" /> }
+);
+const InboxSection = dynamic(
+  () => import("./InboxSection").then((m) => m.InboxSection),
+  { ssr: false, loading: () => <SectionLoadingCard label="通知收件箱" /> }
+);
+const ToolsSection = dynamic(
+  () => import("./ToolsSection").then((m) => m.ToolsSection),
+  { ssr: false, loading: () => <SectionLoadingCard label="复盘笔记与清单" /> }
+);
+const SettingsSection = dynamic(
+  () => import("./SettingsSection").then((m) => m.SettingsSection),
+  { ssr: false, loading: () => <SectionLoadingCard label="设置与数据备份" /> }
+);
 
 type LabSubTab = "earnings" | "technical" | "allocation";
 type AllocationSubView = "household" | "world_ledger";
+type EarningsViewMode = "walkthrough" | "filing_library" | "daily_lesson" | "valuation";
+
+interface BriefingSummaryRow {
+  schemaVersion?: number;
+  id: string;
+  editionDate: string;
+  timeZone?: string;
+  cutoffAt?: string;
+  revision?: number;
+  status: DailyBriefing["status"];
+  headline: string;
+  subtitle: string;
+  topic: DailyBriefing["topic"];
+  regions?: DailyBriefing["regions"];
+  assets?: string[];
+  readingMinutes?: number;
+  editorialOpenQuestion?: string;
+  evidence?: DailyBriefing["evidence"];
+  verifiedFacts?: DailyBriefing["verifiedFacts"];
+  publishedAt: string;
+}
+
+function summaryRowToStub(row: BriefingSummaryRow): DailyBriefing {
+  return {
+    schemaVersion: 1,
+    id: row.id,
+    editionDate: row.editionDate,
+    timeZone: row.timeZone ?? "Asia/Shanghai",
+    cutoffAt: row.cutoffAt ?? row.publishedAt,
+    revision: row.revision ?? 1,
+    status: row.status,
+    headline: row.headline,
+    subtitle: row.subtitle,
+    topic: row.topic,
+    regions: row.regions ?? ["US", "CN"],
+    assets: row.assets ?? [],
+    readingMinutes: row.readingMinutes ?? 6,
+    editorialOpenQuestion: row.editorialOpenQuestion,
+    evidence: row.evidence ?? [],
+    verifiedFacts: row.verifiedFacts ?? [],
+    transmissionChain: [],
+    views: [],
+    consensus: [],
+    divergences: [],
+    flashes: [],
+    drill: {
+      question: "",
+      hint: "",
+      referenceAnswer: "",
+      keyTakeaway: "",
+    },
+    watchList: [],
+    publishedAt: row.publishedAt,
+  };
+}
 
 const KEYS = {
   sourcesV1: "dailydesk:sources:v1",
@@ -76,6 +176,9 @@ export function DailyDeskApp() {
   const [hydrated, setHydrated] = useState(false);
   const [activeTab, setActiveTab] = useState<NavTab>("briefing");
   const [labSubTab, setLabSubTab] = useState<LabSubTab>("earnings");
+  const [earningsViewMode, setEarningsViewMode] = useState<
+    EarningsViewMode | undefined
+  >(undefined);
   const [allocationSubView, setAllocationSubView] =
     useState<AllocationSubView>("household");
   const [utilityDrawerOpen, setUtilityDrawerOpen] = useState(false);
@@ -83,6 +186,21 @@ export function DailyDeskApp() {
   const [selectedBriefingId, setSelectedBriefingId] = useState<string | null>(
     null
   );
+  const loadedFullBriefingsRef = useRef<Map<string, DailyBriefing>>(new Map());
+  const [trackRecordPending, setTrackRecordPending] = useState<number | null>(
+    null
+  );
+
+  // Personal Passcode Lock & Cross-Device Cloud Sync State
+  const [authRequired, setAuthRequired] = useState(false);
+  const [authUnlocked, setAuthUnlocked] = useState(false);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [lockModalOpen, setLockModalOpen] = useState(false);
+  const [passcodeInput, setPasscodeInput] = useState("");
+  const [passcodeError, setPasscodeError] = useState<string | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
+  const [cloudSyncAt, setCloudSyncAt] = useState<string | null>(null);
+  const cloudHydratedRef = useRef(false);
   const [pendingAnchorId, setPendingAnchorId] = useState<string | null>(null);
   const [highlightAnchorId, setHighlightAnchorId] = useState<string | null>(
     null
@@ -381,20 +499,85 @@ export function DailyDeskApp() {
     writeLocalStorage(KEYS.autoRefresh, autoRefreshMinutes);
   }, [autoRefreshMinutes, hydrated]);
 
+  const loadFullBriefing = useCallback(
+    async (id: string, force = false): Promise<DailyBriefing | null> => {
+      if (!force && loadedFullBriefingsRef.current.has(id)) {
+        return loadedFullBriefingsRef.current.get(id) ?? null;
+      }
+      try {
+        const res = await fetch(
+          `/api/briefings/${encodeURIComponent(id)}`,
+          { cache: "no-store" }
+        );
+        if (!res.ok) return null;
+        const data = (await res.json()) as { briefing?: DailyBriefing };
+        if (!data.briefing) return null;
+        loadedFullBriefingsRef.current.set(data.briefing.id, data.briefing);
+        setBriefings((prev) => {
+          const exists = prev.some((b) => b.id === data.briefing!.id);
+          if (!exists) return [data.briefing!, ...prev];
+          return prev.map((b) =>
+            b.id === data.briefing!.id ? data.briefing! : b
+          );
+        });
+        return data.briefing;
+      } catch {
+        return null;
+      }
+    },
+    []
+  );
+
   const fetchBriefings = useCallback(
-    async (silent = false) => {
+    async (silent = false, targetId?: string | null) => {
       setBriefingsLoading(true);
       setBriefingsError(null);
       try {
-        const res = await fetch("/api/briefings", { cache: "no-store" });
+        const res = await fetch("/api/briefings?mode=summary", {
+          cache: "no-store",
+        });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = (await res.json()) as {
-          briefings: DailyBriefing[];
+          briefings: BriefingSummaryRow[];
+          latestId?: string | null;
           storageMode: StorageMode;
         };
-        setBriefings(data.briefings ?? []);
+        const rows = data.briefings ?? [];
         if (data.storageMode) setStorageMode(data.storageMode);
-        if (!silent) notify(`已同步 ${data.briefings?.length ?? 0} 期研报`);
+
+        // Fetch full payload only for the active edition (or latest)
+        const activeId =
+          targetId && rows.some((r) => r.id === targetId)
+            ? targetId
+            : data.latestId ?? rows[0]?.id ?? null;
+
+        let activeFull: DailyBriefing | null = null;
+        if (activeId) {
+          const fullRes = await fetch(
+            `/api/briefings/${encodeURIComponent(activeId)}`,
+            { cache: "no-store" }
+          );
+          if (fullRes.ok) {
+            const fullData = (await fullRes.json()) as {
+              briefing?: DailyBriefing;
+            };
+            if (fullData.briefing) {
+              activeFull = fullData.briefing;
+              loadedFullBriefingsRef.current.set(
+                fullData.briefing.id,
+                fullData.briefing
+              );
+            }
+          }
+        }
+
+        const mergedList = rows.map((row) => {
+          if (activeFull && row.id === activeFull.id) return activeFull;
+          return loadedFullBriefingsRef.current.get(row.id) ?? summaryRowToStub(row);
+        });
+
+        setBriefings(mergedList);
+        if (!silent) notify(`已同步 ${rows.length} 期研报索引与当前全文`);
       } catch {
         setBriefingsError("暂时无法连接研报服务，请稍后重试。");
         if (!silent) notify("刷新研报失败，请稍后重试");
@@ -403,6 +586,145 @@ export function DailyDeskApp() {
       }
     },
     [notify]
+  );
+
+  const fetchTrackRecordPending = useCallback(async () => {
+    try {
+      const res = await fetch("/api/track-record", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        stats?: { pending?: number };
+      };
+      if (typeof data.stats?.pending === "number") {
+        setTrackRecordPending(data.stats.pending);
+      }
+    } catch {
+      // Non-fatal: badge falls back gracefully
+    }
+  }, []);
+
+  const hydrateCloudState = useCallback(async () => {
+    try {
+      const res = await fetch("/api/personal-state", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        state: PersonalLearningState | null;
+        unlocked: boolean;
+      };
+      if (data.unlocked && data.state) {
+        const s = data.state;
+        if (s.attempts && Object.keys(s.attempts).length > 0) {
+          setAttempts((prev) => ({ ...prev, ...s.attempts }));
+        }
+        if (Array.isArray(s.masteredLessonIds) && s.masteredLessonIds.length > 0) {
+          setMasteredLessonIds((prev) =>
+            Array.from(new Set([...prev, ...s.masteredLessonIds]))
+          );
+        }
+        if (Array.isArray(s.notes) && s.notes.length > 0) {
+          setNotes(s.notes);
+        }
+        if (Array.isArray(s.todos) && s.todos.length > 0) {
+          setTodos(s.todos);
+        }
+        if (Array.isArray(s.links) && s.links.length > 0) {
+          setLinks(s.links);
+        }
+        setCloudSyncAt(s.updatedAt);
+      }
+      cloudHydratedRef.current = true;
+    } catch {
+      cloudHydratedRef.current = true;
+    }
+  }, []);
+
+  const checkAuthStatus = useCallback(async () => {
+    try {
+      const res = await fetch("/api/auth/unlock", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        authRequired: boolean;
+        unlocked: boolean;
+      };
+      setAuthRequired(Boolean(data.authRequired));
+      setAuthUnlocked(Boolean(data.unlocked));
+      setAuthChecked(true);
+      if (data.unlocked) {
+        await hydrateCloudState();
+      }
+    } catch {
+      setAuthChecked(true);
+    }
+  }, [hydrateCloudState]);
+
+  const handleUnlockSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!passcodeInput.trim()) return;
+    setUnlocking(true);
+    setPasscodeError(null);
+    try {
+      const res = await fetch("/api/auth/unlock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ passcode: passcodeInput.trim() }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setPasscodeError(data.error || "个人口令不正确，请重试。");
+        return;
+      }
+      setAuthUnlocked(true);
+      setPasscodeInput("");
+      setLockModalOpen(false);
+      await hydrateCloudState();
+      notify("个人口令已解锁（30 天免重复输入），云端同步已开启");
+    } catch {
+      setPasscodeError("网络异常，暂时无法验证口令。");
+    } finally {
+      setUnlocking(false);
+    }
+  };
+
+  const handleLockDevice = async () => {
+    try {
+      await fetch("/api/auth/unlock", { method: "DELETE" });
+      setAuthUnlocked(false);
+      cloudHydratedRef.current = false;
+      setLockModalOpen(false);
+      notify("已锁定当前设备为只读模式");
+    } catch {
+      notify("锁定失败，请重试");
+    }
+  };
+
+  const pushPersonalStateNow = useCallback(
+    async (silent = true) => {
+      if (!authUnlocked) return;
+      try {
+        const res = await fetch("/api/personal-state", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            attempts,
+            masteredLessonIds,
+            notes,
+            todos,
+            links,
+          }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { state?: PersonalLearningState };
+          if (data.state?.updatedAt) setCloudSyncAt(data.state.updatedAt);
+          if (!silent) notify("个人学习进度与笔记已同步至云端");
+        }
+      } catch {
+        if (!silent) notify("云端同步失败，已保留在本地浏览器");
+      }
+    },
+    [authUnlocked, attempts, masteredLessonIds, notes, todos, links, notify]
   );
 
   const fetchEarnings = useCallback(
@@ -502,10 +824,30 @@ export function DailyDeskApp() {
 
   useEffect(() => {
     if (!hydrated) return;
-    void fetchBriefings(true);
+    void fetchBriefings(true, selectedBriefingId);
     void fetchInbox();
+    void fetchTrackRecordPending();
+    void checkAuthStatus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hydrated]);
+
+  // Debounced cross-device cloud sync when unlocked
+  useEffect(() => {
+    if (!hydrated || !authUnlocked || !cloudHydratedRef.current) return;
+    const timer = window.setTimeout(() => {
+      void pushPersonalStateNow(true);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [
+    hydrated,
+    authUnlocked,
+    attempts,
+    masteredLessonIds,
+    notes,
+    todos,
+    links,
+    pushPersonalStateNow,
+  ]);
 
   // Lazy load RSS news on first visit to News tab
   useEffect(() => {
@@ -590,10 +932,17 @@ export function DailyDeskApp() {
     []
   );
 
-  const openLab = (sub: LabSubTab, allocView?: AllocationSubView) => {
+  const openLab = (
+    sub: LabSubTab,
+    allocView?: AllocationSubView,
+    targetEarningsView?: EarningsViewMode
+  ) => {
     setActiveTab("lab");
     setLabSubTab(sub);
     if (allocView) setAllocationSubView(allocView);
+    if (sub === "earnings") {
+      setEarningsViewMode(targetEarningsView);
+    }
     setMobileMenuOpen(false);
     setUtilityDrawerOpen(false);
     setPendingAnchorId(null);
@@ -631,6 +980,7 @@ export function DailyDeskApp() {
     const nextEdition = target.briefingId ?? selectedBriefingId;
     if (target.briefingId) {
       setSelectedBriefingId(target.briefingId);
+      void loadFullBriefing(target.briefingId);
     }
     setMobileMenuOpen(false);
     setUtilityDrawerOpen(false);
@@ -662,6 +1012,7 @@ export function DailyDeskApp() {
   const handleSelectBriefing = (id: string) => {
     setSelectedBriefingId(id);
     syncUrl(activeTab, id);
+    void loadFullBriefing(id);
   };
 
   const handleToggleMastered = (lessonId: string) => {
@@ -963,11 +1314,13 @@ export function DailyDeskApp() {
   };
 
   const unreadInboxCount = messages.filter((m) => !m.read).length;
-  const pendingWatchCount = briefings.reduce(
+  const fallbackBriefingPending = briefings.reduce(
     (sum, b) =>
       sum + (b.watchList?.filter((w) => w.status === "pending").length ?? 0),
     0
   );
+  const pendingWatchCount =
+    trackRecordPending !== null ? trackRecordPending : fallbackBriefingPending;
   const activeBriefingForTech =
     (selectedBriefingId
       ? briefings.find((b) => b.id === selectedBriefingId)
@@ -1066,8 +1419,40 @@ export function DailyDeskApp() {
             })}
           </nav>
 
-          {/* Right: Desktop Light Utility Controls + Drawer */}
+          {/* Right: Desktop Light Utility Controls + Passcode Lock + Drawer */}
           <div className="hidden items-center gap-1 md:flex">
+            {authChecked && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPasscodeError(null);
+                  setLockModalOpen(true);
+                }}
+                aria-label={
+                  authUnlocked ? "个人口令已解锁与云端同步" : "输入个人口令解锁写入"
+                }
+                title={
+                  authUnlocked
+                    ? "已解锁个人写入与跨端云同步"
+                    : "当前只读模式：点击输入个人口令解锁"
+                }
+                className={`inline-flex h-11 items-center gap-1.5 rounded-[6px] px-2.5 text-[13px] font-medium transition ${
+                  authUnlocked
+                    ? "text-brand hover:bg-brand-wash/70"
+                    : "bg-caution-wash/70 text-caution hover:bg-caution-wash"
+                }`}
+              >
+                {authUnlocked ? (
+                  <ShieldCheck className="h-4 w-4" />
+                ) : (
+                  <Lock className="h-4 w-4" />
+                )}
+                <span className="hidden xl:inline">
+                  {authUnlocked ? "已同步" : "口令解锁"}
+                </span>
+              </button>
+            )}
+
             <button
               onClick={() => navigateTo("inbox")}
               aria-label="通知收件箱"
@@ -1298,6 +1683,26 @@ export function DailyDeskApp() {
                 </button>
               ))}
               <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setPasscodeError(null);
+                  setLockModalOpen(true);
+                }}
+                className="flex min-h-[44px] items-center justify-between text-left text-[15px] font-medium text-brand"
+              >
+                <span>
+                  {authUnlocked
+                    ? "个人口令已解锁 · 云端同步"
+                    : "输入个人口令解锁写入与云同步"}
+                </span>
+                {authUnlocked ? (
+                  <ShieldCheck className="h-4 w-4" />
+                ) : (
+                  <Lock className="h-4 w-4" />
+                )}
+              </button>
+              <button
                 onClick={() => {
                   setDarkMode((d) => !d);
                   setMobileMenuOpen(false);
@@ -1333,11 +1738,11 @@ export function DailyDeskApp() {
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                 <button
                   type="button"
-                  onClick={() => openLab("earnings")}
+                  onClick={() => openLab("earnings", undefined, "daily_lesson")}
                   className="inline-flex items-center gap-1.5 text-ink transition hover:text-brand"
                 >
                   <FileSpreadsheet className="h-3.5 w-3.5 text-brand" />
-                  <span>18:30 财报与反向估值</span>
+                  <span>18:30 财报精读课</span>
                   <ArrowRight className="h-3 w-3 text-muted" />
                 </button>
                 <button
@@ -1382,7 +1787,7 @@ export function DailyDeskApp() {
               error={briefingsError}
               attempts={attempts}
               onSaveAttempt={handleSaveAttempt}
-              onRefresh={() => void fetchBriefings(false)}
+              onRefresh={() => void fetchBriefings(false, selectedBriefingId)}
               onJumpToTarget={handleJumpToTarget}
             />
           </div>
@@ -1451,6 +1856,7 @@ export function DailyDeskApp() {
                   reports={earningsReports}
                   loading={earningsLoading}
                   onRefresh={() => void fetchEarnings(false)}
+                  initialViewMode={earningsViewMode}
                 />
               </div>
             )}
@@ -1482,6 +1888,7 @@ export function DailyDeskApp() {
               briefings={briefings}
               onJumpToTarget={handleJumpToTarget}
               onNotify={notify}
+              onStatsChange={(stats) => setTrackRecordPending(stats.pending)}
             />
           </div>
         )}
@@ -1595,6 +2002,138 @@ export function DailyDeskApp() {
           </div>
         )}
       </main>
+
+      {/* Personal Passcode Unlock & Cloud Sync Modal */}
+      {lockModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4 backdrop-blur-xs"
+          onClick={() => setLockModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="个人口令锁与跨端云同步"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[440px] rounded-[12px] border border-rule bg-surface p-6 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-[12px] font-medium text-brand">
+                  {authUnlocked ? (
+                    <ShieldCheck className="h-4 w-4" />
+                  ) : (
+                    <Lock className="h-4 w-4" />
+                  )}
+                  <span>个人写保护 · 跨设备云同步</span>
+                </div>
+                <h2 className="font-editorial mt-1 text-[20px] font-bold text-ink">
+                  {authUnlocked ? "个人模式已解锁" : "输入个人口令解锁"}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLockModalOpen(false)}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-[6px] text-muted hover:bg-inset hover:text-ink"
+                aria-label="关闭弹窗"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {authUnlocked ? (
+              <div className="mt-4 space-y-4">
+                <div className="rounded-[8px] border border-rule bg-inset/70 p-3.5 text-[13px] leading-[1.65] text-muted">
+                  <p className="text-ink">
+                    {authRequired
+                      ? "当前设备已通过个人口令验证（30 天免重复输入）。"
+                      : "当前为本地开发环境（未设置服务器口令，默认开放写入与同步）。"}
+                  </p>
+                  <p className="mt-1.5">
+                    你的回访账本写入、研报答题首答、体系课掌握标记、复盘笔记与清单均已开启服务端云同步，手机与电脑随时无缝接续。
+                  </p>
+                  {cloudSyncAt && (
+                    <p className="font-numeric mt-2 text-[12px] text-brand">
+                      最近云端同步：{new Date(cloudSyncAt).toLocaleString("zh-CN")}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => void pushPersonalStateNow(false)}
+                    className="inline-flex min-h-[42px] items-center gap-1.5 rounded-[6px] bg-brand px-4 text-[13px] font-medium text-on-brand transition hover:bg-brand-hover"
+                  >
+                    <Cloud className="h-4 w-4" />
+                    立即同步到云端
+                  </button>
+                  {authRequired && (
+                    <button
+                      type="button"
+                      onClick={() => void handleLockDevice()}
+                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-[6px] border border-rule bg-paper px-3.5 text-[13px] font-medium text-muted transition hover:border-danger hover:text-danger"
+                    >
+                      <Lock className="h-3.5 w-3.5" />
+                      锁定为只读
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleUnlockSubmit} className="mt-4 space-y-4">
+                <p className="text-[13px] leading-[1.65] text-muted">
+                  为防止公网访问者误改你的回访账本与个人学习档案，写入操作需先输入服务器个人口令（默认复用线上
+                  <code className="font-numeric mx-1 rounded bg-inset px-1.5 py-0.5 text-[12px] text-ink">
+                    DESK_PASSCODE / BRIEFING_SECRET
+                  </code>
+                  ）。解锁后本设备 30 天内自动保持登录并开启跨端云同步。
+                </p>
+
+                <div>
+                  <label
+                    htmlFor="desk-passcode-input"
+                    className="block text-[12px] font-medium text-muted"
+                  >
+                    个人口令
+                  </label>
+                  <input
+                    id="desk-passcode-input"
+                    type="password"
+                    autoFocus
+                    value={passcodeInput}
+                    onChange={(e) => setPasscodeInput(e.target.value)}
+                    placeholder="输入个人口令..."
+                    className="mt-1.5 min-h-[44px] w-full rounded-[6px] border border-control bg-paper px-3.5 text-[15px] text-ink"
+                  />
+                  {passcodeError && (
+                    <p className="mt-1.5 text-[12px] text-danger">
+                      {passcodeError}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setLockModalOpen(false)}
+                    className="inline-flex min-h-[42px] items-center rounded-[6px] border border-rule px-4 text-[13px] text-muted hover:bg-inset"
+                  >
+                    继续只读浏览
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={unlocking || !passcodeInput.trim()}
+                    className="inline-flex min-h-[42px] items-center gap-1.5 rounded-[6px] bg-brand px-4 text-[13px] font-medium text-on-brand transition hover:bg-brand-hover disabled:opacity-50"
+                  >
+                    <Unlock className="h-4 w-4" />
+                    {unlocking ? "验证中..." : "解锁并开启云同步"}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Editorial Toast Notification */}
       {toast && (
