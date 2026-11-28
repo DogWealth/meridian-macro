@@ -22,6 +22,8 @@ import { formatRelativeTime } from "@/lib/format";
 
 interface BriefingSectionProps {
   briefings: DailyBriefing[];
+  selectedBriefingId?: string | null;
+  onSelectBriefingId?: (id: string) => void;
   loading: boolean;
   error: string | null;
   attempts: Record<string, DrillUserAttempt>;
@@ -77,6 +79,8 @@ function extractQuantitativeMetrics(facts: VerifiedFact[]): DataStripMetric[] {
 
 export function BriefingSection({
   briefings,
+  selectedBriefingId,
+  onSelectBriefingId,
   loading,
   error,
   attempts,
@@ -84,7 +88,10 @@ export function BriefingSection({
   onRefresh,
   onNavigate,
 }: BriefingSectionProps) {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [internalSelectedId, setInternalSelectedId] = useState<string | null>(
+    null
+  );
+  const selectedId = selectedBriefingId ?? internalSelectedId;
   const [activeSectionId, setActiveSectionId] = useState<string>("hero");
   const [tocOpenMobile, setTocOpenMobile] = useState(false);
 
@@ -111,7 +118,8 @@ export function BriefingSection({
 
   // Reset disclosure states cleanly when switching editions
   const handleSelectEdition = (id: string) => {
-    setSelectedId(id);
+    setInternalSelectedId(id);
+    onSelectBriefingId?.(id);
     setShowFactsDrawer(false);
     setShowFlashesExpanded(false);
     setActivePathIdx(0);
@@ -448,6 +456,31 @@ export function BriefingSection({
                 关联资产：{activeBriefing.assets.join(" · ")}
               </div>
             )}
+          </div>
+
+          {/* Companion Cross-Links to Economics Primer & Technical Analysis */}
+          <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-rule pt-4 text-[14px]">
+            <button
+              type="button"
+              onClick={() => onNavigate("primer")}
+              className="inline-flex min-h-[38px] items-center gap-1.5 font-medium text-brand hover:underline underline-offset-4"
+            >
+              <span>
+                概念有点陌生？先读本期《研报前导课》
+                {activeBriefing.economicsPrimer?.length
+                  ? `（${activeBriefing.economicsPrimer.length} 节小白课）`
+                  : ""}
+              </span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate("technical")}
+              className="inline-flex min-h-[38px] items-center gap-1.5 font-medium text-muted transition hover:text-brand hover:underline underline-offset-4"
+            >
+              <span>查看今日四大股市 K 线《盘面技析》</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
           </div>
 
           {/* Mobile / Tablet Collapsible TOC */}

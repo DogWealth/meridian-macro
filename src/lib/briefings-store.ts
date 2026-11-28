@@ -231,6 +231,12 @@ export function validateBriefingPayload(
     watchList: Array.isArray(obj.watchList)
       ? (obj.watchList as DailyBriefing["watchList"])
       : [],
+    economicsPrimer: Array.isArray(obj.economicsPrimer)
+      ? (obj.economicsPrimer as DailyBriefing["economicsPrimer"])
+      : undefined,
+    technicalAnalysis: Array.isArray(obj.technicalAnalysis)
+      ? (obj.technicalAnalysis as DailyBriefing["technicalAnalysis"])
+      : undefined,
     publishedAt:
       typeof obj.publishedAt === "string" && obj.publishedAt.trim()
         ? obj.publishedAt.trim()
@@ -255,7 +261,11 @@ export async function upsertBriefing(
   if (
     current.revision === incoming.revision &&
     current.headline === incoming.headline &&
-    current.views.length === incoming.views.length
+    current.views.length === incoming.views.length &&
+    (current.economicsPrimer?.length ?? 0) ===
+      (incoming.economicsPrimer?.length ?? 0) &&
+    (current.technicalAnalysis?.length ?? 0) ===
+      (incoming.technicalAnalysis?.length ?? 0)
   ) {
     return { briefing: current, action: "unchanged" };
   }

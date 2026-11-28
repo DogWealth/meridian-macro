@@ -1,14 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import {
-  Inbox,
-  Menu,
-  Moon,
-  Settings,
-  Sun,
-  X,
-} from "lucide-react";
+import { Inbox, Menu, Moon, Settings, Sun, X } from "lucide-react";
 import {
   DEFAULT_NEWS_SOURCES,
   DEFAULT_NOTES,
@@ -21,6 +14,7 @@ import type {
   DailyBriefing,
   DrillUserAttempt,
   InboxMessage,
+  MarketTechnicalSnapshot,
   MessagePriority,
   NavTab,
   NewsItem,
@@ -31,7 +25,9 @@ import type {
   StorageMode,
   TodoItem,
 } from "@/lib/types";
+import { PrimerSection } from "./PrimerSection";
 import { BriefingSection } from "./BriefingSection";
+import { TechnicalSection } from "./TechnicalSection";
 import { NewsSection } from "./NewsSection";
 import { InboxSection } from "./InboxSection";
 import { ToolsSection } from "./ToolsSection";
@@ -46,6 +42,7 @@ const KEYS = {
   links: "dailydesk:links:v2-finance",
   notes: "dailydesk:notes:v2-finance",
   attempts: "dailydesk:briefingAttempts:v1",
+  masteredLessons: "dailydesk:masteredLessons:v1",
   darkMode: "dailydesk:darkMode:v1",
   autoRefresh: "dailydesk:autoRefresh:v1",
 };
@@ -53,6 +50,9 @@ const KEYS = {
 export function DailyDeskApp() {
   const [hydrated, setHydrated] = useState(false);
   const [activeTab, setActiveTab] = useState<NavTab>("briefing");
+  const [selectedBriefingId, setSelectedBriefingId] = useState<string | null>(
+    null
+  );
   const [darkMode, setDarkMode] = useState(false);
   const [autoRefreshMinutes, setAutoRefreshMinutes] = useState(30);
   const [toast, setToast] = useState<string | null>(null);
@@ -66,12 +66,22 @@ export function DailyDeskApp() {
   const [todos, setTodos] = useState<TodoItem[]>(DEFAULT_TODOS);
   const [links, setLinks] = useState<QuickLink[]>(DEFAULT_QUICK_LINKS);
   const [notes, setNotes] = useState<QuickNote[]>(DEFAULT_NOTES);
-  const [attempts, setAttempts] = useState<Record<string, DrillUserAttempt>>({});
+  const [attempts, setAttempts] = useState<Record<string, DrillUserAttempt>>(
+    {}
+  );
+  const [masteredLessonIds, setMasteredLessonIds] = useState<string[]>([]);
 
   // Server data
   const [briefings, setBriefings] = useState<DailyBriefing[]>([]);
   const [briefingsLoading, setBriefingsLoading] = useState(true);
   const [briefingsError, setBriefingsError] = useState<string | null>(null);
+
+  const [liveMarkets, setLiveMarkets] = useState<MarketTechnicalSnapshot[]>([]);
+  const [liveMarketsFetchedAt, setLiveMarketsFetchedAt] = useState<
+    string | null
+  >(null);
+  const [liveMarketsLoading, setLiveMarketsLoading] = useState(false);
+  const [liveMarketsInitialized, setLiveMarketsInitialized] = useState(false);
 
   const [news, setNews] = useState<NewsItem[]>([]);
   const [sourceStatuses, setSourceStatuses] = useState<SourceFetchStatus[]>([]);
@@ -111,20 +121,21 @@ export function DailyDeskApp() {
     setAttempts(
       readLocalStorage<Record<string, DrillUserAttempt>>(KEYS.attempts, {})
     );
+    setMasteredLessonIds(
+      readLocalStorage<string[]>(KEYS.masteredLessons, [])
+    );
     const savedDark = readLocalStorage<boolean>(KEYS.darkMode, false);
     setDarkMode(savedDark);
     setAutoRefreshMinutes(readLocalStorage<number>(KEYS.autoRefresh, 30));
     setHydrated(true);
   }, []);
 
-  // Sync dark mode class on <html>
   useEffect(() => {
     if (!hydrated) return;
     document.documentElement.classList.toggle("dark", darkMode);
     writeLocalStorage(KEYS.darkMode, darkMode);
   }, [darkMode, hydrated]);
 
-  // Reading progress bar on scroll
   useEffect(() => {
     const onScroll = () => {
       const doc = document.documentElement;
@@ -133,7 +144,9 @@ export function DailyDeskApp() {
         setScrollProgress(0);
         return;
       }
-      setScrollProgress(Math.min(100, Math.max(0, (window.scrollY / scrollable) * 100)));
+      setScrollProgress(
+        Math.min(100, Math.max(0, (window.scrollY / scrollable) * 100))
+      );
     };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -178,6 +191,11 @@ export function DailyDeskApp() {
 
   useEffect(() => {
     if (!hydrated) return;
+    writeLocalStorage(KEYS.masteredLessons, masteredLessonIds);
+  }, [masteredLessonIds, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
     writeLocalStorage(KEYS.autoRefresh, autoRefreshMinutes);
   }, [autoRefreshMinutes, hydrated]);
 
@@ -200,6 +218,30 @@ export function DailyDeskApp() {
         if (!silent) notify("刷新研报失败，请稍后重试");
       } finally {
         setBriefingsLoading(false);
+      }
+    },
+    [notify]
+  );
+
+  const fetchLiveMarkets = useCallback(
+    async (silent = false) => {
+      setLiveMarketsLoading(true);
+      try {
+        const res = await fetch("/api/market", { cache: "no-store" });
+        if (!res.ok) throw new Error("market fetch failed");
+        const data = (await res.json()) as {
+          markets: MarketTechnicalSnapshot[];
+          fetchedAt: string;
+        };
+        setLiveMarkets(data.markets ?? []);
+        setLiveMarketsFetchedAt(data.fetchedAt ?? new Date().toISOString());
+        setLiveMarketsInitialized(true);
+        if (!silent)
+          notify(`已同步 ${data.markets?.length ?? 0} 个主流指数日线行情`);
+      } catch {
+        if (!silent) notify("刷新实时行情失败，请稍后重试");
+      } finally {
+        setLiveMarketsLoading(false);
       }
     },
     [notify]
@@ -261,12 +303,32 @@ export function DailyDeskApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hydrated]);
 
+  // Lazy load RSS news on first visit to News tab
   useEffect(() => {
     if (!hydrated || activeTab !== "news" || newsInitialized || newsLoading) {
       return;
     }
     void fetchNews(sources, true);
   }, [hydrated, activeTab, newsInitialized, newsLoading, fetchNews, sources]);
+
+  // Lazy load live market OHLCV on first visit to Technical tab
+  useEffect(() => {
+    if (
+      !hydrated ||
+      activeTab !== "technical" ||
+      liveMarketsInitialized ||
+      liveMarketsLoading
+    ) {
+      return;
+    }
+    void fetchLiveMarkets(true);
+  }, [
+    hydrated,
+    activeTab,
+    liveMarketsInitialized,
+    liveMarketsLoading,
+    fetchLiveMarkets,
+  ]);
 
   useEffect(() => {
     if (!hydrated || autoRefreshMinutes <= 0) return;
@@ -275,6 +337,7 @@ export function DailyDeskApp() {
       void fetchBriefings(true);
       void fetchInbox();
       if (newsInitialized) void fetchNews(sources, true);
+      if (liveMarketsInitialized) void fetchLiveMarkets(true);
     }, ms);
     return () => clearInterval(id);
   }, [
@@ -282,9 +345,11 @@ export function DailyDeskApp() {
     autoRefreshMinutes,
     fetchBriefings,
     fetchNews,
+    fetchLiveMarkets,
     fetchInbox,
     sources,
     newsInitialized,
+    liveMarketsInitialized,
   ]);
 
   const navigateTo = (tab: NavTab) => {
@@ -293,7 +358,19 @@ export function DailyDeskApp() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  // Briefing drill attempt handler
+  const handleGoToBriefing = (briefingId?: string) => {
+    if (briefingId) setSelectedBriefingId(briefingId);
+    navigateTo("briefing");
+  };
+
+  const handleToggleMastered = (lessonId: string) => {
+    setMasteredLessonIds((prev) =>
+      prev.includes(lessonId)
+        ? prev.filter((id) => id !== lessonId)
+        : [...prev, lessonId]
+    );
+  };
+
   const handleSaveAttempt = (
     briefingId: string,
     patch: Partial<DrillUserAttempt>
@@ -504,7 +581,9 @@ export function DailyDeskApp() {
   ) => {
     setNotes((prev) =>
       prev.map((n) =>
-        n.id === id ? { ...n, ...patch, updatedAt: new Date().toISOString() } : n
+        n.id === id
+          ? { ...n, ...patch, updatedAt: new Date().toISOString() }
+          : n
       )
     );
   };
@@ -524,6 +603,7 @@ export function DailyDeskApp() {
       links,
       notes,
       attempts,
+      masteredLessonIds,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: "application/json",
@@ -549,6 +629,7 @@ export function DailyDeskApp() {
           links: QuickLink[];
           notes: QuickNote[];
           attempts: Record<string, DrillUserAttempt>;
+          masteredLessonIds: string[];
         }>;
         if (Array.isArray(parsed.sources))
           setSources(mergeNewsSources(parsed.sources));
@@ -560,6 +641,8 @@ export function DailyDeskApp() {
         if (Array.isArray(parsed.notes)) setNotes(parsed.notes);
         if (parsed.attempts && typeof parsed.attempts === "object")
           setAttempts(parsed.attempts);
+        if (Array.isArray(parsed.masteredLessonIds))
+          setMasteredLessonIds(parsed.masteredLessonIds);
         notify("数据备份恢复成功");
       } catch {
         notify("导入失败：JSON 文件格式不正确");
@@ -579,9 +662,15 @@ export function DailyDeskApp() {
   };
 
   const unreadInboxCount = messages.filter((m) => !m.read).length;
+  const activeBriefingForTech =
+    (selectedBriefingId
+      ? briefings.find((b) => b.id === selectedBriefingId)
+      : briefings[0]) ?? null;
 
   const primaryTabs: Array<{ id: NavTab; label: string }> = [
+    { id: "primer", label: "前导课" },
     { id: "briefing", label: "研报" },
+    { id: "technical", label: "技析" },
     { id: "news", label: "新闻" },
     { id: "tools", label: "复盘" },
   ];
@@ -599,7 +688,7 @@ export function DailyDeskApp() {
             <span className="font-editorial text-lg font-bold tracking-tight text-ink sm:text-xl">
               宏观投资日课
             </span>
-            <span className="hidden font-numeric text-xs tracking-wider text-muted uppercase sm:inline">
+            <span className="hidden font-numeric text-xs tracking-wider text-muted uppercase lg:inline">
               DailyDesk
             </span>
           </button>
@@ -607,7 +696,7 @@ export function DailyDeskApp() {
           {/* Center: Desktop Primary Navigation */}
           <nav
             aria-label="主栏目"
-            className="hidden h-full items-center gap-8 md:flex"
+            className="hidden h-full items-center gap-6 md:flex lg:gap-8"
           >
             {primaryTabs.map((tab) => {
               const active = activeTab === tab.id;
@@ -642,7 +731,7 @@ export function DailyDeskApp() {
               }`}
             >
               <Inbox className="h-4 w-4" />
-              <span>收件箱</span>
+              <span className="hidden lg:inline">收件箱</span>
               {unreadInboxCount > 0 && (
                 <span className="font-numeric ml-0.5 rounded-full bg-brand px-1.5 py-0.5 text-[11px] leading-none font-medium text-on-brand">
                   {unreadInboxCount > 99 ? "99+" : unreadInboxCount}
@@ -666,11 +755,17 @@ export function DailyDeskApp() {
 
             <button
               onClick={() => setDarkMode((d) => !d)}
-              aria-label={darkMode ? "切换为暖纸浅色模式" : "切换为墨灰深色模式"}
+              aria-label={
+                darkMode ? "切换为暖纸浅色模式" : "切换为墨灰深色模式"
+              }
               title={darkMode ? "切换为暖纸浅色模式" : "切换为墨灰深色模式"}
               className="inline-flex h-11 w-11 items-center justify-center rounded-[6px] text-muted transition hover:bg-inset hover:text-ink"
             >
-              {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              {darkMode ? (
+                <Sun className="h-4 w-4" />
+              ) : (
+                <Moon className="h-4 w-4" />
+              )}
             </button>
           </div>
 
@@ -678,11 +773,19 @@ export function DailyDeskApp() {
           <div className="flex items-center gap-1 md:hidden">
             <button
               onClick={() =>
-                navigateTo(activeTab === "news" ? "briefing" : "news")
+                navigateTo(activeTab === "primer" ? "briefing" : "primer")
               }
-              className="inline-flex h-11 items-center rounded-[6px] px-3 text-[14px] font-medium text-brand"
+              className="inline-flex h-11 items-center rounded-[6px] px-2.5 text-[14px] font-medium text-brand"
             >
-              {activeTab === "news" ? "研报" : "新闻"}
+              {activeTab === "primer" ? "研报" : "前导课"}
+            </button>
+            <button
+              onClick={() =>
+                navigateTo(activeTab === "technical" ? "briefing" : "technical")
+              }
+              className="inline-flex h-11 items-center rounded-[6px] px-2.5 text-[14px] font-medium text-muted"
+            >
+              技析
             </button>
             <button
               onClick={() => setMobileMenuOpen((v) => !v)}
@@ -703,7 +806,7 @@ export function DailyDeskApp() {
         </div>
 
         {/* Reading Progress Hairline */}
-        {activeTab === "briefing" && (
+        {(activeTab === "briefing" || activeTab === "primer") && (
           <div className="h-[2px] w-full bg-transparent">
             <div
               className="h-full bg-brand transition-[width] duration-150 ease-out"
@@ -718,7 +821,9 @@ export function DailyDeskApp() {
             <div className="flex flex-col divide-y divide-rule">
               {(
                 [
-                  ["briefing", "今日研报"],
+                  ["primer", "研报前导课（小白经济学）"],
+                  ["briefing", "今日双 AI 研报"],
+                  ["technical", "盘面技析（四大流派）"],
                   ["news", "财经新闻库"],
                   ["tools", "复盘与工具"],
                   [
@@ -750,8 +855,14 @@ export function DailyDeskApp() {
                 }}
                 className="flex min-h-[44px] items-center justify-between text-left text-[15px] text-muted"
               >
-                <span>{darkMode ? "切换为暖纸浅色模式" : "切换为墨灰深色模式"}</span>
-                {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                <span>
+                  {darkMode ? "切换为暖纸浅色模式" : "切换为墨灰深色模式"}
+                </span>
+                {darkMode ? (
+                  <Sun className="h-4 w-4" />
+                ) : (
+                  <Moon className="h-4 w-4" />
+                )}
               </button>
             </div>
           </div>
@@ -760,9 +871,23 @@ export function DailyDeskApp() {
 
       {/* Main Editorial Content Shell */}
       <main className="mx-auto w-full max-w-[1280px] px-5 pt-8 pb-24 sm:px-8 lg:pt-14">
+        {activeTab === "primer" && (
+          <div className="mx-auto max-w-[832px]">
+            <PrimerSection
+              briefings={briefings}
+              masteredLessonIds={masteredLessonIds}
+              onToggleMastered={handleToggleMastered}
+              onGoToBriefing={handleGoToBriefing}
+              onNavigate={navigateTo}
+            />
+          </div>
+        )}
+
         {activeTab === "briefing" && (
           <BriefingSection
             briefings={briefings}
+            selectedBriefingId={selectedBriefingId}
+            onSelectBriefingId={setSelectedBriefingId}
             loading={briefingsLoading}
             error={briefingsError}
             attempts={attempts}
@@ -770,6 +895,18 @@ export function DailyDeskApp() {
             onRefresh={() => void fetchBriefings(false)}
             onNavigate={navigateTo}
           />
+        )}
+
+        {activeTab === "technical" && (
+          <div className="mx-auto max-w-[920px]">
+            <TechnicalSection
+              briefing={activeBriefingForTech}
+              liveMarkets={liveMarkets}
+              liveFetchedAt={liveMarketsFetchedAt}
+              loading={liveMarketsLoading}
+              onRefreshLive={() => void fetchLiveMarkets(false)}
+            />
+          </div>
         )}
 
         {activeTab === "news" && (
