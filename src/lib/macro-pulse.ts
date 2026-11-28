@@ -7,9 +7,10 @@ import type {
 } from "./world-ledger-data";
 export * from "./world-ledger-data";
 
-// --- Cache & Live Fetch Implementation ---
+// --- Cache, Single-Flight & Failure Cooldown Implementation ---
 
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+const FAILURE_COOLDOWN_MS = 60 * 1000; // 60s short backoff when all upstream sources fail
 const FETCH_TIMEOUT_MS = 8000;
 const DEFAULT_CACHE_PATH = path.join(
   process.cwd(),
@@ -17,7 +18,31 @@ const DEFAULT_CACHE_PATH = path.join(
   "macro-pulse-cache.json"
 );
 
-interface MacroPulseFetchOptions {
+interface CooldownEntry {
+  untilMs: number;
+  snapshot: MacroPulseSnapshot;
+}
+
+const runtimeGlobal = globalThis as unknown as {
+  __ddMacroPulseInflight?: Map<string, Promise<MacroPulseSnapshot>>;
+  __ddMacroPulseCooldown?: Map<string, CooldownEntry>;
+};
+
+function getInflightMap(): Map<string, Promise<MacroPulseSnapshot>> {
+  if (!runtimeGlobal.__ddMacroPulseInflight) {
+    runtimeGlobal.__ddMacroPulseInflight = new Map();
+  }
+  return runtimeGlobal.__ddMacroPulseInflight;
+}
+
+function getCooldownMap(): Map<string, CooldownEntry> {
+  if (!runtimeGlobal.__ddMacroPulseCooldown) {
+    runtimeGlobal.__ddMacroPulseCooldown = new Map();
+  }
+  return runtimeGlobal.__ddMacroPulseCooldown;
+}
+
+export interface MacroPulseFetchOptions {
   forceRefresh?: boolean;
   cachePath?: string;
   fetchImpl?: typeof fetch;
@@ -201,7 +226,7 @@ function degradeMetric(
     deltaDisplay: null,
     asOfDate: "拉取失败",
     freshness: "fallback_reference",
-    unverifiableReason: `外部官方/免费源暂时不可达（${reason}）。按数据诚实原则不编造替代数字，可稍后重试或点击官方链接直接核验。`,
+    unverifiableReason: `外部官方/免费源暂时不可达或口径缺失（${reason}）。按数据诚实原则不编造替代数字，可稍后重试或点击官方链接直接核验。`,
   };
 }
 
@@ -219,6 +244,25 @@ function formatPctChange(
   if (prev === null || prev === 0) return null;
   const pct = ((latest - prev) / prev) * 100;
   return `${prefix}${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`;
+}
+
+function parseYearMonth(dateStr: string): { year: number; month: number; key: string } | null {
+  const m = /^(\d{4})-(\d{2})/.exec(dateStr.trim());
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+    return null;
+  }
+  return {
+    year,
+    month,
+    key: `${m[1]}-${m[2]}`,
+  };
+}
+
+function formatYearMonthKey(year: number, month: number): string {
+  return `${year}-${String(month).padStart(2, "0")}`;
 }
 
 function buildPbocAnchorMetric(): MacroPulseMetric {
@@ -256,31 +300,18 @@ function markSnapshotAsCached(
       ...g,
       metrics: g.metrics.map((m) => ({
         ...m,
-        freshness:
-          m.freshness === "live"
-            ? "cached"
-            : m.freshness,
+        freshness: m.freshness === "live" ? "cached" : m.freshness,
       })),
     })),
   };
 }
 
-export async function getMacroPulseSnapshot(
-  options: MacroPulseFetchOptions = {}
+async function fetchFreshMacroPulseSnapshot(
+  cachePath: string,
+  fetchImpl: typeof fetch,
+  nowMs: number,
+  existingCache: MacroPulseSnapshot | null
 ): Promise<MacroPulseSnapshot> {
-  const cachePath = options.cachePath ?? DEFAULT_CACHE_PATH;
-  const fetchImpl = options.fetchImpl ?? fetch;
-  const nowMs = options.nowMs ?? Date.now();
-  const forceRefresh = options.forceRefresh ?? false;
-
-  const existingCache = await readCacheFile(cachePath);
-  if (!forceRefresh && existingCache) {
-    const ageMs = nowMs - new Date(existingCache.fetchedAt).getTime();
-    if (Number.isFinite(ageMs) && ageMs >= 0 && ageMs < CACHE_TTL_MS) {
-      return markSnapshotAsCached(existingCache);
-    }
-  }
-
   const staleMap = buildMetricLookup(existingCache);
 
   // Fetch all independent sources concurrently with isolated failure handling
@@ -416,34 +447,75 @@ export async function getMacroPulseSnapshot(
           t10y2yRes.error
         );
 
+  // CPI YoY: strict YYYY-MM calendar map lookup (never array index len - 13!)
   const usCpiBase = {
     id: "us_cpi_yoy",
     groupId: "rates_inflation" as const,
-    name: "美国 CPI 同比 (由 CPIAUCNS 计算)",
+    name: "美国 CPI 同比 (由 CPIAUCNS 按月精确对齐计算)",
     shortLabel: "美国 CPI 同比",
     unit: "% YoY",
     frequency: "月频" as const,
     methodology:
-      "基于 FRED CPIAUCNS（城市消费者物价指数，未季调）最新月度读数与 12 个月前同月读数计算同比涨幅：(当月 / 12月前 − 1) × 100%。",
+      "基于 FRED CPIAUCNS（城市消费者物价指数，未季调）按精确 YYYY-MM 匹配去年同月 (year-1)-MM 计算同比：(当月 / 去年同月 − 1) × 100%；若去年同月缺值则诚实降级，绝不按数组行数错位替代。",
     macroRole: "决定美联储货币政策约束边界与家庭现金购买力侵蚀速度。",
     sourceName: "FRED · BLS (CPIAUCNS)",
     sourceCode: "CPIAUCNS",
     sourceUrl: "https://fred.stlouisfed.org/series/CPIAUCNS",
   };
   const usCpi: MacroPulseMetric =
-    "points" in cpiRes && cpiRes.points.length >= 13
+    "points" in cpiRes
       ? (() => {
-          const pts = cpiRes.points;
-          const last = pts[pts.length - 1];
-          const yearAgo = pts[pts.length - 13];
-          const yoy = ((last.value - yearAgo.value) / yearAgo.value) * 100;
-          let prevYoy: number | null = null;
-          if (pts.length >= 14) {
-            const prevLast = pts[pts.length - 2];
-            const prevYearAgo = pts[pts.length - 14];
-            prevYoy =
-              ((prevLast.value - prevYearAgo.value) / prevYearAgo.value) * 100;
+          const byMonth = new Map<string, RawSeriesPoint>();
+          let latestParsed: { year: number; month: number; key: string; point: RawSeriesPoint } | null = null;
+          for (const pt of cpiRes.points) {
+            const parsed = parseYearMonth(pt.date);
+            if (!parsed) continue;
+            byMonth.set(parsed.key, pt);
+            if (!latestParsed || parsed.key > latestParsed.key) {
+              latestParsed = { ...parsed, point: pt };
+            }
           }
+          if (!latestParsed) {
+            return degradeMetric(
+              usCpiBase,
+              staleMap.get("us_cpi_yoy"),
+              "CPIAUCNS 缺少合法的 YYYY-MM 月度观测记录"
+            );
+          }
+          const yearAgoKey = formatYearMonthKey(
+            latestParsed.year - 1,
+            latestParsed.month
+          );
+          const yearAgo = byMonth.get(yearAgoKey);
+          if (!yearAgo || yearAgo.value <= 0) {
+            return degradeMetric(
+              usCpiBase,
+              staleMap.get("us_cpi_yoy"),
+              `CPIAUCNS 缺失去年同月 (${yearAgoKey}) 观测值，拒绝跨行错位计算`
+            );
+          }
+
+          const yoy =
+            ((latestParsed.point.value - yearAgo.value) / yearAgo.value) * 100;
+
+          // Compute previous calendar month YoY strictly via YYYY-MM map
+          const prevMonthYear =
+            latestParsed.month === 1 ? latestParsed.year - 1 : latestParsed.year;
+          const prevMonthNum =
+            latestParsed.month === 1 ? 12 : latestParsed.month - 1;
+          const prevKey = formatYearMonthKey(prevMonthYear, prevMonthNum);
+          const prevYearAgoKey = formatYearMonthKey(
+            prevMonthYear - 1,
+            prevMonthNum
+          );
+          const prevPt = byMonth.get(prevKey);
+          const prevYearAgoPt = byMonth.get(prevYearAgoKey);
+          let prevYoy: number | null = null;
+          if (prevPt && prevYearAgoPt && prevYearAgoPt.value > 0) {
+            prevYoy =
+              ((prevPt.value - prevYearAgoPt.value) / prevYearAgoPt.value) * 100;
+          }
+
           return {
             ...usCpiBase,
             value: roundTo(yoy, 2),
@@ -452,15 +524,11 @@ export async function getMacroPulseSnapshot(
               prevYoy !== null
                 ? `较上月 ${yoy - prevYoy >= 0 ? "+" : ""}${(yoy - prevYoy).toFixed(2)} pct`
                 : null,
-            asOfDate: last.date.slice(0, 7),
+            asOfDate: latestParsed.key,
             freshness: "live",
           };
         })()
-      : degradeMetric(
-          usCpiBase,
-          staleMap.get("us_cpi_yoy"),
-          "error" in cpiRes ? cpiRes.error : "CPIAUCNS 历史序列不足 13 个月"
-        );
+      : degradeMetric(usCpiBase, staleMap.get("us_cpi_yoy"), cpiRes.error);
 
   // 2. Central Bank & Credit
   const walclBase = {
@@ -468,10 +536,10 @@ export async function getMacroPulseSnapshot(
     groupId: "central_bank_credit" as const,
     name: "美联储总资产 (WALCL)",
     shortLabel: "美联储总资产",
-    unit: "万亿美元 (原表百万美元)",
+    unit: "万亿美元 (FRED 原单位 Millions)",
     frequency: "周频" as const,
     methodology:
-      "FRED WALCL（每周三水平，原始单位 Millions of Dollars，按 ÷1,000,000 换算为万亿美元展示）。",
+      "FRED WALCL（每周三水平，FRED 官方原单位为 Millions of Dollars，确定性 ÷1,000,000 换算为万亿美元展示）。",
     macroRole: "衡量美元基础货币供给总盘子及缩表 (QT) / 扩表 (QE) 进度。",
     sourceName: "FRED · Federal Reserve H.4.1",
     sourceCode: "WALCL",
@@ -499,15 +567,16 @@ export async function getMacroPulseSnapshot(
         })()
       : degradeMetric(walclBase, staleMap.get("fed_walcl"), walclRes.error);
 
+  // TGA (WTREGEN): FRED official unit is ALWAYS Millions of Dollars -> deterministically divide by 1000
   const tgaBase = {
     id: "us_tga",
     groupId: "central_bank_credit" as const,
     name: "美国财政部 TGA 账户余额",
     shortLabel: "美国财政 TGA",
-    unit: "十亿美元 (原表百万美元)",
+    unit: "十亿美元 (FRED 原单位 Millions)",
     frequency: "周频" as const,
     methodology:
-      "FRED WTREGEN（周平均余额，原始单位 Millions of Dollars，换算为十亿美元展示）。TGA 上升代表财政部吸回现金，下降代表财政向市场投放资金。",
+      "FRED WTREGEN（周平均余额，FRED 官方原单位恒为 Millions of Dollars / 百万美元，确定性 ÷1,000 转为十亿美元展示）。TGA 上升代表财政部吸回现金，下降代表财政向市场投放资金。",
     macroRole: "美国财政发债与支出节奏影响银行准备金的关键阀门。",
     sourceName: "FRED · Federal Reserve H.4.1",
     sourceCode: "WTREGEN",
@@ -519,23 +588,17 @@ export async function getMacroPulseSnapshot(
           const pts = wtregenRes.points;
           const last = pts[pts.length - 1];
           const prev = pts.length >= 2 ? pts[pts.length - 2] : null;
-          // FRED WTREGEN is reported in Millions of Dollars (e.g. 750000 = $750B).
-          // Guard if unit ever changes in future, but standard H.4.1 WTREGEN is millions (> 5000 -> divide by 1000).
-          const isMillions = last.value > 5000;
-          const bn = isMillions ? last.value / 1000 : last.value;
-          const prevBn = prev
-            ? isMillions
-              ? prev.value / 1000
-              : prev.value
-            : null;
+          const bn = last.value / 1000;
+          const prevBn = prev !== null ? prev.value / 1000 : null;
           const diffBn = prevBn !== null ? bn - prevBn : null;
+          const formattedBn = bn >= 100 ? bn.toFixed(1) : bn.toFixed(2);
           return {
             ...tgaBase,
-            value: roundTo(bn, 1),
-            displayValue: `$${bn.toFixed(0)}B`,
+            value: roundTo(bn, 2),
+            displayValue: `$${formattedBn}B`,
             deltaDisplay:
               diffBn !== null
-                ? `周环比 ${diffBn >= 0 ? "+" : ""}$${diffBn.toFixed(1)}B`
+                ? `周环比 ${diffBn >= 0 ? "+" : ""}$${diffBn.toFixed(2)}B`
                 : null,
             asOfDate: last.date,
             freshness: "live",
@@ -730,7 +793,7 @@ export async function getMacroPulseSnapshot(
         }
       : degradeMetric(goldBase, staleMap.get("gold"), gcRes.error);
 
-  // Derived Copper / Gold ratio: (HG=F USD/lb * 1000) / (GC=F USD/oz)
+  // Derived Copper / Gold ratio: strict same-trading-day check for live & DoD delta
   const copperGoldBase = {
     id: "copper_gold_ratio",
     groupId: "real_economy_commodities" as const,
@@ -739,7 +802,7 @@ export async function getMacroPulseSnapshot(
     unit: "比值 (铜×1000÷金)",
     frequency: "日频" as const,
     methodology:
-      "明确派生计算口径：COMEX 铜 (HG=F, 美元/磅) × 1000 ÷ COMEX 黄金 (GC=F, 美元/盎司)，非独立交易所合约，用于对照全球增长预期与避险情绪相对强弱。",
+      "明确派生计算口径：COMEX 铜 (HG=F, 美元/磅) × 1000 ÷ COMEX 黄金 (GC=F, 美元/盎司)，非独立交易所合约；仅在铜/金两腿同交易日时标为实时并计算日环比，跨日自动降级并隐藏日环比。",
     macroRole:
       "铜代表顺周期工业需求、金代表避险与信用对冲；比值上行通常呼应名义增长改善，下行常提示避险升温。",
     sourceName: "派生自 Yahoo Finance (HG=F / GC=F)",
@@ -748,37 +811,55 @@ export async function getMacroPulseSnapshot(
   };
 
   let copperGoldRatio: MacroPulseMetric;
-  if (
-    copper.value !== null &&
-    gold.value !== null &&
-    gold.value > 0
-  ) {
+  if (copper.value !== null && gold.value !== null && gold.value > 0) {
     const ratio = (copper.value * 1000) / gold.value;
+    const sameTradingDay = copper.asOfDate === gold.asOfDate;
     const bothLive = copper.freshness === "live" && gold.freshness === "live";
+
     let prevRatio: number | null = null;
     if (
+      sameTradingDay &&
       "latest" in hgRes &&
       "latest" in gcRes &&
       hgRes.previous &&
       gcRes.previous &&
+      hgRes.previous.date === gcRes.previous.date &&
       gcRes.previous.value > 0
     ) {
       prevRatio = (hgRes.previous.value * 1000) / gcRes.previous.value;
     }
-    copperGoldRatio = {
-      ...copperGoldBase,
-      value: roundTo(ratio, 3),
-      displayValue: ratio.toFixed(3),
-      deltaDisplay: formatPctChange(ratio, prevRatio, "日环比 "),
-      asOfDate:
-        copper.asOfDate === gold.asOfDate
-          ? copper.asOfDate
-          : `${copper.asOfDate} / ${gold.asOfDate}`,
-      freshness: bothLive ? "live" : "cached",
-      unverifiableReason: bothLive
-        ? undefined
-        : "至少一条基础腿（铜或黄金）来自缓存快照，派生比值同步标注为缓存。",
-    };
+
+    if (sameTradingDay && bothLive) {
+      copperGoldRatio = {
+        ...copperGoldBase,
+        value: roundTo(ratio, 3),
+        displayValue: ratio.toFixed(3),
+        deltaDisplay: formatPctChange(ratio, prevRatio, "日环比 "),
+        asOfDate: copper.asOfDate,
+        freshness: "live",
+      };
+    } else if (!sameTradingDay) {
+      copperGoldRatio = {
+        ...copperGoldBase,
+        value: roundTo(ratio, 3),
+        displayValue: ratio.toFixed(3),
+        deltaDisplay: null,
+        asOfDate: `铜 ${copper.asOfDate} / 金 ${gold.asOfDate}`,
+        freshness: "fallback_reference",
+        unverifiableReason: `COMEX 铜截至 ${copper.asOfDate} 与 COMEX 黄金截至 ${gold.asOfDate} 不属同一交易日；为避免跨日错配失真，已降级为参考快照并隐藏日环比。`,
+      };
+    } else {
+      copperGoldRatio = {
+        ...copperGoldBase,
+        value: roundTo(ratio, 3),
+        displayValue: ratio.toFixed(3),
+        deltaDisplay: null,
+        asOfDate: copper.asOfDate,
+        freshness: "cached",
+        unverifiableReason:
+          "至少一条基础腿（铜或黄金）来自缓存快照，派生比值同步标注为缓存并隐藏日环比。",
+      };
+    }
   } else {
     copperGoldRatio = degradeMetric(
       copperGoldBase,
@@ -821,13 +902,63 @@ export async function getMacroPulseSnapshot(
     ],
   };
 
-  // Persist cache when at least one live metric succeeded
+  // Persist cache when at least one live metric succeeded; otherwise enter short cooldown
   const hasAnyLive = snapshot.groups.some((g) =>
     g.metrics.some((m) => m.freshness === "live")
   );
+  const cooldownMap = getCooldownMap();
   if (hasAnyLive) {
+    cooldownMap.delete(cachePath);
     await writeCacheAtomic(cachePath, snapshot);
+  } else {
+    cooldownMap.set(cachePath, {
+      untilMs: nowMs + FAILURE_COOLDOWN_MS,
+      snapshot,
+    });
   }
 
   return snapshot;
+}
+
+export async function getMacroPulseSnapshot(
+  options: MacroPulseFetchOptions = {}
+): Promise<MacroPulseSnapshot> {
+  const cachePath = options.cachePath ?? DEFAULT_CACHE_PATH;
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const nowMs = options.nowMs ?? Date.now();
+  const forceRefresh = options.forceRefresh ?? false;
+
+  const existingCache = await readCacheFile(cachePath);
+  if (!forceRefresh && existingCache) {
+    const ageMs = nowMs - new Date(existingCache.fetchedAt).getTime();
+    if (Number.isFinite(ageMs) && ageMs >= 0 && ageMs < CACHE_TTL_MS) {
+      return markSnapshotAsCached(existingCache);
+    }
+  }
+
+  // Short failure cooldown backoff prevents repeated upstream storms when network is down
+  const cooldownMap = getCooldownMap();
+  const cooldown = cooldownMap.get(cachePath);
+  if (!forceRefresh && cooldown && nowMs < cooldown.untilMs) {
+    return cooldown.snapshot;
+  }
+
+  // Single-Flight deduplication: concurrent callers on cold cache share one upstream batch
+  const inflightMap = getInflightMap();
+  const existingInflight = inflightMap.get(cachePath);
+  if (existingInflight) {
+    return existingInflight;
+  }
+
+  const job = fetchFreshMacroPulseSnapshot(
+    cachePath,
+    fetchImpl,
+    nowMs,
+    existingCache
+  ).finally(() => {
+    inflightMap.delete(cachePath);
+  });
+
+  inflightMap.set(cachePath, job);
+  return job;
 }

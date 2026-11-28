@@ -21,6 +21,8 @@ import {
 } from "lucide-react";
 import {
   ALLOCATION_PRESETS,
+  DEFAULT_USD_TO_CNY_RATE,
+  convertCurrencyAmount,
   formatCurrencyAmount,
   runHouseholdAllocationEngine,
   type AssetWeights,
@@ -126,7 +128,7 @@ export function AllocationLabPanel({
     useState<SavedCharterRecord | null>(null);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
 
-  // World Ledger State
+  // World Ledger State (guard against retry loop on upstream error)
   const [selectedShockId, setSelectedShockId] = useState<string>(
     WORLD_LEDGER_SHOCKS[0].id
   );
@@ -135,6 +137,11 @@ export function AllocationLabPanel({
     null
   );
   const [pulseLoading, setPulseLoading] = useState<boolean>(false);
+  const [pulseAttempted, setPulseAttempted] = useState<boolean>(false);
+  const [pulseError, setPulseError] = useState<string | null>(null);
+  const [currencySwitchHint, setCurrencySwitchHint] = useState<string | null>(
+    null
+  );
 
   // Hydrate saved state / charter from localStorage on client mount
   useEffect(() => {
@@ -143,7 +150,14 @@ export function AllocationLabPanel({
       null
     );
     if (savedInput && typeof savedInput.totalFinancialAssets === "number") {
-      setInput(savedInput);
+      setInput({
+        ...savedInput,
+        usdToCnyRate:
+          typeof savedInput.usdToCnyRate === "number" &&
+          Number.isFinite(savedInput.usdToCnyRate)
+            ? savedInput.usdToCnyRate
+            : DEFAULT_USD_TO_CNY_RATE,
+      });
       setActivePresetId("custom");
     }
     const savedCharter = readLocalStorage<SavedCharterRecord | null>(
@@ -155,20 +169,42 @@ export function AllocationLabPanel({
     }
   }, []);
 
-  // Load slow-variable macro pulse when viewing world_ledger so shock rows show real readings
-  useEffect(() => {
-    if (subView !== "world_ledger" || pulseSnapshot || pulseLoading) return;
+  const fetchMacroPulse = useCallback(async (forceRefresh = false) => {
+    setPulseAttempted(true);
     setPulseLoading(true);
-    fetch("/api/macro/pulse", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { snapshot?: MacroPulseSnapshot | null } | null) => {
-        if (data?.snapshot) setPulseSnapshot(data.snapshot);
-      })
-      .catch(() => {
-        // Honest fallback: ledger remains fully functional even if pulse API is unreachable
-      })
-      .finally(() => setPulseLoading(false));
-  }, [subView, pulseSnapshot, pulseLoading]);
+    setPulseError(null);
+    try {
+      const url = forceRefresh
+        ? "/api/macro/pulse?refresh=1"
+        : "/api/macro/pulse";
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) {
+        throw new Error(`慢变量接口返回 HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as {
+        snapshot?: MacroPulseSnapshot | null;
+        error?: string;
+      };
+      if (!data?.snapshot) {
+        throw new Error(data?.error || "暂未能获取慢变量快照");
+      }
+      setPulseSnapshot(data.snapshot);
+    } catch (err) {
+      setPulseError(
+        err instanceof Error
+          ? err.message
+          : "慢变量接口暂时不可达（账本对照功能仍可正常使用）"
+      );
+    } finally {
+      setPulseLoading(false);
+    }
+  }, []);
+
+  // Load slow-variable macro pulse ONCE when entering world_ledger; never loop on failure
+  useEffect(() => {
+    if (subView !== "world_ledger" || pulseAttempted) return;
+    void fetchMacroPulse(false);
+  }, [subView, pulseAttempted, fetchMacroPulse]);
 
   const result = useMemo(() => runHouseholdAllocationEngine(input), [input]);
 
@@ -227,11 +263,49 @@ export function AllocationLabPanel({
     setInput((prev) => ({ ...prev, weights: rounded }));
   }, [result.balanceSheet.normalizedWeights]);
 
+  const handleSwitchBaseCurrency = useCallback(
+    (nextCurrency: BaseCurrency) => {
+      if (nextCurrency === input.baseCurrency) return;
+      const rate = input.usdToCnyRate ?? DEFAULT_USD_TO_CNY_RATE;
+      const convertedAssets = convertCurrencyAmount(
+        input.totalFinancialAssets,
+        input.baseCurrency,
+        nextCurrency,
+        rate
+      );
+      const convertedMonthly = convertCurrencyAmount(
+        input.monthlyEssentialExpense,
+        input.baseCurrency,
+        nextCurrency,
+        rate
+      );
+      setActivePresetId("custom");
+      setInput((prev) => ({
+        ...prev,
+        baseCurrency: nextCurrency,
+        totalFinancialAssets: Math.round(convertedAssets),
+        monthlyEssentialExpense: Math.round(convertedMonthly),
+        // Preserve nearTermObligationCurrency so real spending currency is never silently corrupted
+      }));
+      setCurrencySwitchHint(
+        `已按参考汇率 ${rate.toFixed(2)} 将总金融资产与月度支出换算为 ${nextCurrency}；1~3 年刚性支出仍保留原结算币种 ${input.nearTermObligationCurrency} 并自动折算预留。`
+      );
+    },
+    [
+      input.baseCurrency,
+      input.monthlyEssentialExpense,
+      input.nearTermObligationCurrency,
+      input.totalFinancialAssets,
+      input.usdToCnyRate,
+    ]
+  );
+
   const handleApplyPreset = useCallback((presetId: string) => {
     const preset = ALLOCATION_PRESETS.find((p) => p.id === presetId);
     if (!preset) return;
     setActivePresetId(preset.id);
     setInput(preset.input);
+    setCurrencySwitchHint(null);
   }, []);
 
   const handleCopyCharter = useCallback(async () => {
@@ -378,12 +452,7 @@ export function AllocationLabPanel({
                     <button
                       key={cur}
                       type="button"
-                      onClick={() =>
-                        updateInput({
-                          baseCurrency: cur,
-                          nearTermObligationCurrency: cur,
-                        })
-                      }
+                      onClick={() => handleSwitchBaseCurrency(cur)}
                       className={`rounded-[4px] px-2.5 py-1 font-numeric font-semibold transition ${
                         input.baseCurrency === cur
                           ? "bg-brand text-on-brand"
@@ -396,29 +465,57 @@ export function AllocationLabPanel({
                 </div>
               </div>
 
+              {currencySwitchHint && (
+                <div className="rounded-[6px] bg-brand-wash/70 px-3 py-2 text-[12px] leading-[1.55] text-brand">
+                  {currencySwitchHint}
+                </div>
+              )}
+
               <div className="space-y-4 text-[13.5px]">
-                <label className="block space-y-1.5">
-                  <div className="flex justify-between">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <label className="block space-y-1.5 sm:col-span-2">
+                    <div className="flex justify-between">
+                      <span className="font-medium text-ink">
+                        总金融资产（{ccy}，不含自住房）
+                      </span>
+                      <span className="font-numeric font-semibold text-brand">
+                        {formatCurrencyAmount(input.totalFinancialAssets, ccy)}
+                      </span>
+                    </div>
+                    <input
+                      type="number"
+                      min={0}
+                      step={50000}
+                      value={input.totalFinancialAssets}
+                      onChange={(e) =>
+                        updateInput({
+                          totalFinancialAssets: Number(e.target.value) || 0,
+                        })
+                      }
+                      className="font-numeric h-10 w-full rounded-[6px] border border-control bg-paper px-3 text-[14px] text-ink focus:border-brand focus:outline-none"
+                    />
+                  </label>
+
+                  <label className="block space-y-1.5">
                     <span className="font-medium text-ink">
-                      总金融资产（{ccy}，不含自住房）
+                      参考汇率 USD/CNY
                     </span>
-                    <span className="font-numeric font-semibold text-brand">
-                      {formatCurrencyAmount(input.totalFinancialAssets, ccy)}
-                    </span>
-                  </div>
-                  <input
-                    type="number"
-                    min={0}
-                    step={50000}
-                    value={input.totalFinancialAssets}
-                    onChange={(e) =>
-                      updateInput({
-                        totalFinancialAssets: Number(e.target.value) || 0,
-                      })
-                    }
-                    className="font-numeric h-10 w-full rounded-[6px] border border-control bg-paper px-3 text-[14px] text-ink focus:border-brand focus:outline-none"
-                  />
-                </label>
+                    <input
+                      type="number"
+                      min={3}
+                      max={15}
+                      step={0.05}
+                      value={input.usdToCnyRate ?? DEFAULT_USD_TO_CNY_RATE}
+                      onChange={(e) =>
+                        updateInput({
+                          usdToCnyRate:
+                            Number(e.target.value) || DEFAULT_USD_TO_CNY_RATE,
+                        })
+                      }
+                      className="font-numeric h-10 w-full rounded-[6px] border border-control bg-paper px-3 text-[14px] text-ink focus:border-brand focus:outline-none"
+                    />
+                  </label>
+                </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <label className="block space-y-1.5">
@@ -507,6 +604,22 @@ export function AllocationLabPanel({
                       className="h-9 w-full rounded-[6px] border border-control bg-paper px-3 text-[13px] text-ink"
                     />
                   </div>
+                  {bs.hasNearTermCurrencyConversion && (
+                    <div className="font-numeric rounded-[5px] bg-caution-wash px-2.5 py-1.5 text-[11.5px] text-caution">
+                      跨币种折算：原币{" "}
+                      <strong>
+                        {formatCurrencyAmount(
+                          bs.nearTermOriginalAmount,
+                          bs.nearTermOriginalCurrency
+                        )}{" "}
+                        {bs.nearTermOriginalCurrency}
+                      </strong>{" "}
+                      → 按汇率 {bs.usdToCnyRate.toFixed(2)} 计入本位币安全预留{" "}
+                      <strong>
+                        {formatCurrencyAmount(bs.nearTermRequired, ccy)} {ccy}
+                      </strong>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -567,6 +680,11 @@ export function AllocationLabPanel({
                     <div className="font-numeric mt-0.5 font-semibold text-caution">
                       {formatCurrencyAmount(bs.nearTermLocked, ccy)}
                     </div>
+                    {bs.hasNearTermCurrencyConversion && (
+                      <div className="font-numeric text-[10.5px] text-muted">
+                        原币 {formatCurrencyAmount(bs.nearTermOriginalAmount, bs.nearTermOriginalCurrency)}
+                      </div>
+                    )}
                     {bs.nearTermShortfall > 0 && (
                       <div className="font-numeric text-[11px] text-danger">
                         缺口 {formatCurrencyAmount(bs.nearTermShortfall, ccy)}
@@ -715,7 +833,7 @@ export function AllocationLabPanel({
                 <div className="rounded-[8px] bg-inset p-3 space-y-1.5">
                   <div className="flex items-center justify-between text-[12.5px]">
                     <span className="font-semibold text-ink">
-                      总资产最大回撤容忍
+                      单情景期末估算亏损容忍线
                     </span>
                     <span className="font-numeric font-bold text-caution">
                       -{input.maxDrawdownTolerancePct.toFixed(0)}%
@@ -734,9 +852,8 @@ export function AllocationLabPanel({
                     }
                     className="w-full accent-[var(--dd-brand)]"
                   />
-                  <div className="font-numeric text-[11px] text-muted">
-                    穿透权益 {bs.totalEquityPctOfTotal.toFixed(1)}% · 债久期{" "}
-                    {bs.bondSleeveDurationYears.toFixed(1)}Y
+                  <div className="font-numeric text-[10.5px] text-muted">
+                    教学情景期末损益（非历史路径峰谷最大回撤）· 权益 {bs.totalEquityPctOfTotal.toFixed(0)}%
                   </div>
                 </div>
               </div>
@@ -795,7 +912,7 @@ export function AllocationLabPanel({
                 </h2>
               </div>
               <div className="rounded-[6px] border border-caution/30 bg-caution-wash px-3 py-1.5 text-[12px] text-caution">
-                声明：情景参数为基于历史宏观传导机制的教学假设，绝非未来收益预测。
+                口径说明：下方展示「单情景期末估算损益（教学情景，非历史路径峰谷最大回撤）」，绝非未来收益预测。
               </div>
             </div>
 
@@ -1263,50 +1380,71 @@ export function AllocationLabPanel({
                   <span className="font-semibold text-ink">
                     三、当前可核验慢变量对照（对应本冲击的官方观察锚）
                   </span>
-                  {pulseLoading && (
-                    <span className="text-muted">同步慢变量数据中…</span>
-                  )}
-                </div>
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-                  {activeShock.verifyWithMetricIds.map((metricId) => {
-                    const m = metricById.get(metricId);
-                    if (!m) {
-                      return (
-                        <div
-                          key={metricId}
-                          className="rounded-[6px] border border-rule bg-paper px-3 py-2 text-[12px] text-muted"
-                        >
-                          指标 {metricId} 加载中或暂不可用
-                        </div>
-                      );
-                    }
-                    return (
-                      <a
-                        key={m.id}
-                        href={m.sourceUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="group rounded-[6px] border border-rule bg-paper p-3 transition hover:border-brand"
+                  <div className="flex items-center gap-2">
+                    {pulseLoading && (
+                      <span className="text-muted">同步慢变量数据中…</span>
+                    )}
+                    {pulseError && (
+                      <button
+                        type="button"
+                        onClick={() => void fetchMacroPulse(true)}
+                        disabled={pulseLoading}
+                        className="rounded border border-caution/40 bg-caution-wash px-2 py-0.5 text-[11.5px] font-medium text-caution hover:bg-paper"
                       >
-                        <div className="flex items-center justify-between gap-1 text-[11.5px] text-muted">
-                          <span className="truncate font-medium text-ink">
-                            {m.shortLabel}
-                          </span>
-                          <ExternalLink className="h-3 w-3 shrink-0 opacity-60 group-hover:opacity-100 group-hover:text-brand" />
-                        </div>
-                        <div className="font-numeric mt-1 text-[16px] font-bold text-ink">
-                          {m.displayValue}
-                        </div>
-                        <div className="font-numeric mt-0.5 flex items-center justify-between text-[10.5px] text-muted">
-                          <span>
-                            {m.frequency} · {m.asOfDate}
-                          </span>
-                          <span>{m.sourceCode}</span>
-                        </div>
-                      </a>
-                    );
-                  })}
+                        重试同步慢变量
+                      </button>
+                    )}
+                  </div>
                 </div>
+
+                {pulseError && !pulseSnapshot ? (
+                  <div className="rounded-[6px] border border-caution/30 bg-caution-wash px-3.5 py-2.5 text-[12.5px] text-caution">
+                    慢变量上游暂不可用（{pulseError}）。已停止自动重试以保护连接，上方部门复式记账模型仍可完整使用；可点击「重试同步慢变量」手动刷新。
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                    {activeShock.verifyWithMetricIds.map((metricId) => {
+                      const m = metricById.get(metricId);
+                      if (!m) {
+                        return (
+                          <div
+                            key={metricId}
+                            className="rounded-[6px] border border-rule bg-paper px-3 py-2 text-[12px] text-muted"
+                          >
+                            {pulseLoading
+                              ? `指标 ${metricId} 加载中…`
+                              : `指标 ${metricId} 暂未返回`}
+                          </div>
+                        );
+                      }
+                      return (
+                        <a
+                          key={m.id}
+                          href={m.sourceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="group rounded-[6px] border border-rule bg-paper p-3 transition hover:border-brand"
+                        >
+                          <div className="flex items-center justify-between gap-1 text-[11.5px] text-muted">
+                            <span className="truncate font-medium text-ink">
+                              {m.shortLabel}
+                            </span>
+                            <ExternalLink className="h-3 w-3 shrink-0 opacity-60 group-hover:opacity-100 group-hover:text-brand" />
+                          </div>
+                          <div className="font-numeric mt-1 text-[16px] font-bold text-ink">
+                            {m.displayValue}
+                          </div>
+                          <div className="font-numeric mt-0.5 flex items-center justify-between text-[10.5px] text-muted">
+                            <span>
+                              {m.frequency} · {m.asOfDate}
+                            </span>
+                            <span>{m.sourceCode}</span>
+                          </div>
+                        </a>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </article>
           </section>
@@ -1483,7 +1621,7 @@ function StressScenarioCard({
         {/* Core Numeric Outcome Strip */}
         <div className="grid grid-cols-3 gap-2">
           <div className="rounded-[6px] bg-inset p-2.5">
-            <div className="text-[11px] text-muted">总资产名义变动</div>
+            <div className="text-[11px] text-muted">总资产期末估算损益</div>
             <div
               className={`font-numeric mt-0.5 text-[16px] font-bold ${
                 scenario.totalAssetsNominalReturnPct >= 0
@@ -1499,7 +1637,7 @@ function StressScenarioCard({
           </div>
 
           <div className="rounded-[6px] bg-inset p-2.5">
-            <div className="text-[11px] text-muted">可投资金名义</div>
+            <div className="text-[11px] text-muted">可投资金期末估算</div>
             <div
               className={`font-numeric mt-0.5 text-[16px] font-bold ${
                 scenario.investableNominalReturnPct >= 0
@@ -1537,17 +1675,17 @@ function StressScenarioCard({
         {isFxScenario && (
           <div className="rounded-[8px] border border-brand/30 bg-brand-wash/60 p-3 text-[12.5px]">
             <div className="font-semibold text-brand">
-              名义外币收益 vs 本位币实际购买力对照
+              外币资产篮子原币估算 vs 折回本位币期末净收益
             </div>
             <div className="mt-1.5 grid grid-cols-3 gap-2 font-numeric">
               <div>
-                <div className="text-[11px] text-muted">外币权益原币</div>
+                <div className="text-[11px] text-muted">外币篮子原币</div>
                 <div className="font-bold text-brand">
-                  +{scenario.nominalForeignAssetReturnPct.toFixed(1)}%
+                  {formatSignedPct(scenario.foreignSleeveLocalReturnPct)}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-muted">汇率折算拖累</div>
+                <div className="text-[11px] text-muted">外币折算拖累</div>
                 <div className="font-bold text-danger">
                   {formatSignedPct(scenario.fxTranslationImpactPct)}
                 </div>
