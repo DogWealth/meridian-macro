@@ -4,7 +4,10 @@ import {
   upsertBriefing,
   validateBriefingPayload,
 } from "@/lib/briefings-store";
+import { syncBriefingChapterToCurriculum } from "@/lib/curriculum-store";
 import { addInboxMessage, getStorageMode } from "@/lib/inbox-store";
+import { syncBriefingWatchItemsToTrackRecord } from "@/lib/track-record-store";
+import type { DailyBriefing } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -21,8 +24,105 @@ function isAuthorized(request: NextRequest): boolean {
   return headerSecret === secret || querySecret === secret;
 }
 
-export async function GET() {
+function summarizeBriefing(b: DailyBriefing) {
+  return {
+    schemaVersion: b.schemaVersion,
+    id: b.id,
+    editionDate: b.editionDate,
+    timeZone: b.timeZone,
+    cutoffAt: b.cutoffAt,
+    revision: b.revision,
+    status: b.status,
+    headline: b.headline,
+    subtitle: b.subtitle,
+    topic: b.topic,
+    regions: b.regions,
+    assets: b.assets,
+    readingMinutes: b.readingMinutes,
+    editorialOpenQuestion: b.editorialOpenQuestion,
+    evidenceCount: b.evidence.length,
+    evidence: b.evidence.map((ev) => ({
+      id: ev.id,
+      title: ev.title,
+      source: ev.source,
+      url: ev.url,
+      publishedAt: ev.publishedAt,
+      region: ev.region,
+      kind: ev.kind,
+      period: ev.period,
+      excerpt: ev.excerpt.slice(0, 120),
+    })),
+    verifiedFacts: b.verifiedFacts,
+    viewsSummary: b.views.map((v) => ({
+      modelId: v.modelId,
+      modelLabel: v.modelLabel,
+      role: v.role,
+      headlineThesis: v.headlineThesis,
+    })),
+    divergenceCount: b.divergences.length,
+    leadDivergence: b.divergences[0]
+      ? {
+          id: b.divergences[0].id,
+          dimension: b.divergences[0].dimension,
+          verdict: b.divergences[0].verdict,
+          verdictLabel: b.divergences[0].verdictLabel,
+          checkBy: b.divergences[0].checkBy,
+        }
+      : null,
+    watchListCount: b.watchList.length,
+    primerChapterSummary: b.primerChapter
+      ? {
+          id: b.primerChapter.id,
+          chapterKey: b.primerChapter.chapterKey,
+          chapterNumber: b.primerChapter.chapterNumber,
+          topicId: b.primerChapter.topicId,
+          topicLabel: b.primerChapter.topicLabel,
+          reuseMode: b.primerChapter.reuseMode,
+          title: b.primerChapter.title,
+          subtitle: b.primerChapter.subtitle,
+          readingMinutes: b.primerChapter.readingMinutes,
+          sectionCount: b.primerChapter.sections.length,
+          termCount: b.primerChapter.terms.length,
+          review: b.primerChapter.review,
+        }
+      : null,
+    legacyPrimerCount: b.economicsPrimer?.length ?? 0,
+    technicalSummary: (b.technicalAnalysis ?? []).map((t) => ({
+      symbol: t.symbol,
+      name: t.name,
+      market: t.market,
+      asOfDate: t.asOfDate,
+      close: t.close,
+      change1dPct: t.change1dPct,
+      change5dPct: t.change5dPct,
+    })),
+    hasTechnicalSpotlight: Boolean(b.technicalSpotlight),
+    publishedAt: b.publishedAt,
+  };
+}
+
+export async function GET(request: NextRequest) {
   const briefings = await listBriefings();
+  const mode = new URL(request.url).searchParams.get("mode");
+
+  if (mode === "summary") {
+    const summaries = briefings.map(summarizeBriefing);
+    return NextResponse.json(
+      {
+        mode: "summary",
+        briefings: summaries,
+        latest: summaries[0] ?? null,
+        storageMode: getStorageMode(),
+        secretRequired: Boolean(
+          process.env.BRIEFING_SECRET || process.env.WEBHOOK_SECRET
+        ),
+      },
+      {
+        headers: { "Cache-Control": "no-store" },
+      }
+    );
+  }
+
   return NextResponse.json(
     {
       briefings,
@@ -57,6 +157,12 @@ export async function POST(request: NextRequest) {
 
     const b = result.briefing;
     const modelSummary = b.views.map((v) => v.modelLabel).join(" + ") || "事实版";
+
+    // Sync standing textbook chapter & verifiable watch items to persistent independent stores
+    await Promise.all([
+      syncBriefingChapterToCurriculum(b).catch(() => {}),
+      syncBriefingWatchItemsToTrackRecord(b).catch(() => {}),
+    ]);
 
     // Idempotent inbox delivery: never duplicates on retry, never misses if first write failed
     await addInboxMessage({
