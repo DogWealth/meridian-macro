@@ -482,11 +482,7 @@ export function analyzeTimeframe(
         title: `${timeframe} 看涨公允价值缺口（${formatPrice(zLow)}–${formatPrice(zHigh)}）`,
         essenceSummary: `三根 K 线急速拉升导致首尾影线未重叠，说明买方在 ${formatPrice(zLow)}–${formatPrice(zHigh)} 区间以极高紧迫度扫空了薄弱卖盘，成交极不充分。`,
         paView: `PA 视角：强劲单边推进留下的“真空加速带 / 突破缺口”，价格回踩此带时往往考验多头是否愿意继续护盘。`,
-        ictView: `ICT 视角：看涨 FVG（BISI，买方失衡/卖方低效）。${
-          mitigatedIdx !== null
-            ? `后续已在第 ${mitigatedIdx + 1} 根 K 线触及回补，观察回补后是否重新走强。`
-            : "目前尚未被回补，仍为潜在回踩关注区。"
-        }`,
+        ictView: `ICT 视角：看涨 FVG（BISI，买方失衡/卖方低效）。在第三根收盘瞬间成立，后续若价格回踩进入 ${formatPrice(zLow)}–${formatPrice(zHigh)}，重点观察是否出现下影收回或低周期止跌确认。`,
         orderflowView: `订单流视角：价格快速穿越说明当时卖盘流动性稀薄、主动买盘出现堆叠失衡（Stacked Imbalance）。再次回踩此区时看卖压是否枯竭。${orderflowCaveat}`,
         invalidation: `实体收盘直接跌穿缺口下沿 ${formatPrice(zLow)}，说明失衡区被完全击穿转为反压（Inversion FVG）。`,
       });
@@ -517,11 +513,7 @@ export function analyzeTimeframe(
         title: `${timeframe} 看跌公允价值缺口（${formatPrice(zLow)}–${formatPrice(zHigh)}）`,
         essenceSummary: `三根 K 线急速下挫在 ${formatPrice(zLow)}–${formatPrice(zHigh)} 留下影线空白，说明卖方不计成本向下砸单而买盘承接稀薄。`,
         paView: `PA 视角：空头强势加速带，反抽至此区间常遭遇套牢盘与顺势卖盘压制。`,
-        ictView: `ICT 视角：看跌 FVG（SIBI，卖方失衡/买方低效）。${
-          mitigatedIdx !== null
-            ? `后续已在第 ${mitigatedIdx + 1} 根 K 线反抽触及，重点看触及后是否承压回落。`
-            : "目前尚未回补，反抽至此区间时值得重点跟踪。"
-        }`,
+        ictView: `ICT 视角：看跌 FVG（SIBI，卖方失衡/买方低效）。在第三根收盘瞬间成立，后续若反抽进入 ${formatPrice(zLow)}–${formatPrice(zHigh)}，重点观察是否承压受阻。`,
         orderflowView: `订单流视角：对应急速下跌中的卖方堆叠失衡与买盘抽离；反抽该区间时需观察买盘能否放量吸收上方供给。${orderflowCaveat}`,
         invalidation: `实体收盘向上突破缺口上沿 ${formatPrice(zHigh)}，空头失衡失效。`,
       });
@@ -645,7 +637,10 @@ export function buildReplayQuizCase(
   const revealEndIdx = Math.min(analysis.bars.length - 1, freezeIdx + 6);
   const freezeBar = analysis.bars[freezeIdx];
   const endBar = analysis.bars[revealEndIdx];
-  const atr = analysis.atr14 || freezeBar.close * 0.005 || 1;
+  // Strictly compute ATR using ONLY bars up to freezeIdx (zero future leakage!)
+  const frozenBars = analysis.bars.slice(0, freezeIdx + 1);
+  const frozenAtrs = calcAtrSeries(frozenBars, 14);
+  const atr = frozenAtrs[frozenAtrs.length - 1] || freezeBar.close * 0.005 || 1;
   const move = endBar.close - freezeBar.close;
 
   const isBearishEvent = ev.direction === "bearish";

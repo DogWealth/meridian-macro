@@ -41,6 +41,7 @@ export type MessagePriority = "normal" | "important" | "urgent";
 
 export interface InboxMessage {
   id: string;
+  dedupeKey?: string;
   title: string;
   content: string;
   source: string;
@@ -79,6 +80,7 @@ export interface QuickNote {
 export type NavTab =
   | "primer"
   | "briefing"
+  | "earnings"
   | "technical"
   | "news"
   | "inbox"
@@ -381,6 +383,166 @@ export interface MarketTechnicalSnapshot {
   disciplineNote: string;
 }
 
+export interface DailyTechnicalSpotlight {
+  editionDate: string;
+  symbol: string;
+  name: string;
+  market: "美股" | "A股" | "港股" | "加密永续";
+  timeframe: TimeframeKey;
+  asOf: string;
+  headline: string;
+  htfContext: string;
+  triggerLabel: string;
+  triggerPrice: number;
+  geminiAnalysis: {
+    thesis: string;
+    locationToTrigger: string;
+    continuationCondition: string;
+    rejectionCondition: string;
+    invalidation: string;
+  };
+  gptReview: {
+    alternativeThesis: string;
+    strongestCounterEvidence: string;
+    missingEvidence: string;
+    invalidation: string;
+  };
+  keyDivergence: {
+    question: string;
+    geminiSide: string;
+    gptSide: string;
+    decidingBarCondition: string;
+  };
+  orderflowRealityNote: string;
+}
+
+// --- New Section 3: Daily Earnings Analysis Teaching Module (每日财报课) ---
+
+export type BusinessModelCategory =
+  | "芯片半导体"
+  | "SaaS 订阅软件"
+  | "消费与零售"
+  | "银行与金融"
+  | "互联网平台"
+  | "高端制造"
+  | "医药与生物";
+
+export interface EarningsQuarterMetric {
+  periodLabel: string; // e.g. "FY26 Q3" or "2026-09-30"
+  periodEnd: string;
+  form: string; // "10-Q" | "10-K" | "中报" | "年报"
+  filedDate: string;
+  revenue: number | null; // Raw currency units
+  grossProfit: number | null;
+  operatingIncome: number | null;
+  netIncome: number | null;
+  operatingCashFlow: number | null;
+  capex: number | null;
+  freeCashFlow: number | null;
+  sbc: number | null;
+  epsDiluted: number | null;
+  grossMarginPct: number | null;
+  operatingMarginPct: number | null;
+  netMarginPct: number | null;
+  fcfMarginPct: number | null;
+  fcfToNetIncomePct: number | null;
+  revenueYoYPct: number | null;
+  isDerivedQuarter?: boolean; // True when Q4 or Q2/Q3 was de-cumulated from YTD/FY
+  sourceNote?: string;
+}
+
+export interface EarningsBalanceHighlight {
+  asOfDate: string;
+  cashAndEquivalents: number | null;
+  longTermDebt: number | null;
+  accountsReceivable: number | null;
+  inventory: number | null;
+  stockholdersEquity: number | null;
+}
+
+export interface EarningsBeginnerLesson {
+  openingQuestion: string;
+  threeNumbers: Array<{
+    label: string;
+    value: string;
+    plainHint: string;
+  }>;
+  threeStatementsMap: {
+    incomeStatement: string;
+    balanceSheet: string;
+    cashFlowStatement: string;
+  };
+  coreConcepts: Array<{
+    term: string;
+    englishTerm: string;
+    plainDefinition: string;
+    lifeAnalogy: string;
+    beginnerTrap: string;
+  }>;
+  quickQuiz: {
+    question: string;
+    options: string[];
+    correctIndex: number;
+    explanation: string;
+  };
+}
+
+export interface EarningsRedFlag {
+  title: string;
+  metricCheck: string;
+  whyItMatters: string;
+  verdict: "需警惕" | "中性跟踪" | "表现健康";
+}
+
+export interface EarningsModelDebate {
+  modelId: "gemini" | "gpt";
+  modelLabel: string;
+  role: string;
+  mainVerdict: string;
+  keyArguments: string[];
+  strongestCounterEvidence: string;
+  nextQuarterCheck: string;
+}
+
+export interface DailyEarningsReport {
+  schemaVersion: 1;
+  id: string; // e.g. "earnings:2026-11-28:MSFT"
+  editionDate: string;
+  publishedAt: string;
+  status: BriefingStatus;
+  ticker: string;
+  companyName: string;
+  englishName: string;
+  cik?: string;
+  market: "美股" | "A股" | "港股";
+  currency: "USD" | "CNY" | "HKD";
+  businessModel: BusinessModelCategory;
+  fiscalPeriod: string; // e.g. "FY2027 Q1 (截至 2026-09-30)"
+  filingForm: string;
+  filedDate: string;
+  secSourceUrl?: string;
+  headline: string;
+  subtitle: string;
+  quarters: EarningsQuarterMetric[];
+  balanceSheet?: EarningsBalanceHighlight;
+  beginnerLayer: EarningsBeginnerLesson;
+  deepDive: {
+    businessEngine: string;
+    profitVsCashFlow: string;
+    sbcAndCapitalAllocation: string;
+    guidanceAndExpectation: string;
+    redFlags: EarningsRedFlag[];
+    postEarningsPriceNote: string;
+  };
+  debate: EarningsModelDebate[];
+  coreDivergence: {
+    topic: string;
+    geminiPosition: string;
+    gptPosition: string;
+    decidingMetricNextQuarter: string;
+  };
+}
+
 export interface DailyBriefing {
   schemaVersion: 1;
   id: string;
@@ -407,6 +569,7 @@ export interface DailyBriefing {
   watchList: WatchItem[];
   economicsPrimer?: EconomicsLesson[];
   technicalAnalysis?: MarketTechnicalSnapshot[];
+  technicalSpotlight?: DailyTechnicalSpotlight;
   publishedAt: string;
 }
 

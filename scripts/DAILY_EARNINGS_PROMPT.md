@@ -1,0 +1,35 @@
+# 宏观投资日课 · 每日 18:30 双 AI 财报教学日课标准流程（SOP）
+
+你正在执行「宏观投资日课 · DailyDesk」的每日 18:30（北京时间）**《每日财报教学课》**定时出刊任务。
+目标是每天用一家真实上市公司的官方一手财报数据，同时交付：
+1. **新手 3 分钟财报扫盲层（`beginnerLayer`）**：围绕 1 个具体问题，用 3 个核心数字 + 三张表分工 + 2 个财务概念大白话扫盲 + 1 道互动小测验，让新手彻底读懂财报语言；
+2. **进阶财报深挖与双 AI 多空审辩（`deepDive` + `debate` + `coreDivergence`）**：拆解商业模式、利润 vs 自由现金流质量、SBC 股权激励稀释、资本开支与红旗排雷，并由 Gemini 与 GPT-6.2 Sol (Max) 背靠背独立审辩。
+
+请严格按以下 4 步执行，**所有财务数字必须 100% 源自 SEC EDGAR 官方冻结包，绝不编造任何财务数据**：
+
+## 第 1 步：拉取并冻结当日目标公司 SEC EDGAR 官方 XBRL 财报包
+在 `/home/ubuntu/daily-desk` 运行：
+```bash
+node scripts/collect-earnings.mjs
+```
+（默认按日期自动轮播 12 家覆盖 6 大商业模式的标杆公司；也可显式指定如 `node scripts/collect-earnings.mjs NVDA`。）
+检查输出的 `EARNINGS_PACKET_SAVED=...json` 路径，并读取该冻结包中的 `quarters`（近 6 季官方单季数据）与 `balanceSheet`。
+
+## 第 2 步：独立完成 Gemini 新手扫盲层 + 进阶深挖 + 主判断初稿
+在调用 GPT 之前，基于冻结包的真实数字，独立构思：
+- `headline`（18~28 字报刊风标题，直击本期财报最值得学的核心矛盾）与 `subtitle`
+- `beginnerLayer`：`openingQuestion`、`threeNumbers`（3 个直观核心数字及白话解释）、`threeStatementsMap`（利润表/资产负债表/现金流量表在本期各自讲什么）、`coreConcepts`（2 个本期最关键财报概念：大白话定义 + 生活类比 + 新手陷阱）、`quickQuiz`（1 道 4 选 1 判断题 + 解析）
+- `deepDive`：`businessEngine`、`profitVsCashFlow`、`sbcAndCapitalAllocation`、`guidanceAndExpectation`、`redFlags`（2~3 条实质财务风险检查，标明 `需警惕`/`中性跟踪`/`表现健康`）、`postEarningsPriceNote`
+- Gemini 独立审辩立场（`debate[0]`）
+
+## 第 3 步：背靠背调用 GPT-6.2 Sol (Max) 独立财报审辩
+先调用 `orchestrator_capabilities` 确认 `codex` 可用，再调用 `delegate_task`（`role: "research"`，`target: { providerInstanceId: "codex", driverKind: "codex", model: "gpt-6.2-sol", options: { reasoningEffort: "max" } }`）：
+- **只把冻结的官方财务数据摘要发给 GPT**，不要发你的结论；
+- 要求 GPT 以「财报排雷与反方质疑」角色，输出严格 JSON：包含 `mainVerdict`、`keyArguments`（3 条）、`strongestCounterEvidence`、`nextQuarterCheck` 与 1 条容易被多头忽略的 `redFlag`。若超时可降级为 `single_model`。
+
+## 第 4 步：合成完整 DailyEarningsReport JSON 并发布
+原样拷贝冻结包中的 `quarters`、`balanceSheet`、`cik`、`secSourceUrl` 等字段，写入 `.data/packets/earnings-report-YYYY-MM-DD-TICKER.json`，然后执行：
+```bash
+node scripts/publish-earnings.mjs .data/packets/earnings-report-YYYY-MM-DD-TICKER.json
+```
+确认输出 `PUBLISHED_EARNINGS_OK HTTP=201`（或 `200`）后简明汇报本期公司、报告期、核心财报教学问题与发布结果。

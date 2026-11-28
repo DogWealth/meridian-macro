@@ -237,6 +237,10 @@ export function validateBriefingPayload(
     technicalAnalysis: Array.isArray(obj.technicalAnalysis)
       ? (obj.technicalAnalysis as DailyBriefing["technicalAnalysis"])
       : undefined,
+    technicalSpotlight:
+      obj.technicalSpotlight && typeof obj.technicalSpotlight === "object"
+        ? (obj.technicalSpotlight as DailyBriefing["technicalSpotlight"])
+        : undefined,
     publishedAt:
       typeof obj.publishedAt === "string" && obj.publishedAt.trim()
         ? obj.publishedAt.trim()
@@ -265,7 +269,9 @@ export async function upsertBriefing(
     (current.economicsPrimer?.length ?? 0) ===
       (incoming.economicsPrimer?.length ?? 0) &&
     (current.technicalAnalysis?.length ?? 0) ===
-      (incoming.technicalAnalysis?.length ?? 0)
+      (incoming.technicalAnalysis?.length ?? 0) &&
+    Boolean(current.technicalSpotlight) === Boolean(incoming.technicalSpotlight) &&
+    current.technicalSpotlight?.headline === incoming.technicalSpotlight?.headline
   ) {
     return { briefing: current, action: "unchanged" };
   }

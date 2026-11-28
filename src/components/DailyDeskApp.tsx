@@ -12,6 +12,7 @@ import {
 import { readLocalStorage, writeLocalStorage } from "@/lib/format";
 import type {
   DailyBriefing,
+  DailyEarningsReport,
   DrillUserAttempt,
   InboxMessage,
   MessagePriority,
@@ -27,6 +28,7 @@ import type {
 } from "@/lib/types";
 import { PrimerSection } from "./PrimerSection";
 import { BriefingSection } from "./BriefingSection";
+import { EarningsSection } from "./EarningsSection";
 import { TechnicalSection } from "./TechnicalSection";
 import { NewsSection } from "./NewsSection";
 import { InboxSection } from "./InboxSection";
@@ -80,6 +82,12 @@ export function DailyDeskApp() {
   const [mtfFetchedAt, setMtfFetchedAt] = useState<string | null>(null);
   const [mtfLoading, setMtfLoading] = useState(false);
   const [mtfInitialized, setMtfInitialized] = useState(false);
+
+  const [earningsReports, setEarningsReports] = useState<DailyEarningsReport[]>(
+    []
+  );
+  const [earningsLoading, setEarningsLoading] = useState(false);
+  const [earningsInitialized, setEarningsInitialized] = useState(false);
 
   const [news, setNews] = useState<NewsItem[]>([]);
   const [sourceStatuses, setSourceStatuses] = useState<SourceFetchStatus[]>([]);
@@ -221,6 +229,28 @@ export function DailyDeskApp() {
     [notify]
   );
 
+  const fetchEarnings = useCallback(
+    async (silent = false) => {
+      setEarningsLoading(true);
+      try {
+        const res = await fetch("/api/earnings", { cache: "no-store" });
+        if (!res.ok) throw new Error("earnings fetch failed");
+        const data = (await res.json()) as {
+          reports: DailyEarningsReport[];
+        };
+        setEarningsReports(data.reports ?? []);
+        setEarningsInitialized(true);
+        if (!silent)
+          notify(`已同步 ${data.reports?.length ?? 0} 期每日财报精读课`);
+      } catch {
+        if (!silent) notify("刷新财报精读课失败，请稍后重试");
+      } finally {
+        setEarningsLoading(false);
+      }
+    },
+    [notify]
+  );
+
   const fetchMtfStudies = useCallback(
     async (silent = false) => {
       setMtfLoading(true);
@@ -308,6 +338,25 @@ export function DailyDeskApp() {
     }
     void fetchNews(sources, true);
   }, [hydrated, activeTab, newsInitialized, newsLoading, fetchNews, sources]);
+
+  // Lazy load Earnings lessons on first visit to Earnings tab
+  useEffect(() => {
+    if (
+      !hydrated ||
+      activeTab !== "earnings" ||
+      earningsInitialized ||
+      earningsLoading
+    ) {
+      return;
+    }
+    void fetchEarnings(true);
+  }, [
+    hydrated,
+    activeTab,
+    earningsInitialized,
+    earningsLoading,
+    fetchEarnings,
+  ]);
 
   // Lazy load Multi-Timeframe PA/ICT studies on first visit to Technical tab
   useEffect(() => {
@@ -657,6 +706,7 @@ export function DailyDeskApp() {
   const primaryTabs: Array<{ id: NavTab; label: string }> = [
     { id: "primer", label: "前导课" },
     { id: "briefing", label: "研报" },
+    { id: "earnings", label: "财报" },
     { id: "technical", label: "技析" },
     { id: "news", label: "新闻" },
     { id: "tools", label: "复盘" },
@@ -810,6 +860,7 @@ export function DailyDeskApp() {
                 [
                   ["primer", "研报前导课（小白经济学）"],
                   ["briefing", "今日双 AI 研报"],
+                  ["earnings", "财报精读（新手扫盲 + 进阶）"],
                   ["technical", "盘面技析（PA / ICT / 订单流）"],
                   ["news", "财经新闻库"],
                   ["tools", "复盘与工具"],
@@ -882,6 +933,16 @@ export function DailyDeskApp() {
             onRefresh={() => void fetchBriefings(false)}
             onNavigate={navigateTo}
           />
+        )}
+
+        {activeTab === "earnings" && (
+          <div className="mx-auto max-w-[1100px]">
+            <EarningsSection
+              reports={earningsReports}
+              loading={earningsLoading}
+              onRefresh={() => void fetchEarnings(false)}
+            />
+          </div>
         )}
 
         {activeTab === "technical" && (

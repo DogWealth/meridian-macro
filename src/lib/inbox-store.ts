@@ -141,6 +141,7 @@ export async function listInboxMessages(): Promise<InboxMessage[]> {
 }
 
 export interface AddMessageInput {
+  dedupeKey?: string;
   title: string;
   content: string;
   source?: string;
@@ -154,6 +155,11 @@ export async function addInboxMessage(
   input: AddMessageInput
 ): Promise<InboxMessage> {
   const existing = await readMessages();
+  if (input.dedupeKey) {
+    const dup = existing.find((m) => m.dedupeKey === input.dedupeKey);
+    if (dup) return dup;
+  }
+
   const priority: MessagePriority =
     input.priority === "urgent" || input.priority === "important"
       ? input.priority
@@ -161,6 +167,7 @@ export async function addInboxMessage(
 
   const message: InboxMessage = {
     id: `msg-${crypto.randomBytes(6).toString("hex")}`,
+    dedupeKey: input.dedupeKey?.trim() || undefined,
     title: input.title.trim().slice(0, 140),
     content: input.content.trim().slice(0, 4000),
     source: (input.source || "外部推送").trim().slice(0, 40),

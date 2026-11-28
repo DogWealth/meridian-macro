@@ -86,6 +86,7 @@ export function TechnicalSection({
     "continuation" | "rejection" | "range" | null
   >(null);
   const [userInvalidationNote, setUserInvalidationNote] = useState<string>("");
+  const [spotlightExpanded, setSpotlightExpanded] = useState<boolean>(true);
 
   const activeStudy = useMemo(() => {
     if (mtfStudies.length === 0) return null;
@@ -334,6 +335,142 @@ export function TechnicalSection({
       {/* ================= VIEW 1: MULTI-TIMEFRAME STUDY ================= */}
       {mainView === "mtf_study" && (
         <>
+          {/* Daily Dual-AI Multi-Timeframe Technical Spotlight */}
+          {briefing?.technicalSpotlight && (
+            <section className="rounded-[10px] border border-brand/40 bg-surface p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                    <span className="rounded bg-brand px-2 py-0.5 font-semibold text-on-brand">
+                      今日双 AI 盘面深度复盘特写 · {briefing.technicalSpotlight.editionDate}
+                    </span>
+                    <span className="font-numeric font-medium text-muted">
+                      {briefing.technicalSpotlight.name}（{briefing.technicalSpotlight.symbol}）·{" "}
+                      {briefing.technicalSpotlight.timeframe} · {briefing.technicalSpotlight.triggerLabel} @{" "}
+                      {formatPrice(briefing.technicalSpotlight.triggerPrice)}
+                    </span>
+                  </div>
+                  <h2 className="font-editorial text-[21px] font-bold leading-[1.35] text-ink sm:text-[24px]">
+                    {briefing.technicalSpotlight.headline}
+                  </h2>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const sp = briefing.technicalSpotlight!;
+                      setSelectedSymbol(sp.symbol);
+                      setSelectedTf(sp.timeframe);
+                    }}
+                    className="inline-flex h-9 items-center gap-1 rounded-[6px] bg-brand-wash px-3 text-[12.5px] font-semibold text-brand hover:bg-brand hover:text-on-brand transition"
+                  >
+                    切到该标的图谱
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSpotlightExpanded((v) => !v)}
+                    className="inline-flex h-9 items-center gap-1 rounded-[6px] border border-control bg-paper px-3 text-[12.5px] text-ink hover:bg-inset"
+                  >
+                    {spotlightExpanded ? "收起复盘" : "展开复盘"}
+                  </button>
+                </div>
+              </div>
+
+              {spotlightExpanded && (
+                <div className="space-y-4 border-t border-rule pt-4">
+                  <p className="text-[14.5px] leading-[1.7] text-ink">
+                    <strong className="text-brand">高周期背景定位：</strong>
+                    {briefing.technicalSpotlight.htfContext}
+                  </p>
+
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    {/* Gemini Side */}
+                    <div className="rounded-[8px] border-t-2 border-gemini bg-inset p-4 space-y-2.5">
+                      <div className="flex items-center justify-between text-[12px]">
+                        <span className="font-bold text-gemini">
+                          Gemini · 位置→触发拆解
+                        </span>
+                        <span className="text-muted">PA × ICT 路径</span>
+                      </div>
+                      <p className="text-[14.5px] font-semibold text-ink">
+                        {briefing.technicalSpotlight.geminiAnalysis.thesis}
+                      </p>
+                      <p className="text-[13.5px] leading-[1.68] text-ink">
+                        {briefing.technicalSpotlight.geminiAnalysis.locationToTrigger}
+                      </p>
+                      <div className="space-y-1 text-[12.5px] leading-[1.6] text-muted">
+                        <div>
+                          <strong className="text-brand">延续条件：</strong>
+                          {briefing.technicalSpotlight.geminiAnalysis.continuationCondition}
+                        </div>
+                        <div>
+                          <strong className="text-danger">拒绝条件：</strong>
+                          {briefing.technicalSpotlight.geminiAnalysis.rejectionCondition}
+                        </div>
+                        <div className="text-caution">
+                          <strong>失效界线：</strong>
+                          {briefing.technicalSpotlight.geminiAnalysis.invalidation}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* GPT Side */}
+                    <div className="rounded-[8px] border-t-2 border-gpt bg-inset p-4 space-y-2.5">
+                      <div className="flex items-center justify-between text-[12px]">
+                        <span className="font-bold text-gpt">
+                          GPT-6.2 Sol (Max) · 反证与排雷
+                        </span>
+                        <span className="text-muted">独立盲审视角</span>
+                      </div>
+                      <p className="text-[14.5px] font-semibold text-ink">
+                        {briefing.technicalSpotlight.gptReview.alternativeThesis}
+                      </p>
+                      <div className="space-y-1.5 text-[13px] leading-[1.65] text-ink">
+                        <div>
+                          <strong className="text-gpt">最强反证：</strong>
+                          {briefing.technicalSpotlight.gptReview.strongestCounterEvidence}
+                        </div>
+                        <div className="text-muted">
+                          <strong className="text-ink">缺失证据：</strong>
+                          {briefing.technicalSpotlight.gptReview.missingEvidence}
+                        </div>
+                        <div className="text-caution">
+                          <strong>失效界线：</strong>
+                          {briefing.technicalSpotlight.gptReview.invalidation}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Single Key Divergence */}
+                  <div className="rounded-[8px] border border-rule bg-paper p-4 text-[13.5px] leading-[1.68]">
+                    <div className="font-semibold text-brand">
+                      本期核心盘面分歧：{briefing.technicalSpotlight.keyDivergence.question}
+                    </div>
+                    <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-2">
+                      <div>
+                        <strong className="text-gemini">Gemini：</strong>
+                        {briefing.technicalSpotlight.keyDivergence.geminiSide}
+                      </div>
+                      <div>
+                        <strong className="text-gpt">GPT：</strong>
+                        {briefing.technicalSpotlight.keyDivergence.gptSide}
+                      </div>
+                    </div>
+                    <div className="mt-2 border-t border-rule pt-2 text-[13px] text-ink">
+                      <strong>决胜收盘验证：</strong>
+                      {briefing.technicalSpotlight.keyDivergence.decidingBarCondition}
+                    </div>
+                  </div>
+
+                  <div className="text-[12px] text-muted">
+                    订单流证据边界：{briefing.technicalSpotlight.orderflowRealityNote}
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
           {loading && mtfStudies.length === 0 ? (
             <div className="space-y-5">
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
