@@ -60,3 +60,17 @@ node scripts/collect-evidence.mjs
 node scripts/publish-briefing.mjs .data/packets/briefing-YYYY-MM-DD.json
 ```
 脚本会自动校验必填字段、句级 `[eN]` 引用与 `primerSectionId` 锚点。确认输出 `PUBLISHED_OK HTTP=201`（或 `200`）后，回读核对期号、修订号与教材审校状态，用简明中文汇报本期标题、配套教材章题目/审校状态、4 指数盘面结论与发布状态。
+
+---
+
+## 第 6 步：常设课程章持久化与可核验回访规则规范（v2.1 增量纪律）
+1. **常设经济学理论章永不随 120 期研报滚出丢失**：
+   - `POST /api/briefings` 发布成功后会自动将 `primerChapter` 按 `chapterKey` 同步归档到独立存储 `.data/curriculum-chapters.json`（对外暴露 `/api/curriculum`）。
+   - 撰写新期 `primerChapter` 前，优先检索 `.data/curriculum-chapters.json` 中已有的常设 `chapterKey` 与 6 大课程模块（`M1` 微观供需弹性 → `M2` 通胀与实际利率 → `M3` 央行准备金与信用创造 → `M4` 财政赤字与利率定价 → `M5` 国际收支与汇率传导 → `M6` 资产估值与周期错配），避免重复造轮子；新增理论章应尽量附带明确的「换素材迁移思考」「最强反例边界」与真实历史框架对照。
+2. **观察清单（`watchList`）必须可程序化或按官方原件核验**：
+   - 每次发布 `briefing` 时，`watchList` 会自动同步入库 `.data/track-record.json`（对外暴露 `/api/track-record`），并永久锁定原话（`hypothesis / premise / criterion / falsificationRule`）防止事后改口。
+   - 撰写 `watchList` 时必须明确写清：
+     - **触发前提**（例如：美国 CPI 同比相对上月放缓，而不是含糊的“通胀走弱”）；
+     - **观测指标与官方数据源**（例如：FRED `CPIAUCNS` + `DFII10`、中国国家统计局月度 CPI 公告、ICE BofA HY OAS 等，写清 `dataSource`）；
+     - **精确复查窗口（`dueDate`）与改判规则**，以便到期后按 `confirmed | falsified | premise_untriggered | insufficient_evidence` 严格归档并沉淀个人错题反思。
+3. **接口瘦身护栏**：列表/轻量检索场景优先使用 `GET /api/briefings?mode=summary`（裁剪 `candles` 与长正文），单期全文按需通过 `GET /api/briefings/[id]` 拉取，守护 2 GB Lightsail 内存安全。
