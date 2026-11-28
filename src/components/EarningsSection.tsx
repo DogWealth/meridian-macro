@@ -33,17 +33,19 @@ import {
 import { BeginnerFilingWalkthrough } from "./BeginnerFilingWalkthrough";
 import { ValuationLabPanel } from "./ValuationLabPanel";
 
-interface EarningsSectionProps {
-  reports: DailyEarningsReport[];
-  loading: boolean;
-  onRefresh: () => void;
-}
-
-type EarningsViewMode =
+export type EarningsViewMode =
   | "walkthrough"
   | "filing_library"
   | "daily_lesson"
   | "valuation";
+
+export interface EarningsSectionProps {
+  reports: DailyEarningsReport[];
+  loading: boolean;
+  onRefresh: () => void;
+  initialViewMode?: EarningsViewMode;
+}
+
 type LibrarySubView = "statements" | "trends";
 
 interface VerifyDeepLink {
@@ -66,8 +68,17 @@ export function EarningsSection({
   reports,
   loading,
   onRefresh,
+  initialViewMode,
 }: EarningsSectionProps) {
-  const [viewMode, setViewMode] = useState<EarningsViewMode>("walkthrough");
+  const [viewMode, setViewMode] = useState<EarningsViewMode>(
+    initialViewMode ?? "walkthrough"
+  );
+
+  useEffect(() => {
+    if (initialViewMode) {
+      setViewMode(initialViewMode);
+    }
+  }, [initialViewMode]);
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
   const [deepExpanded, setDeepExpanded] = useState<boolean>(true);
   const [quizChoice, setQuizChoice] = useState<number | null>(null);

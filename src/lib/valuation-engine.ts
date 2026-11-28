@@ -7,6 +7,7 @@ export type ValuationModelKind =
 
 export type CashFlowBasis = "standard_fcf" | "owner_fcf_ex_sbc";
 export type TerminalValueMode = "exit_multiple" | "perpetuity";
+export type FlowPeriodKind = "ttm_4q" | "annual_10k_fy" | "invalid";
 
 export interface ShareCountProvenance {
   tag: string;
@@ -15,10 +16,30 @@ export interface ShareCountProvenance {
   form: string;
 }
 
+export interface ConsecutiveTtmCheckResult {
+  valid: boolean;
+  gapsDays: number[];
+  estimatedCoverageDays: number | null;
+  reason: string | null;
+}
+
+export interface ResolvedCashResult {
+  totalCash: number | null;
+  cashTag: string | null;
+  shortTermInvestmentsUsed: number | null;
+  shortTermInvestmentsTag: string | null;
+  shortTermInvestmentsIncluded: boolean;
+  cashBasisNote: string;
+}
+
 export interface ValuationDirectFacts {
   latestPeriodEnd: string;
   latestFilingForm: string;
   latestFiledDate: string;
+  flowPeriodKind: FlowPeriodKind;
+  flowPeriodLabel: string;
+  flowPeriodValid: boolean;
+  flowFallbackNote: string | null;
   ttmQuarterCount: number;
   ttmRevenue: number | null;
   ttmNetIncome: number | null;
@@ -29,9 +50,13 @@ export interface ValuationDirectFacts {
   dilutedSharesSource: ShareCountProvenance | null;
   balanceSheetAsOf: string;
   cashAndEquivalents: number | null;
+  cashTag: string | null;
   shortTermInvestments: number | null;
+  shortTermInvestmentsTag: string | null;
+  cashBasisNote: string;
   shortTermDebt: number | null;
   longTermDebt: number | null;
+  debtTag: string | null;
   stockholdersEquity: number | null;
   historicalRevenueYoYPct: number | null;
   historicalFcfYoYPct: number | null;
@@ -70,11 +95,13 @@ export interface ValuationDerivedMetrics {
   netDebt: number | null;
   marketCap: number | null;
   enterpriseValue: number | null;
+  evAvailable: boolean;
+  evUnavailableReason: string | null;
   peTtm: number | null;
   pbRatio: number | null;
   roeTtmPct: number | null;
-  evToFcf: number | null;
-  evToOwnerFcf: number | null;
+  priceToFcf: number | null;
+  priceToOwnerFcf: number | null;
   fcfYieldPct: number | null;
   ownerFcfYieldPct: number | null;
   sbcPctOfFcf: number | null;
@@ -82,9 +109,9 @@ export interface ValuationDerivedMetrics {
 
 export interface ReverseDcfAssumptions {
   cashFlowBasis: CashFlowBasis;
-  discountRatePct: number;
+  discountRatePct: number; // Required Return on Equity (r_e)
   terminalMode: TerminalValueMode;
-  exitMultiple: number;
+  exitMultiple: number; // Year 5 Equity Exit P/FCF Multiple
   perpetualGrowthPct: number;
   assumedCagrPct: number;
   projectionYears?: number;
@@ -103,7 +130,6 @@ export interface ReverseDcfSolveResult {
 }
 
 export interface DcfValuationPoint {
-  impliedEnterpriseValue: number | null;
   impliedEquityValue: number | null;
   impliedSharePrice: number | null;
   marginOfSafetyPct: number | null;
@@ -129,6 +155,7 @@ export interface BankPbRoeResult {
   roeGapPct: number | null;
   costOfEquityPct: number;
   perpetualGrowthPct: number;
+  roeBasisNote: string;
   interpretation: string;
 }
 
@@ -138,6 +165,9 @@ export interface ValuationEvaluation {
   unverifiableReason: string | null;
   bankGateNote: string | null;
   derived: ValuationDerivedMetrics;
+  sbcAdjustedAvailable: boolean;
+  sbcUnavailableReason: string | null;
+  sbcAdjusted: ReverseDcfSolveResult | null;
   activeBaseFcf: number | null;
   reverseStandardFcf: ReverseDcfSolveResult | null;
   reverseOwnerFcfExSbc: ReverseDcfSolveResult | null;
@@ -200,7 +230,13 @@ export const COMPANY_RISK_MAP: Record<string, RiskFactorId[]> = {
   MSFT: ["us_tech", "high_duration_rates", "usd_assets", "ai_capex_cycle"],
   AAPL: ["us_tech", "usd_assets", "consumer_cycle"],
   META: ["us_tech", "high_duration_rates", "usd_assets", "ai_capex_cycle"],
-  AMZN: ["us_tech", "high_duration_rates", "usd_assets", "ai_capex_cycle", "consumer_cycle"],
+  AMZN: [
+    "us_tech",
+    "high_duration_rates",
+    "usd_assets",
+    "ai_capex_cycle",
+    "consumer_cycle",
+  ],
   GOOGL: ["us_tech", "usd_assets", "ai_capex_cycle"],
   TSLA: ["us_tech", "high_duration_rates", "usd_assets", "consumer_cycle"],
   COST: ["usd_assets", "consumer_cycle", "high_duration_rates"],
@@ -222,7 +258,9 @@ export function evaluatePortfolioOverlap(
   ticker: string,
   userSelectedFactors: RiskFactorId[]
 ): PortfolioOverlapAssessment {
-  const companyFactors = COMPANY_RISK_MAP[ticker.toUpperCase()] ?? ["usd_assets"];
+  const companyFactors = COMPANY_RISK_MAP[ticker.toUpperCase()] ?? [
+    "usd_assets",
+  ];
   const userSet = new Set(userSelectedFactors);
   const overlappingFactors = companyFactors.filter((f) => userSet.has(f));
 
@@ -276,61 +314,209 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+function daysBetweenDates(startIso: string, endIso: string): number {
+  const s = new Date(startIso).getTime();
+  const e = new Date(endIso).getTime();
+  if (Number.isNaN(s) || Number.isNaN(e)) return NaN;
+  return Math.round((e - s) / 86400000);
+}
+
 /**
- * Pure deterministic DCF Enterprise Value & Equity Value calculator.
- * Projects explicit FCF for N years (default 5) and applies either an Exit EV/FCF Multiple
- * or Gordon Growth Perpetuity at Year N.
+ * Strictly validates that 4 quarterly records are genuinely consecutive:
+ * - Each adjacent quarter-end gap is between 70 and 115 days (catches skipped quarters & duplicates)
+ * - Total 4-quarter covered span (3 gaps + 1st quarter ~91.25d) is between 330 and 395 days.
  */
-export function computeDcfValuation(params: {
-  baseFcf: number;
+export function validateConsecutiveFourQuarters(
+  quarters: Array<{ periodEnd: string }>
+): ConsecutiveTtmCheckResult {
+  if (quarters.length !== 4) {
+    return {
+      valid: false,
+      gapsDays: [],
+      estimatedCoverageDays: null,
+      reason: `仅找到 ${quarters.length} 个单季记录，不足 4 个连续季度构成 TTM。`,
+    };
+  }
+
+  const sorted = [...quarters].sort((a, b) =>
+    a.periodEnd.localeCompare(b.periodEnd)
+  );
+  const gapsDays: number[] = [];
+
+  for (let i = 0; i < 3; i++) {
+    const gap = daysBetweenDates(sorted[i].periodEnd, sorted[i + 1].periodEnd);
+    if (!Number.isFinite(gap)) {
+      return {
+        valid: false,
+        gapsDays,
+        estimatedCoverageDays: null,
+        reason: "单季截止日期格式无效，无法校验 TTM 连续性。",
+      };
+    }
+    gapsDays.push(gap);
+    if (gap < 70 || gap > 115) {
+      return {
+        valid: false,
+        gapsDays,
+        estimatedCoverageDays: null,
+        reason: `相邻季报间隔异常（${sorted[i].periodEnd} → ${sorted[i + 1].periodEnd} 相隔 ${gap} 天，允许区间 70~115 天），疑似缺季或重报，拒绝硬拼 TTM。`,
+      };
+    }
+  }
+
+  const endToEndDays = daysBetweenDates(
+    sorted[0].periodEnd,
+    sorted[3].periodEnd
+  );
+  // 4 consecutive quarters span 3 inter-quarter gaps plus the duration of the 1st quarter (~91.25 days)
+  const estimatedCoverageDays = Math.round(endToEndDays + 91.25);
+
+  if (estimatedCoverageDays < 330 || estimatedCoverageDays > 395) {
+    return {
+      valid: false,
+      gapsDays,
+      estimatedCoverageDays,
+      reason: `4 季覆盖总跨度约为 ${estimatedCoverageDays} 天（允许区间 330~395 天），无法构成有效 12 个月 TTM 口径。`,
+    };
+  }
+
+  return {
+    valid: true,
+    gapsDays,
+    estimatedCoverageDays,
+    reason: null,
+  };
+}
+
+/**
+ * Resolves total cash strictly without double-counting short-term investments.
+ * If CashCashEquivalentsAndShortTermInvestments is already selected, shortTermInvestments
+ * MUST NEVER be added again.
+ */
+export function resolveVerifiedCash(params: {
+  cashVal: number | null;
+  cashTag: string | null;
+  shortTermInvestmentsVal: number | null;
+  shortTermInvestmentsTag: string | null;
+}): ResolvedCashResult {
+  const {
+    cashVal,
+    cashTag,
+    shortTermInvestmentsVal,
+    shortTermInvestmentsTag,
+  } = params;
+
+  if (cashVal === null || !Number.isFinite(cashVal)) {
+    return {
+      totalCash: null,
+      cashTag: null,
+      shortTermInvestmentsUsed: null,
+      shortTermInvestmentsTag: null,
+      shortTermInvestmentsIncluded: false,
+      cashBasisNote: "未在 SEC XBRL 中核验到最新现金科目。",
+    };
+  }
+
+  const isCombinedTag =
+    cashTag === "CashCashEquivalentsAndShortTermInvestments";
+  if (isCombinedTag) {
+    return {
+      totalCash: cashVal,
+      cashTag,
+      shortTermInvestmentsUsed: null,
+      shortTermInvestmentsTag: null,
+      shortTermInvestmentsIncluded: false,
+      cashBasisNote:
+        "采用合并科目 us-gaap:CashCashEquivalentsAndShortTermInvestments（已包含短期投资，绝不重复叠加短投）。",
+    };
+  }
+
+  const isPureCashTag = cashTag === "CashAndCashEquivalentsAtCarryingValue";
+  if (
+    isPureCashTag &&
+    shortTermInvestmentsVal !== null &&
+    Number.isFinite(shortTermInvestmentsVal) &&
+    shortTermInvestmentsVal > 0
+  ) {
+    return {
+      totalCash: cashVal + shortTermInvestmentsVal,
+      cashTag,
+      shortTermInvestmentsUsed: shortTermInvestmentsVal,
+      shortTermInvestmentsTag,
+      shortTermInvestmentsIncluded: true,
+      cashBasisNote: `采用纯现金科目 us-gaap:${cashTag} + 同日短期投资 us-gaap:${
+        shortTermInvestmentsTag || "ShortTermInvestments"
+      }。`,
+    };
+  }
+
+  return {
+    totalCash: cashVal,
+    cashTag: cashTag || "CashAndCashEquivalentsAtCarryingValue",
+    shortTermInvestmentsUsed: null,
+    shortTermInvestmentsTag: null,
+    shortTermInvestmentsIncluded: false,
+    cashBasisNote: `仅采用纯现金科目 us-gaap:${
+      cashTag || "CashAndCashEquivalentsAtCarryingValue"
+    }（同报表日未检出可叠加短期投资标签）。`,
+  };
+}
+
+/**
+ * Pure deterministic Equity-Side (Levered FCF) DCF Calculator.
+ * US-GAAP CFO - CapEx already deducts cash interest paid, so it belongs to equity holders
+ * and MUST be discounted at Required Return on Equity (r_e) to produce Implied Equity Value
+ * (directly comparable to Market Cap, with NO EV / Net Debt mismatch).
+ */
+export function computeEquityDcfValuation(params: {
+  baseLeveredFcf: number;
   cagrPct: number;
-  discountRatePct: number;
+  requiredEquityReturnPct: number;
   terminalMode: TerminalValueMode;
-  exitMultiple: number;
+  exitMultiple: number; // Year 5 P/FCF exit multiple
   perpetualGrowthPct: number;
-  netDebt: number;
   dilutedShares: number;
   currentPrice: number | null;
   years?: number;
 }): DcfValuationPoint {
   const {
-    baseFcf,
+    baseLeveredFcf,
     cagrPct,
-    discountRatePct,
+    requiredEquityReturnPct,
     terminalMode,
     exitMultiple,
     perpetualGrowthPct,
-    netDebt,
     dilutedShares,
     currentPrice,
     years = 5,
   } = params;
 
-  if (!Number.isFinite(baseFcf) || baseFcf <= 0 || dilutedShares <= 0) {
+  if (
+    !Number.isFinite(baseLeveredFcf) ||
+    baseLeveredFcf <= 0 ||
+    dilutedShares <= 0
+  ) {
     return {
-      impliedEnterpriseValue: null,
       impliedEquityValue: null,
       impliedSharePrice: null,
       marginOfSafetyPct: null,
     };
   }
 
-  const r = discountRatePct / 100;
+  const re = requiredEquityReturnPct / 100;
   const g = cagrPct / 100;
   const gInf = perpetualGrowthPct / 100;
 
-  if (r <= 0) {
+  if (re <= 0) {
     return {
-      impliedEnterpriseValue: null,
       impliedEquityValue: null,
       impliedSharePrice: null,
       marginOfSafetyPct: null,
     };
   }
 
-  if (terminalMode === "perpetuity" && r <= gInf + 0.005) {
+  if (terminalMode === "perpetuity" && re <= gInf + 0.005) {
     return {
-      impliedEnterpriseValue: null,
       impliedEquityValue: null,
       impliedSharePrice: null,
       marginOfSafetyPct: null,
@@ -338,20 +524,19 @@ export function computeDcfValuation(params: {
   }
 
   let pvExplicit = 0;
-  let fcfT = baseFcf;
+  let fcfT = baseLeveredFcf;
   for (let t = 1; t <= years; t++) {
     fcfT = fcfT * (1 + g);
-    pvExplicit += fcfT / Math.pow(1 + r, t);
+    pvExplicit += fcfT / Math.pow(1 + re, t);
   }
 
-  const terminalValue =
+  const terminalEquityValue =
     terminalMode === "exit_multiple"
       ? fcfT * exitMultiple
-      : (fcfT * (1 + gInf)) / (r - gInf);
+      : (fcfT * (1 + gInf)) / (re - gInf);
 
-  const pvTerminal = terminalValue / Math.pow(1 + r, years);
-  const impliedEnterpriseValue = pvExplicit + pvTerminal;
-  const impliedEquityValue = impliedEnterpriseValue - netDebt;
+  const pvTerminal = terminalEquityValue / Math.pow(1 + re, years);
+  const impliedEquityValue = pvExplicit + pvTerminal;
   const impliedSharePrice =
     impliedEquityValue > 0 ? impliedEquityValue / dilutedShares : 0;
 
@@ -361,7 +546,6 @@ export function computeDcfValuation(params: {
       : null;
 
   return {
-    impliedEnterpriseValue,
     impliedEquityValue,
     impliedSharePrice: round2(impliedSharePrice),
     marginOfSafetyPct,
@@ -369,102 +553,101 @@ export function computeDcfValuation(params: {
 }
 
 /**
- * Pure deterministic bisection solver for Reverse DCF.
- * Given target EV and base TTM FCF, solves for the implied 5-year FCF CAGR (%)
- * that makes DCF EV equal target EV.
+ * Pure deterministic bisection solver for Equity-Side Reverse DCF.
+ * Matches Levered FCF (CFO - CapEx, or FCF - SBC) directly against Market Cap
+ * using Required Return on Equity (r_e).
  */
 export function solveImpliedFiveYearCagr(params: {
-  targetEv: number;
-  baseFcf: number;
-  discountRatePct: number;
+  targetMarketCap: number;
+  baseLeveredFcf: number;
+  requiredEquityReturnPct: number;
   terminalMode: TerminalValueMode;
   exitMultiple: number;
   perpetualGrowthPct: number;
   years?: number;
 }): ReverseDcfSolveResult {
   const {
-    targetEv,
-    baseFcf,
-    discountRatePct,
+    targetMarketCap,
+    baseLeveredFcf,
+    requiredEquityReturnPct,
     terminalMode,
     exitMultiple,
     perpetualGrowthPct,
     years = 5,
   } = params;
 
-  if (!Number.isFinite(targetEv) || targetEv <= 0) {
+  if (!Number.isFinite(targetMarketCap) || targetMarketCap <= 0) {
     return {
       solved: false,
       impliedCagrPct: null,
       boundHit: "invalid_base",
-      note: "目标企业价值（EV）无效，无法执行反向 DCF 求解。",
+      note: "目标总市值（Market Cap）无效，无法执行股权侧反向 DCF 求解。",
     };
   }
-  if (!Number.isFinite(baseFcf) || baseFcf <= 0) {
+  if (!Number.isFinite(baseLeveredFcf) || baseLeveredFcf <= 0) {
     return {
       solved: false,
       impliedCagrPct: null,
       boundHit: "invalid_base",
-      note: "所选口径的过去 12 个月自由现金流 ≤ 0，无法用正现金流复利模型反推增速（请切换标准 FCF 或先核查资本开支/亏损原因）。",
+      note: "所选口径的股权自由现金流（Levered FCF）≤ 0，无法用正现金流复利模型反推增速（请先核查资本开支/亏损原因）。",
     };
   }
   if (
     terminalMode === "perpetuity" &&
-    discountRatePct <= perpetualGrowthPct + 0.5
+    requiredEquityReturnPct <= perpetualGrowthPct + 0.5
   ) {
     return {
       solved: false,
       impliedCagrPct: null,
       boundHit: "invalid_discount",
-      note: "永续增长模式下，要求回报率（折现率）必须至少高于永续增长率 0.5 个百分点。",
+      note: "永续增长模式下，股权要求回报率（r_e）必须至少高于永续增长率 0.5 个百分点。",
     };
   }
 
-  const evalEv = (cagrPct: number): number => {
-    const res = computeDcfValuation({
-      baseFcf,
+  const evalEquity = (cagrPct: number): number => {
+    const res = computeEquityDcfValuation({
+      baseLeveredFcf,
       cagrPct,
-      discountRatePct,
+      requiredEquityReturnPct,
       terminalMode,
       exitMultiple,
       perpetualGrowthPct,
-      netDebt: 0,
       dilutedShares: 1,
       currentPrice: null,
       years,
     });
-    return res.impliedEnterpriseValue ?? NaN;
+    return res.impliedEquityValue ?? NaN;
   };
 
   const minCagr = -40;
   const maxCagr = 120;
-  const evAtMin = evalEv(minCagr);
-  const evAtMax = evalEv(maxCagr);
+  const eqAtMin = evalEquity(minCagr);
+  const eqAtMax = evalEquity(maxCagr);
 
-  if (!Number.isFinite(evAtMin) || !Number.isFinite(evAtMax)) {
+  if (!Number.isFinite(eqAtMin) || !Number.isFinite(eqAtMax)) {
     return {
       solved: false,
       impliedCagrPct: null,
       boundHit: "invalid_base",
-      note: "参数超出可求解域，请调整折现率或终值参数。",
+      note: "参数超出可求解域，请调整股权要求回报率或终值参数。",
     };
   }
 
-  if (targetEv < evAtMin) {
+  if (targetMarketCap < eqAtMin) {
     return {
       solved: false,
       impliedCagrPct: minCagr,
       boundHit: "below_min",
-      note: "当前估值极低，甚至隐含未来 5 年现金流年化下滑超过 -40%（低于求解下限）。",
+      note: "当前总市值隐含未来 5 年股权自由现金流年化下滑超过 -40%（低于求解下限）。",
     };
   }
 
-  if (targetEv > evAtMax) {
+  if (targetMarketCap > eqAtMax) {
     return {
       solved: false,
       impliedCagrPct: maxCagr,
       boundHit: "above_max",
-      note: "当前价格隐含的 5 年自由现金流年化复合增速已超过 +120%（通常意味着当期 CapEx 激增压低了基期 FCF，或市场计入了极高远期预期）。",
+      note: "当前总市值隐含的 5 年股权自由现金流年化增速已超过 +120%（通常意味着当期 CapEx 激增压低了基期 FCF，或市场计入了极高远期预期）。",
     };
   }
 
@@ -472,8 +655,8 @@ export function solveImpliedFiveYearCagr(params: {
   let hi = maxCagr;
   for (let i = 0; i < 80; i++) {
     const mid = (lo + hi) / 2;
-    const evMid = evalEv(mid);
-    if (evMid < targetEv) {
+    const eqMid = evalEquity(mid);
+    if (eqMid < targetMarketCap) {
       lo = mid;
     } else {
       hi = mid;
@@ -485,18 +668,23 @@ export function solveImpliedFiveYearCagr(params: {
     solved: true,
     impliedCagrPct: implied,
     boundHit: null,
-    note: `在要求回报率 ${discountRatePct.toFixed(1)}% 与${
+    note: `以股权自由现金流（Levered FCF）直接匹配当前总市值：在股权要求回报率 r_e = ${requiredEquityReturnPct.toFixed(
+      1
+    )}% 与${
       terminalMode === "exit_multiple"
-        ? `第 5 年 ${exitMultiple.toFixed(0)}× 退出倍数`
+        ? `第 5 年 ${exitMultiple.toFixed(0)}× 退出市现率（P/FCF）`
         : `${perpetualGrowthPct.toFixed(1)}% 永续增长率`
-    }假设下，当前价格隐含未来 5 年该口径现金流需维持年化 ${implied >= 0 ? "+" : ""}${implied.toFixed(1)}% 复合增速。`,
+    }假设下，当前市值隐含未来 5 年该口径现金流需维持年化 ${
+      implied >= 0 ? "+" : ""
+    }${implied.toFixed(1)}% 复合增速。`,
   };
 }
 
 /**
  * Bank Valuation Gate: P/B vs Sustainable ROE identity.
- * Gordon Growth for financials: P/B = (ROE - g) / (ke - g)
- * => Implied ROE = g + (P/B) * (ke - g)
+ * Explicitly discloses that TTM Net Income / Ending Stockholders' Equity is a
+ * teaching approximation, whereas formal bank valuation uses Net Income Available to Common
+ * divided by Average Common Equity (excluding Preferred Stock).
  */
 export function computeBankPbRoeImplied(params: {
   marketCap: number | null;
@@ -512,6 +700,9 @@ export function computeBankPbRoeImplied(params: {
     costOfEquityPct,
     perpetualGrowthPct,
   } = params;
+
+  const roeBasisNote =
+    "口径说明：此处展示的为「期末股东权益近似 ROE（教学参考）」（近 12 个月净利润 ÷ 期末总股东权益）。正式银行估值应使用「归属普通股股东净利润 ÷ 期初期末平均普通股权益（排除优先股，即 ROAE / ROTCE）」。";
 
   const actualPb =
     marketCap && stockholdersEquity && stockholdersEquity > 0
@@ -531,6 +722,7 @@ export function computeBankPbRoeImplied(params: {
       roeGapPct: null,
       costOfEquityPct,
       perpetualGrowthPct,
+      roeBasisNote,
       interpretation:
         "缺少核验后的股东权益或股权要求回报率不高于永续增速，暂无法计算 P/B 隐含 ROE。",
     };
@@ -545,11 +737,11 @@ export function computeBankPbRoeImplied(params: {
   const interpretation =
     roeGapPct !== null
       ? roeGapPct > 1
-        ? `当前 ${actualPb.toFixed(2)}× 市净率（P/B）隐含市场要求该行长期维持约 ${impliedRoe.toFixed(1)}% 的 ROE，高于其过去 12 个月实际 ROE（${actualRoePct?.toFixed(1)}%）约 +${roeGapPct.toFixed(1)} 个百分点，说明当前价格计入了较高的盈利韧性或资本回报溢价。`
+        ? `当前 ${actualPb.toFixed(2)}× 市净率（P/B）隐含市场要求该行长期维持约 ${impliedRoe.toFixed(1)}% 的可持续 ROE，高于期末近似 ROE（${actualRoePct?.toFixed(1)}%）约 +${roeGapPct.toFixed(1)} 个百分点，说明价格计入了较高的盈利韧性或资本回报溢价。`
         : roeGapPct < -1
-        ? `当前 ${actualPb.toFixed(2)}× 市净率（P/B）隐含的长期 ROE 要求约 ${impliedRoe.toFixed(1)}%，低于其过去 12 个月实际 ROE（${actualRoePct?.toFixed(1)}%），说明市场正在对未来净息差回落或信贷周期拨备上升计入折价。`
-        : `当前 ${actualPb.toFixed(2)}× 市净率（P/B）隐含的长期 ROE 要求（${impliedRoe.toFixed(1)}%）与过去 12 个月实际 ROE（${actualRoePct?.toFixed(1)}%）基本匹配，定价接近中性均衡区间。`
-      : `当前 ${actualPb.toFixed(2)}× 市净率（P/B）在股权成本 ${costOfEquityPct.toFixed(1)}% 与永续增速 ${perpetualGrowthPct.toFixed(1)}% 下，隐含长期可持续 ROE 约为 ${impliedRoe.toFixed(1)}%。`;
+        ? `当前 ${actualPb.toFixed(2)}× 市净率（P/B）隐含的长期可持续 ROE 要求约 ${impliedRoe.toFixed(1)}%，低于期末近似 ROE（${actualRoePct?.toFixed(1)}%），说明市场正在对未来净息差回落或信贷周期拨备上升计入折价。`
+        : `当前 ${actualPb.toFixed(2)}× 市净率（P/B）隐含的长期 ROE 要求（${impliedRoe.toFixed(1)}%）与期末近似 ROE（${actualRoePct?.toFixed(1)}%）基本匹配，定价接近中性均衡区间。`
+      : `当前 ${actualPb.toFixed(2)}× 市净率（P/B）在股权要求回报率 ${costOfEquityPct.toFixed(1)}% 与永续增速 ${perpetualGrowthPct.toFixed(1)}% 下，隐含长期可持续 ROE 约为 ${impliedRoe.toFixed(1)}%。`;
 
   return {
     actualPb,
@@ -558,25 +750,25 @@ export function computeBankPbRoeImplied(params: {
     roeGapPct,
     costOfEquityPct,
     perpetualGrowthPct,
+    roeBasisNote,
     interpretation,
   };
 }
 
 export function buildSensitivityMatrix(params: {
-  baseFcf: number;
-  netDebt: number;
+  baseLeveredFcf: number;
   dilutedShares: number;
   currentPrice: number | null;
-  discountRatePct: number;
+  requiredEquityReturnPct: number;
   assumedCagrPct: number;
   terminalMode: TerminalValueMode;
   exitMultiple: number;
   perpetualGrowthPct: number;
 }): SensitivityMatrix {
   const rowDiscountRates = [
-    round1(Math.max(5, params.discountRatePct - 1.5)),
-    round1(params.discountRatePct),
-    round1(params.discountRatePct + 1.5),
+    round1(Math.max(5, params.requiredEquityReturnPct - 1.5)),
+    round1(params.requiredEquityReturnPct),
+    round1(params.requiredEquityReturnPct + 1.5),
   ];
   const colCagrRates = [
     round1(params.assumedCagrPct - 5),
@@ -584,22 +776,21 @@ export function buildSensitivityMatrix(params: {
     round1(params.assumedCagrPct + 5),
   ];
 
-  const cells: SensitivityMatrixCell[][] = rowDiscountRates.map((r) =>
+  const cells: SensitivityMatrixCell[][] = rowDiscountRates.map((re) =>
     colCagrRates.map((g) => {
-      const pt = computeDcfValuation({
-        baseFcf: params.baseFcf,
+      const pt = computeEquityDcfValuation({
+        baseLeveredFcf: params.baseLeveredFcf,
         cagrPct: g,
-        discountRatePct: r,
+        requiredEquityReturnPct: re,
         terminalMode: params.terminalMode,
         exitMultiple: params.exitMultiple,
         perpetualGrowthPct: params.perpetualGrowthPct,
-        netDebt: params.netDebt,
         dilutedShares: params.dilutedShares,
         currentPrice: params.currentPrice,
         years: 5,
       });
       return {
-        discountRatePct: r,
+        discountRatePct: re,
         cagrPct: g,
         impliedSharePrice: pt.impliedSharePrice,
         marginOfSafetyPct: pt.marginOfSafetyPct,
@@ -626,10 +817,14 @@ export function computeDerivedMetrics(
       ? ttmStandardFcf - f.ttmSbc
       : null;
 
-  const totalCash =
-    f.cashAndEquivalents !== null
-      ? f.cashAndEquivalents + (f.shortTermInvestments ?? 0)
-      : null;
+  // Strictly avoid double-counting short-term investments if cashTag is already combined
+  const cashResolved = resolveVerifiedCash({
+    cashVal: f.cashAndEquivalents,
+    cashTag: f.cashTag,
+    shortTermInvestmentsVal: f.shortTermInvestments,
+    shortTermInvestmentsTag: f.shortTermInvestmentsTag,
+  });
+  const totalCash = cashResolved.totalCash;
 
   const totalDebt =
     f.longTermDebt !== null || f.shortTermDebt !== null
@@ -647,8 +842,17 @@ export function computeDerivedMetrics(
       ? price * f.dilutedShares
       : null;
 
-  const enterpriseValue =
-    marketCap !== null && netDebt !== null ? marketCap + netDebt : marketCap;
+  // Strict EV gate: ONLY compute EV when Market Cap, Total Cash, AND Total Debt are ALL verified!
+  // NEVER silently fall back to Market Cap when netDebt is missing.
+  const evAvailable = marketCap !== null && netDebt !== null;
+  const enterpriseValue = evAvailable ? marketCap + netDebt : null;
+  const evUnavailableReason = evAvailable
+    ? null
+    : marketCap === null
+    ? "缺少有效市值，暂无法计算企业价值 EV。"
+    : totalDebt === null
+    ? "债务口径缺失，暂不估算 EV（绝不用市值静默冒充 EV）。"
+    : "现金口径缺失，暂不估算 EV（绝不用市值静默冒充 EV）。";
 
   const peTtm =
     marketCap !== null && f.ttmNetIncome !== null && f.ttmNetIncome > 0
@@ -669,16 +873,14 @@ export function computeDerivedMetrics(
       ? round1((f.ttmNetIncome / f.stockholdersEquity) * 100)
       : null;
 
-  const evToFcf =
-    enterpriseValue !== null && ttmStandardFcf !== null && ttmStandardFcf > 0
-      ? round1(enterpriseValue / ttmStandardFcf)
+  const priceToFcf =
+    marketCap !== null && ttmStandardFcf !== null && ttmStandardFcf > 0
+      ? round1(marketCap / ttmStandardFcf)
       : null;
 
-  const evToOwnerFcf =
-    enterpriseValue !== null &&
-    ttmOwnerFcfExSbc !== null &&
-    ttmOwnerFcfExSbc > 0
-      ? round1(enterpriseValue / ttmOwnerFcfExSbc)
+  const priceToOwnerFcf =
+    marketCap !== null && ttmOwnerFcfExSbc !== null && ttmOwnerFcfExSbc > 0
+      ? round1(marketCap / ttmOwnerFcfExSbc)
       : null;
 
   const fcfYieldPct =
@@ -704,11 +906,13 @@ export function computeDerivedMetrics(
     netDebt,
     marketCap,
     enterpriseValue,
+    evAvailable,
+    evUnavailableReason,
     peTtm,
     pbRatio,
     roeTtmPct,
-    evToFcf,
-    evToOwnerFcf,
+    priceToFcf,
+    priceToOwnerFcf,
     fcfYieldPct,
     ownerFcfYieldPct,
     sbcPctOfFcf,
@@ -716,7 +920,7 @@ export function computeDerivedMetrics(
 }
 
 /**
- * Master Gatekeeper + Deterministic Reverse Valuation Evaluator.
+ * Master Gatekeeper + Deterministic Equity-Side Reverse Valuation Evaluator.
  */
 export function evaluateValuation(
   inputs: ValuationRawInputs,
@@ -725,6 +929,12 @@ export function evaluateValuation(
   const derived = computeDerivedMetrics(inputs);
   const f = inputs.directFacts;
   const isBank = inputs.businessModel === "银行与金融";
+
+  const sbcAdjustedAvailable =
+    f.ttmSbc !== null && derived.ttmOwnerFcfExSbc !== null;
+  const sbcUnavailableReason = sbcAdjustedAvailable
+    ? null
+    : "该标的未在 SEC XBRL 披露完整可核验的股权激励（SBC）口径，已禁用「扣 SBC 后」测算，绝不静默回退为标准 FCF。";
 
   // Gate 1: Currency match check
   if (
@@ -737,6 +947,9 @@ export function evaluateValuation(
       unverifiableReason: `报价币种（${inputs.quote.priceCurrency}）与 SEC 财报币种（${inputs.currency}）不一致，口径未核验前拒绝计算市值与估值。`,
       bankGateNote: null,
       derived,
+      sbcAdjustedAvailable: false,
+      sbcUnavailableReason,
+      sbcAdjusted: null,
       activeBaseFcf: null,
       reverseStandardFcf: null,
       reverseOwnerFcfExSbc: null,
@@ -754,9 +967,12 @@ export function evaluateValuation(
       modelKind: "unverifiable",
       verifiable: false,
       unverifiableReason:
-        "未在 SEC 官方 XBRL 中核验到最新稀释股本，无法可靠换算总市值与企业价值（EV）。",
+        "未在 SEC 官方 XBRL 中核验到最新稀释股本，无法可靠换算股权总市值。",
       bankGateNote: null,
       derived,
+      sbcAdjustedAvailable: false,
+      sbcUnavailableReason,
+      sbcAdjusted: null,
       activeBaseFcf: null,
       reverseStandardFcf: null,
       reverseOwnerFcfExSbc: null,
@@ -776,9 +992,12 @@ export function evaluateValuation(
       unverifiableReason:
         "未能拉取到可核验的实时市场报价（Yahoo Finance 临时超时或不可用），你可以在下方输入“手动演练股价”继续课堂测算。",
       bankGateNote: isBank
-        ? "银行股严禁套用工业企业自由现金流（FCF）反向 DCF，输入演练价后将自动切换为市净率（P/B）与 ROE 隐含关系模型。"
+        ? "银行股严禁套用工业企业自由现金流（FCF）反向 DCF，输入演练价后将自动切换为市净率（P/B）与期末近似 ROE 教学模型。"
         : null,
       derived,
+      sbcAdjustedAvailable: false,
+      sbcUnavailableReason,
+      sbcAdjusted: null,
       activeBaseFcf: null,
       reverseStandardFcf: null,
       reverseOwnerFcfExSbc: null,
@@ -799,16 +1018,24 @@ export function evaluateValuation(
       costOfEquityPct: assumptions.discountRatePct,
       perpetualGrowthPct: assumptions.perpetualGrowthPct,
     });
-    const verifiable = bankPbRoe.actualPb !== null && bankPbRoe.impliedSustainableRoePct !== null;
+    const verifiable =
+      bankPbRoe.actualPb !== null &&
+      bankPbRoe.impliedSustainableRoePct !== null &&
+      f.flowPeriodValid;
     return {
       modelKind: "bank_pb_roe",
       verifiable,
       unverifiableReason: verifiable
         ? null
+        : !f.flowPeriodValid
+        ? f.flowFallbackNote || "缺少连续 4 季 TTM 或完整 10-K 年报利润口径。"
         : "缺少可核验的股东权益数据或要求回报率设置过低，暂无法完成银行 P/B × ROE 隐含反推。",
       bankGateNote:
-        "银行的存款与贷款本身就是“经营库存与原材料”，经营现金流会随客户存取款与放贷规模剧烈摆动，因此**严禁对银行股套用工业企业的自由现金流（FCF）反向 DCF**。本实验室对金融股自动切换为「市净率 P/B = (ROE − g) / (Ke − g)」反向推导：直接看当前市净率隐含了多高的长期可持续 ROE。",
+        "银行的存款与贷款本身就是“经营库存与原材料”，经营现金流会随存取款与放贷规模剧烈摆动，因此严禁对银行股套用工业企业 FCF 反向 DCF。本实验室对银行股采用「市净率 P/B = (ROE − g) / (Ke − g)」反向推导（注：此处采用期末股东权益近似 ROE 作为教学参考；正式银行估值应采用归属普通股股东净利润 ÷ 期初期末平均普通股权益，剔除优先股）。",
       derived,
+      sbcAdjustedAvailable: false,
+      sbcUnavailableReason: "银行股采用 P/B × ROE 模型，不适用 FCF − SBC 口径。",
+      sbcAdjusted: null,
       activeBaseFcf: null,
       reverseStandardFcf: null,
       reverseOwnerFcfExSbc: null,
@@ -820,14 +1047,19 @@ export function evaluateValuation(
     };
   }
 
-  // Gate 5: Require 4 quarters for valid TTM FCF
-  if (f.ttmQuarterCount < 4 || derived.enterpriseValue === null) {
+  // Gate 5: Strict flow period validity (consecutive 4Q TTM or verified 10-K FY)
+  if (!f.flowPeriodValid || derived.marketCap === null) {
     return {
       modelKind: "unverifiable",
       verifiable: false,
-      unverifiableReason: `当前仅拉取到 ${f.ttmQuarterCount} 个完整单季流量数据（需满 4 季构成 TTM 年化口径），拒绝用残缺季度强算反向 DCF。`,
+      unverifiableReason:
+        f.flowFallbackNote ||
+        "最近 4 条单季数据不连续且未核验到最新完整 10-K 年报，拒绝拼凑 TTM 强算反向 DCF。",
       bankGateNote: null,
       derived,
+      sbcAdjustedAvailable: false,
+      sbcUnavailableReason,
+      sbcAdjusted: null,
       activeBaseFcf: null,
       reverseStandardFcf: null,
       reverseOwnerFcfExSbc: null,
@@ -839,13 +1071,15 @@ export function evaluateValuation(
     };
   }
 
-  const targetEv = derived.enterpriseValue;
+  // Equity-side Reverse DCF: match Levered FCF strictly against Market Cap with Required Return on Equity (r_e)
+  const targetMarketCap = derived.marketCap;
+
   const reverseStandardFcf =
     derived.ttmStandardFcf !== null
       ? solveImpliedFiveYearCagr({
-          targetEv,
-          baseFcf: derived.ttmStandardFcf,
-          discountRatePct: assumptions.discountRatePct,
+          targetMarketCap,
+          baseLeveredFcf: derived.ttmStandardFcf,
+          requiredEquityReturnPct: assumptions.discountRatePct,
           terminalMode: assumptions.terminalMode,
           exitMultiple: assumptions.exitMultiple,
           perpetualGrowthPct: assumptions.perpetualGrowthPct,
@@ -853,20 +1087,21 @@ export function evaluateValuation(
         })
       : null;
 
-  const reverseOwnerFcfExSbc =
-    derived.ttmOwnerFcfExSbc !== null
-      ? solveImpliedFiveYearCagr({
-          targetEv,
-          baseFcf: derived.ttmOwnerFcfExSbc,
-          discountRatePct: assumptions.discountRatePct,
-          terminalMode: assumptions.terminalMode,
-          exitMultiple: assumptions.exitMultiple,
-          perpetualGrowthPct: assumptions.perpetualGrowthPct,
-          years: assumptions.projectionYears ?? 5,
-        })
-      : null;
+  // NEVER compute or fabricate sbcAdjusted when SBC is missing!
+  const reverseOwnerFcfExSbc = sbcAdjustedAvailable
+    ? solveImpliedFiveYearCagr({
+        targetMarketCap,
+        baseLeveredFcf: derived.ttmOwnerFcfExSbc!,
+        requiredEquityReturnPct: assumptions.discountRatePct,
+        terminalMode: assumptions.terminalMode,
+        exitMultiple: assumptions.exitMultiple,
+        perpetualGrowthPct: assumptions.perpetualGrowthPct,
+        years: assumptions.projectionYears ?? 5,
+      })
+    : null;
 
   const sbcCagrJumpPct =
+    sbcAdjustedAvailable &&
     reverseStandardFcf?.solved &&
     reverseOwnerFcfExSbc?.solved &&
     reverseStandardFcf.impliedCagrPct !== null &&
@@ -877,28 +1112,30 @@ export function evaluateValuation(
         )
       : null;
 
+  // NEVER silently fall back to standard_fcf when caller explicitly selected owner_fcf_ex_sbc but SBC is missing!
   const activeBaseFcf =
-    assumptions.cashFlowBasis === "owner_fcf_ex_sbc" &&
-    derived.ttmOwnerFcfExSbc !== null
-      ? derived.ttmOwnerFcfExSbc
+    assumptions.cashFlowBasis === "owner_fcf_ex_sbc"
+      ? sbcAdjustedAvailable
+        ? derived.ttmOwnerFcfExSbc
+        : null
       : derived.ttmStandardFcf;
 
   const activeReverse =
-    assumptions.cashFlowBasis === "owner_fcf_ex_sbc" &&
-    reverseOwnerFcfExSbc !== null
-      ? reverseOwnerFcfExSbc
+    assumptions.cashFlowBasis === "owner_fcf_ex_sbc"
+      ? sbcAdjustedAvailable
+        ? reverseOwnerFcfExSbc
+        : null
       : reverseStandardFcf;
 
   const singleVarPoint =
     activeBaseFcf !== null && activeBaseFcf > 0
-      ? computeDcfValuation({
-          baseFcf: activeBaseFcf,
+      ? computeEquityDcfValuation({
+          baseLeveredFcf: activeBaseFcf,
           cagrPct: assumptions.assumedCagrPct,
-          discountRatePct: assumptions.discountRatePct,
+          requiredEquityReturnPct: assumptions.discountRatePct,
           terminalMode: assumptions.terminalMode,
           exitMultiple: assumptions.exitMultiple,
           perpetualGrowthPct: assumptions.perpetualGrowthPct,
-          netDebt: derived.netDebt ?? 0,
           dilutedShares: f.dilutedShares,
           currentPrice: inputs.quote.price,
           years: assumptions.projectionYears ?? 5,
@@ -908,11 +1145,10 @@ export function evaluateValuation(
   const sensitivityMatrix =
     activeBaseFcf !== null && activeBaseFcf > 0
       ? buildSensitivityMatrix({
-          baseFcf: activeBaseFcf,
-          netDebt: derived.netDebt ?? 0,
+          baseLeveredFcf: activeBaseFcf,
           dilutedShares: f.dilutedShares,
           currentPrice: inputs.quote.price,
-          discountRatePct: assumptions.discountRatePct,
+          requiredEquityReturnPct: assumptions.discountRatePct,
           assumedCagrPct: assumptions.assumedCagrPct,
           terminalMode: assumptions.terminalMode,
           exitMultiple: assumptions.exitMultiple,
@@ -926,6 +1162,9 @@ export function evaluateValuation(
     unverifiableReason: null,
     bankGateNote: null,
     derived,
+    sbcAdjustedAvailable,
+    sbcUnavailableReason,
+    sbcAdjusted: reverseOwnerFcfExSbc,
     activeBaseFcf,
     reverseStandardFcf,
     reverseOwnerFcfExSbc,

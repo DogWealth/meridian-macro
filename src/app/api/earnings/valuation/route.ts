@@ -2,10 +2,13 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import { SAMPLE_COMPANIES, fetchSecCompanySnapshot } from "@/lib/sec-edgar";
-import type {
-  ShareCountProvenance,
-  ValuationQuoteSnapshot,
-  ValuationRawInputs,
+import {
+  resolveVerifiedCash,
+  validateConsecutiveFourQuarters,
+  type FlowPeriodKind,
+  type ShareCountProvenance,
+  type ValuationQuoteSnapshot,
+  type ValuationRawInputs,
 } from "@/lib/valuation-engine";
 
 export const dynamic = "force-dynamic";
@@ -20,21 +23,41 @@ const YAHOO_HEADERS = {
   Accept: "application/json",
 };
 
-const CACHE_DIR = path.join(process.cwd(), ".data", "valuation-cache");
+const CACHE_DIR = path.join(process.cwd(), ".data", "valuation-cache-v2");
 const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes short-term cache
 
 interface RawSecFactItem {
+  start?: string;
   end?: string;
   filed?: string;
   form?: string;
   val?: number;
 }
 
+interface Annual10KFallback {
+  periodEnd: string;
+  filedDate: string;
+  revenue: number | null;
+  netIncome: number | null;
+  operatingCashFlow: number | null;
+  capex: number | null;
+  sbc: number | null;
+}
+
 interface SecExtraFacts {
   dilutedShares: number | null;
   dilutedSharesSource: ShareCountProvenance | null;
   shortTermInvestments: number | null;
+  shortTermInvestmentsTag: string | null;
   shortTermDebt: number | null;
+  annual10K: Annual10KFallback | null;
+}
+
+function daysBetween(start: string, end: string): number {
+  const s = new Date(start).getTime();
+  const e = new Date(end).getTime();
+  if (Number.isNaN(s) || Number.isNaN(e)) return 0;
+  return Math.round((e - s) / 86400000);
 }
 
 function getLatestFact(
@@ -84,9 +107,45 @@ function getLatestFact(
   return best;
 }
 
+function getLatestAnnualFlow(
+  gaap: Record<string, { units?: Record<string, RawSecFactItem[]> }>,
+  tags: string[],
+  exactEndDate?: string
+): { end: string; filed: string; val: number } | null {
+  let best: { end: string; filed: string; val: number } | null = null;
+  for (const tag of tags) {
+    const arr = gaap[tag]?.units?.USD;
+    if (!Array.isArray(arr)) continue;
+    for (const item of arr) {
+      if (
+        !item ||
+        !item.start ||
+        !item.end ||
+        typeof item.val !== "number" ||
+        item.form !== "10-K"
+      ) {
+        continue;
+      }
+      const span = daysBetween(item.start, item.end);
+      if (span < 335 || span > 390) continue;
+      if (exactEndDate && item.end !== exactEndDate) continue;
+
+      if (
+        !best ||
+        item.end > best.end ||
+        (item.end === best.end && (item.filed || "") > best.filed)
+      ) {
+        best = { end: item.end, filed: item.filed || "", val: item.val };
+      }
+    }
+  }
+  return best;
+}
+
 async function fetchSecExtraFacts(
   cik: string,
-  balanceSheetAsOf: string
+  balanceSheetAsOf: string,
+  cashTag: string | null
 ): Promise<SecExtraFacts> {
   try {
     const url = `https://data.sec.gov/api/xbrl/companyfacts/CIK${cik}.json`;
@@ -100,7 +159,9 @@ async function fetchSecExtraFacts(
         dilutedShares: null,
         dilutedSharesSource: null,
         shortTermInvestments: null,
+        shortTermInvestmentsTag: null,
         shortTermDebt: null,
+        annual10K: null,
       };
     }
     const json = (await res.json()) as {
@@ -122,17 +183,22 @@ async function fetchSecExtraFacts(
       getLatestFact(dei, ["EntityCommonStockSharesOutstanding"], "shares") ||
       getLatestFact(gaap, ["CommonStockSharesOutstanding"], "shares");
 
-    // Strictly match balanceSheetAsOf so we NEVER add two different reporting dates together
-    const shortTermInv = getLatestFact(
-      gaap,
-      [
-        "MarketableSecuritiesCurrent",
-        "ShortTermInvestments",
-        "AvailableForSaleSecuritiesDebtSecuritiesCurrent",
-      ],
-      "USD",
-      balanceSheetAsOf
-    );
+    // STRICT ANTI-DOUBLE-COUNTING GATE:
+    // Only fetch ShortTermInvestments when cashTag is pure CashAndCashEquivalentsAtCarryingValue.
+    // If cashTag is already CashCashEquivalentsAndShortTermInvestments, NEVER add STI on top!
+    const shortTermInv =
+      cashTag === "CashAndCashEquivalentsAtCarryingValue"
+        ? getLatestFact(
+            gaap,
+            [
+              "MarketableSecuritiesCurrent",
+              "ShortTermInvestments",
+              "AvailableForSaleSecuritiesDebtSecuritiesCurrent",
+            ],
+            "USD",
+            balanceSheetAsOf
+          )
+        : null;
 
     const shortDebt = getLatestFact(
       gaap,
@@ -140,6 +206,54 @@ async function fetchSecExtraFacts(
       "USD",
       balanceSheetAsOf
     );
+
+    // Prepare verified latest complete 10-K FY fallback in case 4Q TTM is non-consecutive
+    const fyRev = getLatestAnnualFlow(gaap, [
+      "Revenues",
+      "RevenueFromContractWithCustomerExcludingAssessedTax",
+      "SalesRevenueNet",
+      "RevenueFromContractWithCustomerIncludingAssessedTax",
+    ]);
+    const fyNi = getLatestAnnualFlow(
+      gaap,
+      ["NetIncomeLoss", "ProfitLoss"],
+      fyRev?.end
+    );
+    const fyEnd = fyRev?.end || fyNi?.end || null;
+    let annual10K: Annual10KFallback | null = null;
+    if (fyEnd) {
+      const fyOcf = getLatestAnnualFlow(
+        gaap,
+        [
+          "NetCashProvidedByUsedInOperatingActivities",
+          "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+        ],
+        fyEnd
+      );
+      const fyCapex = getLatestAnnualFlow(
+        gaap,
+        [
+          "PaymentsToAcquirePropertyPlantAndEquipment",
+          "PaymentsToAcquireProductiveAssets",
+          "PaymentsToAcquirePropertyPlantAndEquipmentAndIntangibleAssets",
+        ],
+        fyEnd
+      );
+      const fySbc = getLatestAnnualFlow(
+        gaap,
+        ["ShareBasedCompensation", "AllocatedShareBasedCompensationExpense"],
+        fyEnd
+      );
+      annual10K = {
+        periodEnd: fyEnd,
+        filedDate: fyRev?.filed || fyNi?.filed || "",
+        revenue: fyRev?.val ?? null,
+        netIncome: fyNi?.val ?? null,
+        operatingCashFlow: fyOcf?.val ?? null,
+        capex: fyCapex ? Math.abs(fyCapex.val) : null,
+        sbc: fySbc?.val ?? null,
+      };
+    }
 
     return {
       dilutedShares: diluted?.val ?? null,
@@ -152,14 +266,18 @@ async function fetchSecExtraFacts(
           }
         : null,
       shortTermInvestments: shortTermInv?.val ?? null,
+      shortTermInvestmentsTag: shortTermInv?.tag ?? null,
       shortTermDebt: shortDebt?.val ?? null,
+      annual10K,
     };
   } catch {
     return {
       dilutedShares: null,
       dilutedSharesSource: null,
       shortTermInvestments: null,
+      shortTermInvestmentsTag: null,
       shortTermDebt: null,
+      annual10K: null,
     };
   }
 }
@@ -231,7 +349,8 @@ async function fetchYahooQuote(ticker: string): Promise<ValuationQuoteSnapshot> 
       priceDate: null,
       priceCurrency: null,
       priceSource: "unavailable",
-      quoteNote: "Yahoo Finance 请求超时（8s），已优雅降级：可手动输入演练股价继续测算",
+      quoteNote:
+        "Yahoo Finance 请求超时（8s），已优雅降级：可手动输入演练股价继续测算",
     };
   }
 }
@@ -297,7 +416,9 @@ export async function GET(req: NextRequest) {
     const cached = await readCache(ticker);
     if (cached) {
       return NextResponse.json(cached, {
-        headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=900" },
+        headers: {
+          "Cache-Control": "public, s-maxage=300, stale-while-revalidate=900",
+        },
       });
     }
   }
@@ -315,26 +436,77 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const extra = await fetchSecExtraFacts(cfg.cik, secSnap.balanceSheet.asOfDate);
+  const cashTag = secSnap.cashTag ?? null;
+  const extra = await fetchSecExtraFacts(
+    cfg.cik,
+    secSnap.balanceSheet.asOfDate,
+    cashTag
+  );
+
+  // Resolve cash basis transparently without double-counting short-term investments
+  const cashResolved = resolveVerifiedCash({
+    cashVal: secSnap.balanceSheet.cashAndEquivalents,
+    cashTag,
+    shortTermInvestmentsVal: extra.shortTermInvestments,
+    shortTermInvestmentsTag: extra.shortTermInvestmentsTag,
+  });
 
   const quarters = secSnap.quarters;
   const last4 = quarters.slice(-4);
   const latestQ = quarters[quarters.length - 1];
 
-  const ttmRevenue =
-    last4.length === 4 ? sumNullable(last4.map((q) => q.revenue)) : null;
-  const ttmNetIncome =
-    last4.length === 4 ? sumNullable(last4.map((q) => q.netIncome)) : null;
-  const ttmOperatingCashFlow =
-    last4.length === 4
-      ? sumNullable(last4.map((q) => q.operatingCashFlow))
-      : null;
-  const ttmCapex =
-    last4.length === 4 ? sumNullable(last4.map((q) => q.capex)) : null;
-  const ttmSbc =
-    last4.length === 4 ? sumNullable(last4.map((q) => q.sbc)) : null;
+  // Strict consecutive 4-quarter TTM continuity check
+  const ttmCheck = validateConsecutiveFourQuarters(last4);
 
-  // Compute historical revenue YoY (prefer latest quarter YoY, or average of recent valid YoY)
+  let flowPeriodKind: FlowPeriodKind = "invalid";
+  let flowPeriodLabel = "口径不可核验";
+  let flowPeriodValid = false;
+  let flowFallbackNote: string | null = null;
+
+  let ttmRevenue: number | null = null;
+  let ttmNetIncome: number | null = null;
+  let ttmOperatingCashFlow: number | null = null;
+  let ttmCapex: number | null = null;
+  let ttmSbc: number | null = null;
+  let latestPeriodEnd = latestQ?.periodEnd ?? secSnap.balanceSheet.asOfDate;
+  let latestFilingForm = latestQ?.form ?? "10-Q";
+  let latestFiledDate = latestQ?.filedDate ?? "";
+
+  if (ttmCheck.valid) {
+    flowPeriodKind = "ttm_4q";
+    flowPeriodLabel = `连续 4 季 TTM（${last4[0].periodEnd} 至 ${last4[3].periodEnd}）`;
+    flowPeriodValid = true;
+    ttmRevenue = sumNullable(last4.map((q) => q.revenue));
+    ttmNetIncome = sumNullable(last4.map((q) => q.netIncome));
+    ttmOperatingCashFlow = sumNullable(last4.map((q) => q.operatingCashFlow));
+    ttmCapex = sumNullable(last4.map((q) => q.capex));
+    ttmSbc = sumNullable(last4.map((q) => q.sbc));
+  } else if (
+    extra.annual10K &&
+    (extra.annual10K.operatingCashFlow !== null ||
+      extra.annual10K.netIncome !== null)
+  ) {
+    // Verified fallback to latest complete 10-K FY
+    flowPeriodKind = "annual_10k_fy";
+    flowPeriodLabel = `最新完整年报 FY（10-K，截至 ${extra.annual10K.periodEnd}）`;
+    flowPeriodValid = true;
+    flowFallbackNote = `${ttmCheck.reason} 已自动回退至最新完整 10-K 年报口径（截至 ${extra.annual10K.periodEnd}）。`;
+    ttmRevenue = extra.annual10K.revenue;
+    ttmNetIncome = extra.annual10K.netIncome;
+    ttmOperatingCashFlow = extra.annual10K.operatingCashFlow;
+    ttmCapex = extra.annual10K.capex;
+    ttmSbc = extra.annual10K.sbc;
+    latestPeriodEnd = extra.annual10K.periodEnd;
+    latestFilingForm = "10-K";
+    latestFiledDate = extra.annual10K.filedDate;
+  } else {
+    flowPeriodKind = "invalid";
+    flowPeriodLabel = "季度不连续且无完整年报";
+    flowPeriodValid = false;
+    flowFallbackNote = `${ttmCheck.reason} 且未能核验到最新完整 10-K 年报，已拦截估值测算。`;
+  }
+
+  // Compute historical revenue YoY (average of recent valid YoY)
   const yoyVals = last4
     .map((q) => q.revenueYoYPct)
     .filter((v): v is number => v !== null && Number.isFinite(v));
@@ -366,9 +538,13 @@ export async function GET(req: NextRequest) {
     secUrl: secSnap.secUrl,
     quote,
     directFacts: {
-      latestPeriodEnd: latestQ?.periodEnd ?? secSnap.balanceSheet.asOfDate,
-      latestFilingForm: latestQ?.form ?? "10-Q",
-      latestFiledDate: latestQ?.filedDate ?? "",
+      latestPeriodEnd,
+      latestFilingForm,
+      latestFiledDate,
+      flowPeriodKind,
+      flowPeriodLabel,
+      flowPeriodValid,
+      flowFallbackNote,
       ttmQuarterCount: last4.length,
       ttmRevenue,
       ttmNetIncome,
@@ -379,9 +555,13 @@ export async function GET(req: NextRequest) {
       dilutedSharesSource: extra.dilutedSharesSource,
       balanceSheetAsOf: secSnap.balanceSheet.asOfDate,
       cashAndEquivalents: secSnap.balanceSheet.cashAndEquivalents,
-      shortTermInvestments: extra.shortTermInvestments,
+      cashTag: cashResolved.cashTag,
+      shortTermInvestments: cashResolved.shortTermInvestmentsUsed,
+      shortTermInvestmentsTag: cashResolved.shortTermInvestmentsTag,
+      cashBasisNote: cashResolved.cashBasisNote,
       shortTermDebt: extra.shortTermDebt,
       longTermDebt: secSnap.balanceSheet.longTermDebt,
+      debtTag: secSnap.debtTag ?? null,
       stockholdersEquity: secSnap.balanceSheet.stockholdersEquity,
       historicalRevenueYoYPct,
       historicalFcfYoYPct,
@@ -394,6 +574,8 @@ export async function GET(req: NextRequest) {
   }
 
   return NextResponse.json(payload, {
-    headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=900" },
+    headers: {
+      "Cache-Control": "public, s-maxage=300, stale-while-revalidate=900",
+    },
   });
 }

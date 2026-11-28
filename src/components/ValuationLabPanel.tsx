@@ -6,6 +6,7 @@ import {
   Calculator,
   CheckCircle2,
   FileSpreadsheet,
+  Info,
   Landmark,
   RefreshCw,
   Scale,
@@ -52,17 +53,17 @@ export function ValuationLabPanel({
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Manual override price (for offline fallback or "what if price drops 20%" classroom drills)
+  // Manual override price (for offline fallback or classroom price drills)
   const [manualPriceInput, setManualPriceInput] = useState<string>("");
   const [useManualPrice, setUseManualPrice] = useState<boolean>(false);
 
-  // Reverse DCF & Sensitivity Assumptions
+  // Equity-side Reverse DCF & Sensitivity Assumptions
   const [cashFlowBasis, setCashFlowBasis] =
     useState<CashFlowBasis>("standard_fcf");
   const [terminalMode, setTerminalMode] =
     useState<TerminalValueMode>("exit_multiple");
-  const [discountRatePct, setDiscountRatePct] = useState<number>(10.0);
-  const [exitMultiple, setExitMultiple] = useState<number>(20);
+  const [discountRatePct, setDiscountRatePct] = useState<number>(10.0); // Required Return on Equity r_e
+  const [exitMultiple, setExitMultiple] = useState<number>(20); // Year 5 P/FCF exit multiple
   const [perpetualGrowthPct, setPerpetualGrowthPct] = useState<number>(3.0);
   const [assumedCagrPct, setAssumedCagrPct] = useState<number>(15.0);
 
@@ -130,7 +131,6 @@ export function ValuationLabPanel({
     void loadValuation(ticker, false);
   }, [ticker, loadValuation]);
 
-  // Effective inputs applying manual classroom price override when active
   const effectiveInputs: ValuationRawInputs | null = useMemo(() => {
     if (!rawData) return null;
     const manualNum = Number(manualPriceInput);
@@ -174,6 +174,17 @@ export function ValuationLabPanel({
     assumedCagrPct,
   ]);
 
+  // Never allow UI to remain stuck on "owner_fcf_ex_sbc" when SBC is unavailable for this ticker
+  useEffect(() => {
+    if (
+      evaluation &&
+      !evaluation.sbcAdjustedAvailable &&
+      cashFlowBasis === "owner_fcf_ex_sbc"
+    ) {
+      setCashFlowBasis("standard_fcf");
+    }
+  }, [evaluation, cashFlowBasis]);
+
   // Auto-align assumed CAGR slider near solved implied CAGR when switching ticker
   useEffect(() => {
     if (
@@ -187,7 +198,6 @@ export function ValuationLabPanel({
       );
       setAssumedCagrPct(clamped);
     }
-    // Only reset slider when rawData ticker changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rawData?.ticker]);
 
@@ -199,7 +209,7 @@ export function ValuationLabPanel({
   return (
     <div className="space-y-6">
       {/* Intro & Company Switcher */}
-      <div className="rounded-[10px] border border-rule bg-inset p-5 space-y-4">
+      <div className="space-y-4 rounded-[10px] border border-rule bg-inset p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-brand">
@@ -207,10 +217,10 @@ export function ValuationLabPanel({
               反向估值与假设敏感性实验室 · 「好公司 ≠ 好价格」
             </div>
             <h2 className="font-editorial mt-1 text-[22px] font-bold text-ink sm:text-[26px]">
-              绝不编造目标价：先反推当前股价到底隐含了什么经营假设
+              绝不编造目标价：先反推当前市值到底隐含了什么经营假设
             </h2>
             <p className="reading-measure mt-1 text-[13.5px] leading-[1.65] text-muted">
-              用 SEC EDGAR 官方近 4 季财务原表 + 实时行情，先看清市场现在给这家公司定价了多高的 5 年现金流增速，再只拨动 1 个核心假设做课堂敏感性演练。
+              US-GAAP 下的自由现金流（<code>CFO − CapEx</code>）已扣除利息支出，属于<strong>股权侧自由现金流（Levered FCF）</strong>。本实验室将其严格匹配<strong>股权总市值（Market Cap）</strong>与<strong>股权要求回报率（r_e）</strong>，反推市场隐含的未来 5 年复合增速。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -283,7 +293,7 @@ export function ValuationLabPanel({
       ) : effectiveInputs && evaluation ? (
         <div className="space-y-6">
           {/* Provenance & Verification Strip */}
-          <div className="rounded-[10px] border border-rule bg-surface p-5 space-y-4">
+          <div className="space-y-4 rounded-[10px] border border-rule bg-surface p-5">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2 text-[12px]">
@@ -309,9 +319,8 @@ export function ValuationLabPanel({
                       </>
                     )}
                   </span>
-                  <span className="font-numeric text-muted">
-                    财报截至 {effectiveInputs.directFacts.latestPeriodEnd}（
-                    {effectiveInputs.directFacts.latestFilingForm}）
+                  <span className="rounded bg-inset px-2 py-0.5 font-medium text-ink">
+                    {effectiveInputs.directFacts.flowPeriodLabel}
                   </span>
                   {effectiveInputs.quote.priceDate && (
                     <span className="font-numeric text-muted">
@@ -375,68 +384,84 @@ export function ValuationLabPanel({
               </div>
             </div>
 
+            {/* Flow Period Fallback Notice (if 4Q TTM had a gap and fell back to 10-K FY) */}
+            {effectiveInputs.directFacts.flowFallbackNote &&
+              effectiveInputs.directFacts.flowPeriodValid && (
+                <div className="flex items-start gap-2 rounded-[8px] border border-caution/30 bg-caution-wash px-3.5 py-2.5 text-[12.5px] leading-[1.6] text-caution">
+                  <Info className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{effectiveInputs.directFacts.flowFallbackNote}</span>
+                </div>
+              )}
+
             {/* Direct SEC Facts vs Derived Metrics Comparison */}
             <div className="grid grid-cols-1 gap-4 border-t border-rule pt-4 lg:grid-cols-2">
-              <div className="rounded-[8px] border border-rule bg-paper p-3.5">
-                <div className="flex items-center justify-between text-[11.5px]">
+              <div className="space-y-2.5 rounded-[8px] border border-rule bg-paper p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-1 text-[11.5px]">
                   <span className="font-semibold text-ink">
-                    SEC 原表直取科目（近 {effectiveInputs.directFacts.ttmQuarterCount} 季 TTM + 最新资产负债表）
+                    SEC 原表直取科目（{effectiveInputs.directFacts.flowPeriodKind === "annual_10k_fy" ? "10-K 完整年报" : "连续 4 季 TTM"} + 最新资产负债表）
                   </span>
                   <span className="font-numeric text-muted">
-                    股本源：{effectiveInputs.directFacts.dilutedSharesSource?.form || "SEC"} ·{" "}
+                    股本源：
+                    {effectiveInputs.directFacts.dilutedSharesSource?.form ||
+                      "SEC"}{" "}
+                    ·{" "}
                     {effectiveInputs.directFacts.dilutedSharesSource?.end || "—"}
                   </span>
                 </div>
-                <div className="mt-2.5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                   {[
                     [
-                      "TTM 营收",
+                      "口径营收",
                       formatMoneyCompact(
                         effectiveInputs.directFacts.ttmRevenue,
                         effectiveInputs.currency
                       ),
                     ],
                     [
-                      "TTM 经营现金流",
+                      "经营现金流 CFO",
                       formatMoneyCompact(
                         effectiveInputs.directFacts.ttmOperatingCashFlow,
                         effectiveInputs.currency
                       ),
                     ],
                     [
-                      "TTM 资本开支",
+                      "资本开支 CapEx",
                       formatMoneyCompact(
                         effectiveInputs.directFacts.ttmCapex,
                         effectiveInputs.currency
                       ),
                     ],
                     [
-                      "TTM 股权激励 SBC",
-                      formatMoneyCompact(
-                        effectiveInputs.directFacts.ttmSbc,
-                        effectiveInputs.currency
-                      ),
+                      "股权激励 SBC",
+                      effectiveInputs.directFacts.ttmSbc !== null
+                        ? formatMoneyCompact(
+                            effectiveInputs.directFacts.ttmSbc,
+                            effectiveInputs.currency
+                          )
+                        : "未披露",
                     ],
                     [
                       "稀释股本",
                       fmtShares(effectiveInputs.directFacts.dilutedShares),
                     ],
                     [
-                      "总现金（含同日短投）",
+                      "核验总现金",
                       formatMoneyCompact(
                         evaluation.derived.totalCash,
                         effectiveInputs.currency
                       ),
                     ],
                     [
-                      "总债务",
-                      formatMoneyCompact(
-                        evaluation.derived.totalDebt,
-                        effectiveInputs.currency
-                      ),
+                      "核验总债务",
+                      evaluation.derived.totalDebt !== null
+                        ? formatMoneyCompact(
+                            evaluation.derived.totalDebt,
+                            effectiveInputs.currency
+                          )
+                        : "债务口径缺失",
                     ],
                     [
-                      "股东权益",
+                      "期末股东权益",
                       formatMoneyCompact(
                         effectiveInputs.directFacts.stockholdersEquity,
                         effectiveInputs.currency
@@ -451,33 +476,29 @@ export function ValuationLabPanel({
                     </div>
                   ))}
                 </div>
+                <div className="border-t border-rule/70 pt-2 text-[11px] leading-[1.55] text-muted">
+                  现金口径：{effectiveInputs.directFacts.cashBasisNote}
+                </div>
               </div>
 
-              <div className="rounded-[8px] border border-rule bg-inset/70 p-3.5">
-                <div className="flex items-center justify-between text-[11.5px]">
+              <div className="space-y-2.5 rounded-[8px] border border-rule bg-inset/70 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-1 text-[11.5px]">
                   <span className="font-semibold text-brand">
-                    本站派生指标（公式确定性复算）
+                    本站派生指标（股权侧 Levered FCF 对齐市值）
                   </span>
-                  <span className="text-muted">EV = 市值 + 总债务 − 总现金</span>
+                  <span className="text-muted">EV 仅作独立参考</span>
                 </div>
-                <div className="mt-2.5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                   {[
                     [
-                      "总市值 Market Cap",
+                      "股权总市值",
                       formatMoneyCompact(
                         evaluation.derived.marketCap,
                         effectiveInputs.currency
                       ),
                     ],
                     [
-                      "企业价值 EV",
-                      formatMoneyCompact(
-                        evaluation.derived.enterpriseValue,
-                        effectiveInputs.currency
-                      ),
-                    ],
-                    [
-                      "标准 FCF（OCF−CapEx）",
+                      "标准 Levered FCF",
                       formatMoneyCompact(
                         evaluation.derived.ttmStandardFcf,
                         effectiveInputs.currency
@@ -485,21 +506,24 @@ export function ValuationLabPanel({
                     ],
                     [
                       "扣 SBC 股东现金流",
-                      formatMoneyCompact(
-                        evaluation.derived.ttmOwnerFcfExSbc,
-                        effectiveInputs.currency
-                      ),
+                      evaluation.sbcAdjustedAvailable
+                        ? formatMoneyCompact(
+                            evaluation.derived.ttmOwnerFcfExSbc,
+                            effectiveInputs.currency
+                          )
+                        : "未披露 SBC",
                     ],
                     [
-                      "EV / 标准 FCF",
-                      evaluation.derived.evToFcf !== null
-                        ? `${evaluation.derived.evToFcf.toFixed(1)}×`
+                      "市现率 P / FCF",
+                      evaluation.derived.priceToFcf !== null
+                        ? `${evaluation.derived.priceToFcf.toFixed(1)}×`
                         : "—",
                     ],
                     [
-                      "EV / 扣 SBC FCF",
-                      evaluation.derived.evToOwnerFcf !== null
-                        ? `${evaluation.derived.evToOwnerFcf.toFixed(1)}×`
+                      "P / 扣 SBC FCF",
+                      evaluation.sbcAdjustedAvailable &&
+                      evaluation.derived.priceToOwnerFcf !== null
+                        ? `${evaluation.derived.priceToOwnerFcf.toFixed(1)}×`
                         : "—",
                     ],
                     [
@@ -510,7 +534,18 @@ export function ValuationLabPanel({
                     ],
                     [
                       "SBC 占 FCF 比例",
-                      fmtPct(evaluation.derived.sbcPctOfFcf),
+                      evaluation.sbcAdjustedAvailable
+                        ? fmtPct(evaluation.derived.sbcPctOfFcf)
+                        : "—",
+                    ],
+                    [
+                      "企业价值 EV（参考）",
+                      evaluation.derived.evAvailable
+                        ? formatMoneyCompact(
+                            evaluation.derived.enterpriseValue,
+                            effectiveInputs.currency
+                          )
+                        : "暂不估算",
                     ],
                   ].map(([k, v]) => (
                     <div key={k}>
@@ -521,13 +556,18 @@ export function ValuationLabPanel({
                     </div>
                   ))}
                 </div>
+                <div className="border-t border-rule/70 pt-2 text-[11px] leading-[1.55] text-muted">
+                  {evaluation.derived.evAvailable
+                    ? "EV 口径已核验（市值 + 总债务 − 核验总现金），仅作独立资本结构参考；下方反向 DCF 使用股权侧 FCF 直接匹配总市值。"
+                    : evaluation.derived.evUnavailableReason}
+                </div>
               </div>
             </div>
           </div>
 
           {/* ================= GATE A: UNVERIFIABLE ================= */}
           {evaluation.modelKind === "unverifiable" && (
-            <div className="rounded-[10px] border border-caution/40 bg-caution-wash p-5 space-y-2 text-[14px] text-caution">
+            <div className="space-y-2 rounded-[10px] border border-caution/40 bg-caution-wash p-5 text-[14px] text-caution">
               <div className="flex items-center gap-2 font-semibold">
                 <AlertTriangle className="h-4 w-4" />
                 口径核验未通过：已拦截反向 DCF 计算
@@ -541,10 +581,10 @@ export function ValuationLabPanel({
           {/* ================= GATE B: BANK P/B x ROE MODEL ================= */}
           {evaluation.modelKind === "bank_pb_roe" && (
             <div className="space-y-5">
-              <div className="rounded-[10px] border border-caution/40 bg-caution-wash p-5 space-y-2">
+              <div className="space-y-2 rounded-[10px] border border-caution/40 bg-caution-wash p-5">
                 <div className="flex items-center gap-2 text-[14px] font-semibold text-caution">
                   <Landmark className="h-4 w-4" />
-                  银行股口径闸门：禁止套用工业 FCF 反向 DCF，已自动切换为 P/B × ROE 隐含反推
+                  银行股口径闸门：禁止套用工业 FCF 反向 DCF，已自动切换为 P/B × ROE 教学反推
                 </div>
                 <p className="text-[13.5px] leading-[1.7] text-ink">
                   {evaluation.bankGateNote}
@@ -552,32 +592,35 @@ export function ValuationLabPanel({
               </div>
 
               {evaluation.bankPbRoe && (
-                <div className="rounded-[10px] border border-rule bg-surface p-5 sm:p-6 space-y-5">
+                <div className="space-y-5 rounded-[10px] border border-rule bg-surface p-5 sm:p-6">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="text-[13px] font-semibold text-brand">
                       银行股核心定价恒等式：P/B = (ROE − g) / (Ke − g) ⟹ 隐含长期 ROE = g + P/B × (Ke − g)
                     </div>
                     <span className="rounded bg-inset px-2 py-0.5 text-[11px] text-muted">
-                      课堂教学推导，非目标价
+                      期末股东权益近似口径（教学参考，非目标价）
                     </span>
                   </div>
 
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                     <div className="rounded-[8px] border border-rule bg-paper p-4">
-                      <div className="text-[12px] text-muted">当前市净率（P/B）</div>
+                      <div className="text-[12px] text-muted">
+                        当前市净率（P/B，基于期末总权益）
+                      </div>
                       <div className="font-numeric mt-1 text-[28px] font-bold text-ink">
                         {evaluation.bankPbRoe.actualPb !== null
                           ? `${evaluation.bankPbRoe.actualPb.toFixed(2)}×`
                           : "—"}
                       </div>
                       <div className="mt-1 text-[12px] text-muted">
-                        总市值 ÷ 股东权益（{effectiveInputs.directFacts.balanceSheetAsOf}）
+                        总市值 ÷ 期末总股东权益（
+                        {effectiveInputs.directFacts.balanceSheetAsOf}）
                       </div>
                     </div>
 
                     <div className="rounded-[8px] border border-brand/40 bg-brand-wash/70 p-4">
                       <div className="text-[12px] font-semibold text-brand">
-                        当前价格隐含的长期可持续 ROE
+                        当前 P/B 隐含的长期可持续 ROE
                       </div>
                       <div className="font-numeric mt-1 text-[28px] font-bold text-brand">
                         {fmtPct(evaluation.bankPbRoe.impliedSustainableRoePct)}
@@ -590,18 +633,22 @@ export function ValuationLabPanel({
 
                     <div className="rounded-[8px] border border-rule bg-paper p-4">
                       <div className="text-[12px] text-muted">
-                        近 12 个月实际 ROE（对比基准）
+                        期末股东权益近似 ROE（教学参考）
                       </div>
                       <div className="font-numeric mt-1 text-[28px] font-bold text-ink">
                         {fmtPct(evaluation.bankPbRoe.actualRoePct)}
                       </div>
                       <div className="mt-1 text-[12px] text-muted">
-                        隐含 vs 实际差值：
+                        隐含 vs 近似差值：
                         <strong className="font-numeric text-ink">
                           {fmtPct(evaluation.bankPbRoe.roeGapPct, true)}
                         </strong>
                       </div>
                     </div>
+                  </div>
+
+                  <div className="rounded-[8px] border border-rule bg-inset/80 px-4 py-3 text-[12.5px] leading-[1.65] text-muted">
+                    {evaluation.bankPbRoe.roeBasisNote}
                   </div>
 
                   <div className="grid grid-cols-1 gap-4 rounded-[8px] bg-inset p-4 md:grid-cols-2">
@@ -657,46 +704,65 @@ export function ValuationLabPanel({
             </div>
           )}
 
-          {/* ================= GATE C: INDUSTRIAL / TECH REVERSE DCF ================= */}
+          {/* ================= GATE C: EQUITY-SIDE REVERSE DCF ================= */}
           {evaluation.modelKind === "fcf_reverse_dcf" && (
             <div className="space-y-6">
               {/* 1. Reverse Expectations Breakdown Card */}
-              <div className="rounded-[10px] border border-rule bg-surface p-5 sm:p-6 space-y-5">
+              <div className="space-y-5 rounded-[10px] border border-rule bg-surface p-5 sm:p-6">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rule pb-4">
                   <div>
                     <div className="text-[12.5px] font-semibold text-brand">
-                      第一步 · 反向预期拆解（市场现在定价了什么？）
+                      第一步 · 股权侧反向预期拆解（Levered FCF 匹配总市值）
                     </div>
                     <h3 className="font-editorial mt-1 text-[21px] font-bold text-ink">
-                      以当前价格买入 {effectiveInputs.companyName}，市场隐含未来 5 年 FCF 需年化增长多少？
+                      以当前总市值买入 {effectiveInputs.companyName}，市场隐含未来 5 年股权自由现金流需年化增长多少？
                     </h3>
                   </div>
 
-                  {/* Cash Flow Basis Toggle: Standard FCF vs Ex-SBC Owner FCF */}
-                  <div className="inline-flex rounded-[8px] border border-control bg-paper p-1">
-                    <button
-                      type="button"
-                      onClick={() => setCashFlowBasis("standard_fcf")}
-                      className={`rounded-[6px] px-3 py-1.5 text-[12.5px] font-medium transition ${
-                        cashFlowBasis === "standard_fcf"
-                          ? "bg-brand text-on-brand"
-                          : "text-muted hover:text-ink"
-                      }`}
-                    >
-                      标准 FCF（含 SBC）
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCashFlowBasis("owner_fcf_ex_sbc")}
-                      disabled={evaluation.derived.ttmOwnerFcfExSbc === null}
-                      className={`rounded-[6px] px-3 py-1.5 text-[12.5px] font-medium transition disabled:opacity-40 ${
-                        cashFlowBasis === "owner_fcf_ex_sbc"
-                          ? "bg-brand text-on-brand"
-                          : "text-muted hover:text-ink"
-                      }`}
-                    >
-                      扣 SBC 股东现金流
-                    </button>
+                  {/* Cash Flow Basis Toggle: strictly disables Ex-SBC when SBC is unavailable */}
+                  <div className="flex flex-col items-end gap-1">
+                    <div className="inline-flex rounded-[8px] border border-control bg-paper p-1">
+                      <button
+                        type="button"
+                        onClick={() => setCashFlowBasis("standard_fcf")}
+                        className={`rounded-[6px] px-3 py-1.5 text-[12.5px] font-medium transition ${
+                          cashFlowBasis === "standard_fcf"
+                            ? "bg-brand text-on-brand"
+                            : "text-muted hover:text-ink"
+                        }`}
+                      >
+                        标准 Levered FCF
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (evaluation.sbcAdjustedAvailable) {
+                            setCashFlowBasis("owner_fcf_ex_sbc");
+                          }
+                        }}
+                        disabled={!evaluation.sbcAdjustedAvailable}
+                        title={
+                          evaluation.sbcUnavailableReason ||
+                          "扣除股权激励（SBC）后的真实股东现金流"
+                        }
+                        className={`rounded-[6px] px-3 py-1.5 text-[12.5px] font-medium transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                          cashFlowBasis === "owner_fcf_ex_sbc" &&
+                          evaluation.sbcAdjustedAvailable
+                            ? "bg-brand text-on-brand"
+                            : "text-muted hover:text-ink"
+                        }`}
+                      >
+                        {evaluation.sbcAdjustedAvailable
+                          ? "扣 SBC 股东现金流"
+                          : "扣 SBC（未披露已禁用）"}
+                      </button>
+                    </div>
+                    {!evaluation.sbcAdjustedAvailable &&
+                      evaluation.sbcUnavailableReason && (
+                        <span className="text-[11px] text-caution">
+                          {evaluation.sbcUnavailableReason}
+                        </span>
+                      )}
                   </div>
                 </div>
 
@@ -704,8 +770,9 @@ export function ValuationLabPanel({
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                   <div className="rounded-[10px] border-2 border-brand/40 bg-brand-wash/70 p-5">
                     <div className="text-[12px] font-semibold text-brand">
-                      市场隐含 5 年 FCF 年化增速（
-                      {cashFlowBasis === "owner_fcf_ex_sbc"
+                      市值隐含 5 年 Levered FCF 年化增速（
+                      {cashFlowBasis === "owner_fcf_ex_sbc" &&
+                      evaluation.sbcAdjustedAvailable
                         ? "扣 SBC 口径"
                         : "标准 FCF 口径"}
                       ）
@@ -729,49 +796,58 @@ export function ValuationLabPanel({
                     <div className="text-[12px] font-semibold text-muted">
                       股权激励（SBC）稀释照妖镜
                     </div>
-                    <div className="mt-2.5 space-y-2 text-[13.5px]">
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted">标准 FCF 隐含增速：</span>
-                        <span className="font-numeric font-bold text-ink">
-                          {evaluation.reverseStandardFcf?.solved
-                            ? fmtPct(
-                                evaluation.reverseStandardFcf.impliedCagrPct,
-                                true
-                              )
-                            : evaluation.reverseStandardFcf?.boundHit ===
-                              "above_max"
-                            ? "> +120%"
-                            : "—"}
-                        </span>
+                    {evaluation.sbcAdjustedAvailable ? (
+                      <>
+                        <div className="mt-2.5 space-y-2 text-[13.5px]">
+                          <div className="flex items-center justify-between">
+                            <span className="text-muted">标准 FCF 隐含增速：</span>
+                            <span className="font-numeric font-bold text-ink">
+                              {evaluation.reverseStandardFcf?.solved
+                                ? fmtPct(
+                                    evaluation.reverseStandardFcf.impliedCagrPct,
+                                    true
+                                  )
+                                : evaluation.reverseStandardFcf?.boundHit ===
+                                  "above_max"
+                                ? "> +120%"
+                                : "—"}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <span className="text-muted">扣 SBC 后隐含增速：</span>
+                            <span className="font-numeric font-bold text-caution">
+                              {evaluation.reverseOwnerFcfExSbc?.solved
+                                ? fmtPct(
+                                    evaluation.reverseOwnerFcfExSbc
+                                      .impliedCagrPct,
+                                    true
+                                  )
+                                : evaluation.reverseOwnerFcfExSbc?.boundHit ===
+                                  "above_max"
+                                ? "> +120%"
+                                : "—"}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between border-t border-rule pt-2">
+                            <span className="font-medium text-ink">
+                              扣除 SBC 门槛跳升：
+                            </span>
+                            <span className="font-numeric font-bold text-danger">
+                              {evaluation.sbcCagrJumpPct !== null
+                                ? `+${evaluation.sbcCagrJumpPct.toFixed(1)} 个百分点`
+                                : "—"}
+                            </span>
+                          </div>
+                        </div>
+                        <p className="mt-2 text-[12px] leading-[1.55] text-muted">
+                          若把员工股权激励视作真实经济成本，公司必须跑出更高的增速才能撑住当前市值。
+                        </p>
+                      </>
+                    ) : (
+                      <div className="mt-2.5 rounded-[6px] bg-caution-wash p-3 text-[12.5px] leading-[1.6] text-caution">
+                        {evaluation.sbcUnavailableReason}
                       </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted">扣 SBC 后隐含增速：</span>
-                        <span className="font-numeric font-bold text-caution">
-                          {evaluation.reverseOwnerFcfExSbc?.solved
-                            ? fmtPct(
-                                evaluation.reverseOwnerFcfExSbc.impliedCagrPct,
-                                true
-                              )
-                            : evaluation.reverseOwnerFcfExSbc?.boundHit ===
-                              "above_max"
-                            ? "> +120%"
-                            : "—"}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between border-t border-rule pt-2">
-                        <span className="font-medium text-ink">
-                          扣除 SBC 门槛跳升：
-                        </span>
-                        <span className="font-numeric font-bold text-danger">
-                          {evaluation.sbcCagrJumpPct !== null
-                            ? `+${evaluation.sbcCagrJumpPct.toFixed(1)} 个百分点`
-                            : "—"}
-                        </span>
-                      </div>
-                    </div>
-                    <p className="mt-2 text-[12px] leading-[1.55] text-muted">
-                      若把员工股权激励视作真实经济成本，公司必须跑出更高的增速才能撑住当前市值。
-                    </p>
+                    )}
                   </div>
 
                   {/* Historical Reality Benchmark */}
@@ -799,10 +875,11 @@ export function ValuationLabPanel({
                         </span>
                       </div>
                       <div className="flex items-center justify-between border-t border-rule pt-2">
-                        <span className="text-muted">当前 FCF 收益率：</span>
+                        <span className="text-muted">股权 FCF 收益率：</span>
                         <span className="font-numeric font-bold text-brand">
                           {fmtPct(
-                            cashFlowBasis === "owner_fcf_ex_sbc"
+                            cashFlowBasis === "owner_fcf_ex_sbc" &&
+                              evaluation.sbcAdjustedAvailable
                               ? evaluation.derived.ownerFcfYieldPct
                               : evaluation.derived.fcfYieldPct
                           )}
@@ -810,22 +887,22 @@ export function ValuationLabPanel({
                       </div>
                     </div>
                     <p className="mt-2 text-[12px] leading-[1.55] text-muted">
-                      把“市场隐含增速”和“历史真实增速 + 体量基数”放一起对比，立刻明白当前价格是在赌加速、维持还是折价。
+                      把“市值隐含增速”和“历史真实增速 + 体量基数”放一起对比，立刻明白当前价格是在赌加速、维持还是折价。
                     </p>
                   </div>
                 </div>
               </div>
 
               {/* 2. Single-Variable Sensitivity Sliders + 3x3 Matrix */}
-              <div className="rounded-[10px] border border-rule bg-surface p-5 sm:p-6 space-y-5">
+              <div className="space-y-5 rounded-[10px] border border-rule bg-surface p-5 sm:p-6">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rule pb-4">
                   <div>
                     <div className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-brand">
                       <SlidersHorizontal className="h-4 w-4" />
-                      第二步 · 单变量敏感性演练与 3×3 参考矩阵
+                      第二步 · 单变量敏感性演练与 3×3 参考矩阵（股权侧统一口径）
                     </div>
                     <p className="mt-1 text-[13px] text-muted">
-                      每次只拨动 1 个核心假设，感受折现率、5 年增速或退出倍数对合理价值的杠杆冲击。
+                      每次只拨动 1 个核心假设，感受股权要求回报率 r_e、5 年增速或退出市现率对合理股权价值的杠杆冲击。
                     </p>
                   </div>
 
@@ -843,7 +920,7 @@ export function ValuationLabPanel({
                             : "text-muted hover:text-ink"
                         }`}
                       >
-                        退出倍数法
+                        退出 P/FCF 倍数
                       </button>
                       <button
                         type="button"
@@ -862,10 +939,10 @@ export function ValuationLabPanel({
 
                 {/* 3 Sliders */}
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                  <div className="rounded-[8px] border border-rule bg-paper p-4 space-y-2">
+                  <div className="space-y-2 rounded-[8px] border border-rule bg-paper p-4">
                     <div className="flex items-center justify-between text-[13px]">
                       <span className="font-medium text-ink">
-                        要求年化回报率（折现率）
+                        股权要求年化回报率（r_e）
                       </span>
                       <span className="font-numeric font-bold text-brand">
                         {discountRatePct.toFixed(1)}%
@@ -889,10 +966,10 @@ export function ValuationLabPanel({
                     </div>
                   </div>
 
-                  <div className="rounded-[8px] border border-rule bg-paper p-4 space-y-2">
+                  <div className="space-y-2 rounded-[8px] border border-rule bg-paper p-4">
                     <div className="flex items-center justify-between text-[13px]">
                       <span className="font-medium text-ink">
-                        你的 5 年 FCF 增速假设
+                        你的 5 年 Levered FCF 增速假设
                       </span>
                       <span className="font-numeric font-bold text-brand">
                         {assumedCagrPct >= 0 ? "+" : ""}
@@ -939,10 +1016,10 @@ export function ValuationLabPanel({
                   </div>
 
                   {terminalMode === "exit_multiple" ? (
-                    <div className="rounded-[8px] border border-rule bg-paper p-4 space-y-2">
+                    <div className="space-y-2 rounded-[8px] border border-rule bg-paper p-4">
                       <div className="flex items-center justify-between text-[13px]">
                         <span className="font-medium text-ink">
-                          第 5 年退出倍数（EV / FCF）
+                          第 5 年退出市现率（P / FCF）
                         </span>
                         <span className="font-numeric font-bold text-brand">
                           {exitMultiple}×
@@ -966,7 +1043,7 @@ export function ValuationLabPanel({
                       </div>
                     </div>
                   ) : (
-                    <div className="rounded-[8px] border border-rule bg-paper p-4 space-y-2">
+                    <div className="space-y-2 rounded-[8px] border border-rule bg-paper p-4">
                       <div className="flex items-center justify-between text-[13px]">
                         <span className="font-medium text-ink">
                           永续增长率（g∞）
@@ -1029,10 +1106,10 @@ export function ValuationLabPanel({
                         </div>
                       </div>
                       <p className="mt-4 border-t border-rule pt-3 text-[12px] leading-[1.6] text-muted">
-                        对应隐含企业价值：
+                        对应隐含股权总市值：
                         <strong className="font-numeric text-ink">
                           {formatMoneyCompact(
-                            evaluation.singleVarPoint.impliedEnterpriseValue,
+                            evaluation.singleVarPoint.impliedEquityValue,
                             effectiveInputs.currency
                           )}
                         </strong>
@@ -1046,7 +1123,7 @@ export function ValuationLabPanel({
                         <thead>
                           <tr className="border-b border-rule bg-inset text-[12px] text-muted">
                             <th className="px-3 py-2.5 text-left font-semibold text-ink">
-                              折现率 \ 5年增速
+                              要求回报率 r_e \ 5年增速
                             </th>
                             {evaluation.sensitivityMatrix.colCagrRates.map(
                               (g, ci) => (
@@ -1114,7 +1191,7 @@ export function ValuationLabPanel({
                   </div>
                 ) : (
                   <div className="rounded-[8px] bg-inset p-4 text-[13px] text-muted">
-                    当前所选口径基准 FCF ≤ 0 或折现率设置不满足永续增长约束，请调整上方口径或参数。
+                    当前所选口径基准 Levered FCF ≤ 0 或股权要求回报率设置不满足永续增长约束，请调整上方口径或参数。
                   </div>
                 )}
               </div>
@@ -1122,7 +1199,7 @@ export function ValuationLabPanel({
           )}
 
           {/* ================= PORTFOLIO OVERLAP RISK CHECKLIST ================= */}
-          <div className="rounded-[10px] border border-rule bg-surface p-5 sm:p-6 space-y-4">
+          <div className="space-y-4 rounded-[10px] border border-rule bg-surface p-5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-[14px] font-semibold text-ink">
                 <ShieldAlert className="h-4 w-4 text-caution" />
