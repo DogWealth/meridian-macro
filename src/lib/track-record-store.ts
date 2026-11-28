@@ -53,6 +53,7 @@ export interface TrackRecordItem {
     targetMonth?: string;
     eventDate?: string;
     dataSourceLabel: string;
+    officialLinks?: Array<{ label: string; url: string }>;
   };
   status: TrackRecordVerdict;
   verification?: MacroVerificationSnapshot;
@@ -77,12 +78,12 @@ export interface TrackRecordDataset {
   storageMode: StorageMode;
 }
 
-const BUILTIN_DEMO_RECORD: TrackRecordItem = {
+const BUILTIN_US_DEMO_RECORD: TrackRecordItem = {
   id: "tr:demo:us-cpi-dfii10",
   origin: "builtin_demo",
   chapterKey: "inflation-slowdown-real-rates",
   title:
-    "2026-07 美国 CPI 同比放缓（2026-08-12 发布）时，10Y 实际利率 DFII10 是否下行？",
+    "【美国线】2026-07 美国 CPI 同比放缓（2026-08-12 发布）时，10Y 实际利率 DFII10 是否下行？",
   lockedAt: "2026-08-11T21:00:00+08:00",
   dueDate: "2026-08-12（2026-07 美国 CPI 官方发布日）",
   lockedStatement: {
@@ -102,6 +103,16 @@ const BUILTIN_DEMO_RECORD: TrackRecordItem = {
     eventDate: "2026-08-12",
     dataSourceLabel:
       "FRED 官方免费 CSV（锁窗：2026-07 CPIAUCNS ↔ 2026-08-12 DFII10）",
+    officialLinks: [
+      {
+        label: "FRED CPIAUCNS 官方 CSV",
+        url: "https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCNS",
+      },
+      {
+        label: "FRED DFII10 官方 CSV",
+        url: "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFII10",
+      },
+    ],
   },
   status: "pending",
   verificationHistory: [],
@@ -110,6 +121,52 @@ const BUILTIN_DEMO_RECORD: TrackRecordItem = {
     lessonLearned: "",
   },
 };
+
+const BUILTIN_CN_DEMO_RECORD: TrackRecordItem = {
+  id: "tr:demo:cn-cpi-m1-m2",
+  origin: "builtin_demo",
+  chapterKey: "reserves-credit-creation",
+  title:
+    "【中国线】国家统计局 CPI 同比与人民银行社融 / M1-M2 剪刀差验证：宽信用信号出现后，活期化是否真正跟进？",
+  lockedAt: "2026-11-28T09:00:00+08:00",
+  dueDate: "每月 9–15 日（统计局月度 CPI + 央行月度金融统计数据发布窗）",
+  lockedStatement: {
+    hypothesis:
+      "检验教材 M3.1 核心命题：当央行维持宽货币并出现社融同比企稳信号后，只有企业与居民存款“活期化”（M1-M2 剪刀差持续收窄）与核心 CPI 同比温和回升同步跟进，才能确认流动性真正打通至实体信用扩张。",
+    premise:
+      "人民银行月度金融统计数据报告显示社融存量同比企稳或回升（宽货币叠加政府/信贷投放发力）。",
+    criterion:
+      "同期或滞后 1 个月内，人民银行 M1 同比增速相对 M2 的负剪刀差显著收窄（企业活期存款活化），且国家统计局核心 CPI 同比摆脱低位徘徊。",
+    falsificationRule:
+      "若社融增量主要依赖政府债发行撑量、私人企业中长期贷款与 M1-M2 剪刀差持续走阔且核心 CPI 仍贴近零轴，则证伪“宽货币已转宽信用”，市场仍处 M3.1 所述的流动性淤积/资产荒阶段。",
+  },
+  verifier: {
+    kind: "cn_nbs_cpi_manual",
+    dataSourceLabel:
+      "国家统计局（月度 CPI 公告）+ 中国人民银行调查统计司（月度金融统计数据报告：社融 / M1 / M2）",
+    officialLinks: [
+      {
+        label: "国家统计局最新发布（CPI）",
+        url: "https://www.stats.gov.cn/sj/zxfb/",
+      },
+      {
+        label: "人民银行调查统计司（社融/M1/M2）",
+        url: "http://www.pbc.gov.cn/diaochatongjisi/116219/index.html",
+      },
+    ],
+  },
+  status: "pending",
+  verificationHistory: [],
+  userReflection: {
+    mistakeCategory: "",
+    lessonLearned: "",
+  },
+};
+
+const BUILTIN_DEMO_RECORDS: TrackRecordItem[] = [
+  BUILTIN_US_DEMO_RECORD,
+  BUILTIN_CN_DEMO_RECORD,
+];
 
 const REDIS_KEY = "dailydesk:track-record:v1";
 const LOCAL_FILE_PATH = path.join(process.cwd(), ".data", "track-record.json");
@@ -288,13 +345,13 @@ function mergeRecords(
 
   // 1. Seed existing persisted records first so verified states, history & reflections are preserved
   for (const r of stored) {
-    // Upgrade legacy builtin demo item only if it lacked a locked window & hasn't been verified yet
+    // Upgrade legacy US demo item only if it lacked a locked window or officialLinks
     if (
-      r.id === BUILTIN_DEMO_RECORD.id &&
+      r.id === BUILTIN_US_DEMO_RECORD.id &&
       (!r.verifier.targetMonth || !r.verifier.eventDate)
     ) {
       byId.set(r.id, {
-        ...BUILTIN_DEMO_RECORD,
+        ...BUILTIN_US_DEMO_RECORD,
         verificationHistory:
           r.verificationHistory && r.verificationHistory.length > 0
             ? r.verificationHistory
@@ -305,12 +362,25 @@ function mergeRecords(
       });
       continue;
     }
+    const matchingBuiltin = BUILTIN_DEMO_RECORDS.find((b) => b.id === r.id);
+    if (matchingBuiltin && !r.verifier.officialLinks && matchingBuiltin.verifier.officialLinks) {
+      byId.set(r.id, {
+        ...r,
+        verifier: {
+          ...r.verifier,
+          officialLinks: matchingBuiltin.verifier.officialLinks,
+        },
+      });
+      continue;
+    }
     byId.set(r.id, r);
   }
 
-  // 2. Ensure built-in FRED verifiable demo record exists
-  if (!byId.has(BUILTIN_DEMO_RECORD.id)) {
-    byId.set(BUILTIN_DEMO_RECORD.id, BUILTIN_DEMO_RECORD);
+  // 2. Ensure all built-in US + CN benchmark records exist
+  for (const demo of BUILTIN_DEMO_RECORDS) {
+    if (!byId.has(demo.id)) {
+      byId.set(demo.id, demo);
+    }
   }
 
   // 3. Auto-collect every watchList item from briefings

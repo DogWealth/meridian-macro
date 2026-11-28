@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowRight,
   BookOpen,
+  CalendarClock,
   Check,
   ChevronDown,
   ChevronUp,
@@ -23,7 +24,19 @@ import type {
   CurriculumModuleId,
   StandingCurriculumChapter,
 } from "@/lib/curriculum-store";
+import { SPACED_REVIEWS_STORAGE_KEY } from "@/lib/portfolio-context";
 import { PrimerSection, type CrossNavigationTarget } from "./PrimerSection";
+
+export interface SpacedReviewRecord {
+  chapterKey: string;
+  chapterTitle: string;
+  firstCompletedAt: string;
+  dueAt: string;
+  delayedCompletedAt?: string;
+  delayedDraft?: string;
+}
+
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface CurriculumSectionProps {
   briefings: DailyBriefing[];
@@ -76,7 +89,22 @@ export function CurriculumSection({
     Record<string, boolean>
   >({});
 
-  // Hydrate transfer question drafts from localStorage on mount
+  // Spaced Transfer Review (隔周换素材复答) persisted under SPACED_REVIEWS_STORAGE_KEY
+  const [spacedReviews, setSpacedReviews] = useState<
+    Record<string, SpacedReviewRecord>
+  >({});
+  const [reviewsHydrated, setReviewsHydrated] = useState(false);
+  const [delayedOpenMap, setDelayedOpenMap] = useState<Record<string, boolean>>(
+    {}
+  );
+  const [delayedHintMap, setDelayedHintMap] = useState<Record<string, boolean>>(
+    {}
+  );
+  const [delayedRevealedMap, setDelayedRevealedMap] = useState<
+    Record<string, boolean>
+  >({});
+
+  // Hydrate transfer question drafts & spaced reviews from localStorage on mount
   useEffect(() => {
     try {
       const raw = window.localStorage.getItem(TRANSFER_DRAFTS_KEY);
@@ -86,12 +114,135 @@ export function CurriculumSection({
           setTransferDrafts(parsed as Record<string, string>);
         }
       }
+      const rawReviews = window.localStorage.getItem(SPACED_REVIEWS_STORAGE_KEY);
+      if (rawReviews) {
+        const parsedReviews = JSON.parse(rawReviews);
+        if (parsedReviews && typeof parsedReviews === "object") {
+          setSpacedReviews(parsedReviews as Record<string, SpacedReviewRecord>);
+        }
+      }
     } catch {
       // ignore localStorage read errors
     } finally {
       setDraftsHydrated(true);
+      setReviewsHydrated(true);
     }
   }, []);
+
+  // Persist spaced reviews to localStorage
+  useEffect(() => {
+    if (!reviewsHydrated) return;
+    try {
+      window.localStorage.setItem(
+        SPACED_REVIEWS_STORAGE_KEY,
+        JSON.stringify(spacedReviews)
+      );
+    } catch {
+      // ignore localStorage write errors
+    }
+  }, [spacedReviews, reviewsHydrated]);
+
+  const scheduleSpacedReview = useCallback(
+    (ch: StandingCurriculumChapter) => {
+      if (!ch.delayedTransferQuestion) return;
+      const now = new Date();
+      const due = new Date(now.getTime() + SEVEN_DAYS_MS);
+      setSpacedReviews((prev) => {
+        const existing = prev[ch.chapterKey];
+        if (existing) return prev;
+        return {
+          ...prev,
+          [ch.chapterKey]: {
+            chapterKey: ch.chapterKey,
+            chapterTitle: ch.title,
+            firstCompletedAt: now.toISOString(),
+            dueAt: due.toISOString(),
+            delayedDraft: "",
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const updateDelayedDraft = useCallback(
+    (ch: StandingCurriculumChapter, text: string) => {
+      const now = new Date();
+      setSpacedReviews((prev) => {
+        const existing = prev[ch.chapterKey];
+        return {
+          ...prev,
+          [ch.chapterKey]: {
+            chapterKey: ch.chapterKey,
+            chapterTitle: ch.title,
+            firstCompletedAt: existing?.firstCompletedAt ?? now.toISOString(),
+            dueAt:
+              existing?.dueAt ??
+              new Date(now.getTime() + SEVEN_DAYS_MS).toISOString(),
+            delayedCompletedAt: existing?.delayedCompletedAt,
+            delayedDraft: text,
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const markDelayedReviewComplete = useCallback(
+    (ch: StandingCurriculumChapter) => {
+      const nowIso = new Date().toISOString();
+      setSpacedReviews((prev) => {
+        const existing = prev[ch.chapterKey];
+        return {
+          ...prev,
+          [ch.chapterKey]: {
+            chapterKey: ch.chapterKey,
+            chapterTitle: ch.title,
+            firstCompletedAt: existing?.firstCompletedAt ?? nowIso,
+            dueAt: existing?.dueAt ?? nowIso,
+            delayedDraft: existing?.delayedDraft ?? "",
+            delayedCompletedAt: nowIso,
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const spacedQueueSummary = useMemo(() => {
+    const nowMs = Date.now();
+    const entries = Object.values(spacedReviews);
+    const dueNow: SpacedReviewRecord[] = [];
+    const upcoming: SpacedReviewRecord[] = [];
+    const completed: SpacedReviewRecord[] = [];
+
+    for (const item of entries) {
+      if (item.delayedCompletedAt) {
+        completed.push(item);
+      } else if (new Date(item.dueAt).getTime() <= nowMs) {
+        dueNow.push(item);
+      } else {
+        upcoming.push(item);
+      }
+    }
+    dueNow.sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+    upcoming.sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+    return { dueNow, upcoming, completed, pendingCount: dueNow.length + upcoming.length };
+  }, [spacedReviews]);
+
+  const jumpToDelayedReview = (chapterKey: string) => {
+    setSubView("spine");
+    setSelectedModuleId("all");
+    setSelectedChapterKey(chapterKey);
+    setUserPickedChapter(true);
+    setDelayedOpenMap((prev) => ({ ...prev, [chapterKey]: true }));
+    window.setTimeout(() => {
+      const el = document.getElementById("delayed-transfer-card");
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }, 100);
+  };
 
   // Persist transfer question drafts to localStorage
   useEffect(() => {
@@ -353,8 +504,83 @@ export function CurriculumSection({
               宏观与金融经济学体系课
             </h1>
             <p className="reading-measure mt-3 text-[16px] leading-[1.78] text-muted">
-              按「先修因果链」组织的个人长期教材：先打通底层机制，再用<strong>换素材迁移题</strong>检验是否真懂、用<strong>最强反例边界</strong>防死背口诀、用<strong>经典金融史对照</strong>锚定真实周期。
+              按「先修因果链」组织的个人长期教材：先打通底层机制，再用<strong>换素材迁移题</strong>与<strong>隔周复答</strong>检验是否真懂、用<strong>最强反例边界</strong>防死背口诀、用<strong>经典金融史对照</strong>锚定真实周期。
             </p>
+
+            {/* Spaced Transfer Review Queue Bar */}
+            <div className="mt-5 rounded-[10px] border border-rule bg-surface p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5 text-[13px]">
+                  <CalendarClock className="h-4 w-4 text-brand" />
+                  <span className="font-semibold text-ink">
+                    隔周换素材迁移复答队列
+                  </span>
+                  <span className="font-numeric rounded-[4px] bg-caution-wash px-2 py-0.5 text-[12px] font-medium text-caution">
+                    已到期 {spacedQueueSummary.dueNow.length}
+                  </span>
+                  <span className="font-numeric rounded-[4px] bg-brand-wash px-2 py-0.5 text-[12px] font-medium text-brand">
+                    待复答 {spacedQueueSummary.pendingCount}
+                  </span>
+                  <span className="font-numeric rounded-[4px] bg-inset px-2 py-0.5 text-[12px] text-muted">
+                    已通过 {spacedQueueSummary.completed.length}
+                  </span>
+                </div>
+
+                {activeChapter?.delayedTransferQuestion && (
+                  <button
+                    type="button"
+                    onClick={() => jumpToDelayedReview(activeChapter.chapterKey)}
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] bg-brand px-3 text-[12px] font-medium text-on-brand transition hover:bg-brand-hover"
+                  >
+                    <span>立即进入本章隔周复答检验</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {spacedQueueSummary.dueNow.length > 0 ||
+              spacedQueueSummary.upcoming.length > 0 ? (
+                <div className="mt-3 flex flex-wrap gap-2 border-t border-rule pt-3">
+                  {[
+                    ...spacedQueueSummary.dueNow,
+                    ...spacedQueueSummary.upcoming,
+                  ].map((item) => {
+                    const isDue =
+                      new Date(item.dueAt).getTime() <= Date.now();
+                    const daysLeft = Math.max(
+                      0,
+                      Math.ceil(
+                        (new Date(item.dueAt).getTime() - Date.now()) /
+                          (24 * 60 * 60 * 1000)
+                      )
+                    );
+                    return (
+                      <button
+                        key={item.chapterKey}
+                        type="button"
+                        onClick={() => jumpToDelayedReview(item.chapterKey)}
+                        className={`inline-flex items-center gap-2 rounded-[6px] border px-3 py-1.5 text-[12px] transition ${
+                          isDue
+                            ? "border-caution/50 bg-caution-wash text-caution hover:opacity-90"
+                            : "border-rule bg-paper text-ink hover:border-brand"
+                        }`}
+                      >
+                        <span className="font-medium">
+                          {item.chapterTitle}
+                        </span>
+                        <span className="font-numeric text-[11px] opacity-85">
+                          {isDue ? "已到期 · 立即复答" : `${daysLeft} 天后到期`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="mt-2 text-[13px] text-muted">
+                  完成任意常设章的首次「换素材迁移题」并揭晓解析后，系统将自动安排 7 天后的不同国家/年代隔周复答（也可随时点击右侧按钮提前演练）。
+                </p>
+              )}
+            </div>
           </header>
 
           {loading && !dataset && (
@@ -967,18 +1193,22 @@ export function CurriculumSection({
 
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={() => {
+                              const nextVal =
+                                !transferRevealed[activeChapter.chapterKey];
                               setTransferRevealed((prev) => ({
                                 ...prev,
-                                [activeChapter.chapterKey]:
-                                  !prev[activeChapter.chapterKey],
-                              }))
-                            }
+                                [activeChapter.chapterKey]: nextVal,
+                              }));
+                              if (nextVal) {
+                                scheduleSpacedReview(activeChapter);
+                              }
+                            }}
                             className="inline-flex min-h-[38px] items-center rounded-[6px] bg-brand px-4 text-[13px] font-medium text-on-brand transition hover:bg-brand-hover"
                           >
                             {transferRevealed[activeChapter.chapterKey]
                               ? "收起迁移解析"
-                              : "揭晓参考解析"}
+                              : "揭晓参考解析（自动排入 7 日复答）"}
                           </button>
                         </div>
 
@@ -1009,6 +1239,184 @@ export function CurriculumSection({
                         )}
                       </div>
                     </section>
+
+                    {/* Delayed Spaced Transfer Review (隔周换素材迁移复答) */}
+                    {activeChapter.delayedTransferQuestion && (() => {
+                      const dq = activeChapter.delayedTransferQuestion;
+                      const reviewRec = spacedReviews[activeChapter.chapterKey];
+                      const isDelayedOpen = Boolean(
+                        delayedOpenMap[activeChapter.chapterKey]
+                      );
+                      const isDelayedDone = Boolean(
+                        reviewRec?.delayedCompletedAt
+                      );
+                      const isDueNow =
+                        Boolean(reviewRec) &&
+                        !isDelayedDone &&
+                        new Date(reviewRec.dueAt).getTime() <= Date.now();
+                      const daysLeft = reviewRec
+                        ? Math.max(
+                            0,
+                            Math.ceil(
+                              (new Date(reviewRec.dueAt).getTime() -
+                                Date.now()) /
+                                (24 * 60 * 60 * 1000)
+                            )
+                          )
+                        : null;
+
+                      return (
+                        <section
+                          id="delayed-transfer-card"
+                          className="scroll-mt-24 rounded-[10px] border border-brand/35 bg-inset/75 p-6"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                                <span className="inline-flex items-center gap-1 font-semibold text-brand uppercase">
+                                  <CalendarClock className="h-3.5 w-3.5" />
+                                  <span>{dq.contextLabel}</span>
+                                </span>
+                                {isDelayedDone ? (
+                                  <span className="rounded-[4px] bg-brand-wash px-2 py-0.5 font-semibold text-brand">
+                                    已通过隔周复答 ✓
+                                  </span>
+                                ) : isDueNow ? (
+                                  <span className="rounded-[4px] bg-caution-wash px-2 py-0.5 font-semibold text-caution">
+                                    已到期 · 建议立即复答
+                                  </span>
+                                ) : reviewRec ? (
+                                  <span className="font-numeric rounded-[4px] bg-surface px-2 py-0.5 text-muted">
+                                    7 日计划：约 {daysLeft} 天后到期（可提前检验）
+                                  </span>
+                                ) : (
+                                  <span className="rounded-[4px] bg-surface px-2 py-0.5 text-muted">
+                                    换国家/年代二次检验
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-1 text-[13px] text-muted">
+                                用全新国家与历史年代的陌生素材，检验你是否真正掌握了本章因果模型，而非记住原题答案。
+                              </p>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDelayedOpenMap((prev) => ({
+                                  ...prev,
+                                  [activeChapter.chapterKey]: !isDelayedOpen,
+                                }))
+                              }
+                              className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-[6px] bg-brand px-4 text-[13px] font-medium text-on-brand transition hover:bg-brand-hover"
+                            >
+                              <span>
+                                {isDelayedOpen
+                                  ? "收起隔周复答题"
+                                  : "立即进入隔周复答检验"}
+                              </span>
+                              {isDelayedOpen ? (
+                                <ChevronUp className="h-4 w-4" />
+                              ) : (
+                                <ChevronDown className="h-4 w-4" />
+                              )}
+                            </button>
+                          </div>
+
+                          {isDelayedOpen && (
+                            <div className="reading-measure mt-5 space-y-4 border-t border-rule pt-5">
+                              <p className="text-[15px] leading-[1.78] text-ink">
+                                {dq.scenario}
+                              </p>
+                              <p className="text-[16px] font-semibold leading-[1.65] text-ink">
+                                {dq.prompt}
+                              </p>
+
+                              <textarea
+                                value={reviewRec?.delayedDraft ?? ""}
+                                onChange={(e) =>
+                                  updateDelayedDraft(
+                                    activeChapter,
+                                    e.target.value
+                                  )
+                                }
+                                rows={3}
+                                placeholder="不翻回上文，用本章核心恒等式与边界条件写下你的跨情境推导（自动持久化）..."
+                                className="w-full rounded-[6px] border border-control bg-surface p-3.5 text-[15px] leading-[1.7] text-ink placeholder:text-muted/70"
+                              />
+
+                              <div className="flex flex-wrap items-center justify-between gap-3">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDelayedHintMap((prev) => ({
+                                      ...prev,
+                                      [activeChapter.chapterKey]:
+                                        !prev[activeChapter.chapterKey],
+                                    }))
+                                  }
+                                  className="inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink"
+                                >
+                                  <span>
+                                    {delayedHintMap[activeChapter.chapterKey]
+                                      ? "收起思路提示"
+                                      : "看思路提示"}
+                                  </span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const nextRev =
+                                      !delayedRevealedMap[
+                                        activeChapter.chapterKey
+                                      ];
+                                    setDelayedRevealedMap((prev) => ({
+                                      ...prev,
+                                      [activeChapter.chapterKey]: nextRev,
+                                    }));
+                                    if (nextRev) {
+                                      markDelayedReviewComplete(activeChapter);
+                                    }
+                                  }}
+                                  className="inline-flex min-h-[38px] items-center rounded-[6px] bg-brand px-4 text-[13px] font-medium text-on-brand transition hover:bg-brand-hover"
+                                >
+                                  {delayedRevealedMap[activeChapter.chapterKey]
+                                    ? "收起复答解析"
+                                    : "揭晓复答解析 & 标记通过"}
+                                </button>
+                              </div>
+
+                              {delayedHintMap[activeChapter.chapterKey] && (
+                                <div className="rounded-[6px] bg-paper px-4 py-2.5 text-[14px] text-muted">
+                                  <span className="font-semibold text-ink">
+                                    提示：
+                                  </span>
+                                  {dq.hint}
+                                </div>
+                              )}
+
+                              {delayedRevealedMap[activeChapter.chapterKey] && (
+                                <div className="space-y-3 rounded-[8px] border-l-2 border-brand bg-paper p-4 text-[15px] leading-[1.8] text-ink">
+                                  <div>
+                                    <div className="text-[12px] font-semibold text-brand">
+                                      隔周复答参考解析
+                                    </div>
+                                    <p className="mt-1">{dq.referenceAnswer}</p>
+                                  </div>
+                                  <div className="border-t border-rule pt-2.5 text-[14px] font-medium">
+                                    <span className="text-brand">
+                                      跨情境核心原则：
+                                    </span>
+                                    {dq.keyPrinciple}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </section>
+                      );
+                    })()}
 
                     {/* Core Terms Mastery & Attached Briefing Cases */}
                     <footer className="space-y-5 border-t border-rule pt-6">
