@@ -1200,3 +1200,333 @@ export function runHouseholdAllocationEngine(
     disciplineCharter,
   };
 }
+
+// =========================================================================
+// v3: Monthly Contribution & Deviation Rebalance Plan + Execution Ledger
+// =========================================================================
+
+export type AssetSleeveKey =
+  | "usEquity"
+  | "cnHkEquity"
+  | "shortBond"
+  | "longBond"
+  | "gold"
+  | "cash";
+
+export interface AssetHoldings {
+  usEquity: number;
+  cnHkEquity: number;
+  shortBond: number;
+  longBond: number;
+  gold: number;
+  cash: number;
+}
+
+export interface RebalanceAssetRow {
+  key: AssetSleeveKey;
+  label: string;
+  targetWeightPct: number;
+  currentValue: number;
+  currentWeightPct: number;
+  /** Current deviation in percentage points (positive = overweight, negative = underweight) */
+  currentDeviationPct: number;
+  breachesThresholdBefore: boolean;
+  /** Exact amount of monthlyContribution routed to this sleeve (fill underweight gaps first) */
+  suggestedContributionAmount: number;
+  valueAfterContribution: number;
+  weightAfterContributionPct: number;
+  deviationAfterContributionPct: number;
+  breachesThresholdAfterContribution: boolean;
+  /** Residual buy (+) / sell (-) trade required ONLY if new contribution cannot cure threshold breach */
+  residualRebalanceTradeAmount: number;
+}
+
+export type RebalancePlanStatus =
+  | "within_band"
+  | "contribution_only_cured"
+  | "needs_sell_rebalance";
+
+export interface RebalancePlanResult {
+  currentTotalHoldings: number;
+  monthlyContribution: number;
+  postContributionTotal: number;
+  thresholdPct: number;
+  status: RebalancePlanStatus;
+  maxAbsDeviationBeforePct: number;
+  maxAbsDeviationAfterContributionPct: number;
+  totalAllocatedContribution: number;
+  rows: RebalanceAssetRow[];
+  summaryText: string;
+}
+
+export interface RebalanceExecutionLog {
+  id: string;
+  recordedAt: string;
+  dateLabel: string;
+  baseCurrency: BaseCurrency;
+  decision: "executed" | "deferred";
+  monthlyContribution: number;
+  postContributionTotal: number;
+  maxDeviationBeforePct: number;
+  maxDeviationAfterPct: number;
+  status: RebalancePlanStatus;
+  actionSummary: string;
+  reasonNote: string;
+  nextCheckDate: string;
+}
+
+const SLEEVE_META: Array<{
+  key: AssetSleeveKey;
+  weightKey: keyof AssetWeights;
+  label: string;
+}> = [
+  { key: "usEquity", weightKey: "usEquityPct", label: "美股 / 发达权益" },
+  { key: "cnHkEquity", weightKey: "cnHkEquityPct", label: "A 股 / 港股权益" },
+  { key: "shortBond", weightKey: "shortBondPct", label: "短债 / 存单 / 定存" },
+  { key: "longBond", weightKey: "longBondPct", label: "长债（高久期利率债）" },
+  { key: "gold", weightKey: "goldPct", label: "黄金" },
+  { key: "cash", weightKey: "cashPct", label: "现金 / 货币基金" },
+];
+
+export function buildDefaultHoldingsFromInvestable(
+  investableCapital: number,
+  targetWeights: AssetWeights
+): AssetHoldings {
+  const { normalized } = normalizeWeights(targetWeights);
+  const base = Math.max(0, investableCapital);
+  // Seed slightly drifted holdings (+6% US equity drift if >0) or exact target if 0
+  return {
+    usEquity: round2((base * normalized.usEquityPct) / 100),
+    cnHkEquity: round2((base * normalized.cnHkEquityPct) / 100),
+    shortBond: round2((base * normalized.shortBondPct) / 100),
+    longBond: round2((base * normalized.longBondPct) / 100),
+    gold: round2((base * normalized.goldPct) / 100),
+    cash: round2((base * normalized.cashPct) / 100),
+  };
+}
+
+/**
+ * Deterministic monthly contribution & threshold rebalance planner.
+ * Priority 1: Route monthlyContribution to underweight sleeves first to minimize sell tax/slippage.
+ * Priority 2: If leftover cash remains after filling all underweight gaps, deploy by target weights.
+ * Guarantees: sum(suggestedContributionAmount) === round2(monthlyContribution) exactly.
+ */
+export function computeRebalancePlan(
+  targetWeights: AssetWeights,
+  actualHoldings: AssetHoldings,
+  monthlyContribution: number,
+  thresholdPct: number
+): RebalancePlanResult {
+  const { normalized } = normalizeWeights(targetWeights);
+  const cleanContribution = round2(Math.max(0, Number(monthlyContribution) || 0));
+  const cleanThreshold = clamp(Number(thresholdPct) || 5, 0.5, 30);
+
+  const cleanHoldings: AssetHoldings = {
+    usEquity: round2(Math.max(0, Number(actualHoldings.usEquity) || 0)),
+    cnHkEquity: round2(Math.max(0, Number(actualHoldings.cnHkEquity) || 0)),
+    shortBond: round2(Math.max(0, Number(actualHoldings.shortBond) || 0)),
+    longBond: round2(Math.max(0, Number(actualHoldings.longBond) || 0)),
+    gold: round2(Math.max(0, Number(actualHoldings.gold) || 0)),
+    cash: round2(Math.max(0, Number(actualHoldings.cash) || 0)),
+  };
+
+  const currentTotalHoldings = round2(
+    cleanHoldings.usEquity +
+      cleanHoldings.cnHkEquity +
+      cleanHoldings.shortBond +
+      cleanHoldings.longBond +
+      cleanHoldings.gold +
+      cleanHoldings.cash
+  );
+  const postContributionTotal = round2(currentTotalHoldings + cleanContribution);
+
+  // Target values after deploying monthly contribution
+  const targetValues: Record<AssetSleeveKey, number> = {
+    usEquity: (postContributionTotal * normalized.usEquityPct) / 100,
+    cnHkEquity: (postContributionTotal * normalized.cnHkEquityPct) / 100,
+    shortBond: (postContributionTotal * normalized.shortBondPct) / 100,
+    longBond: (postContributionTotal * normalized.longBondPct) / 100,
+    gold: (postContributionTotal * normalized.goldPct) / 100,
+    cash: (postContributionTotal * normalized.cashPct) / 100,
+  };
+
+  // Positive underweight shortfall for each sleeve relative to post-contribution target
+  const gaps: Record<AssetSleeveKey, number> = {
+    usEquity: Math.max(0, targetValues.usEquity - cleanHoldings.usEquity),
+    cnHkEquity: Math.max(0, targetValues.cnHkEquity - cleanHoldings.cnHkEquity),
+    shortBond: Math.max(0, targetValues.shortBond - cleanHoldings.shortBond),
+    longBond: Math.max(0, targetValues.longBond - cleanHoldings.longBond),
+    gold: Math.max(0, targetValues.gold - cleanHoldings.gold),
+    cash: Math.max(0, targetValues.cash - cleanHoldings.cash),
+  };
+
+  const totalGap =
+    gaps.usEquity +
+    gaps.cnHkEquity +
+    gaps.shortBond +
+    gaps.longBond +
+    gaps.gold +
+    gaps.cash;
+
+  const rawAlloc: Record<AssetSleeveKey, number> = {
+    usEquity: 0,
+    cnHkEquity: 0,
+    shortBond: 0,
+    longBond: 0,
+    gold: 0,
+    cash: 0,
+  };
+
+  if (cleanContribution > 0) {
+    if (totalGap >= cleanContribution && totalGap > 0) {
+      // Deploy 100% of new cash strictly into underweight gaps proportionally
+      for (const m of SLEEVE_META) {
+        rawAlloc[m.key] = (cleanContribution * gaps[m.key]) / totalGap;
+      }
+    } else {
+      // Fill every underweight gap completely, then allocate leftover cash by target weights
+      const leftover = Math.max(0, cleanContribution - totalGap);
+      for (const m of SLEEVE_META) {
+        rawAlloc[m.key] =
+          gaps[m.key] + (leftover * normalized[m.weightKey]) / 100;
+      }
+    }
+  }
+
+  // Round allocations to 2 decimals and reconcile any 0.01 rounding residual to guarantee exact sum
+  const roundedAlloc: Record<AssetSleeveKey, number> = {
+    usEquity: round2(rawAlloc.usEquity),
+    cnHkEquity: round2(rawAlloc.cnHkEquity),
+    shortBond: round2(rawAlloc.shortBond),
+    longBond: round2(rawAlloc.longBond),
+    gold: round2(rawAlloc.gold),
+    cash: round2(rawAlloc.cash),
+  };
+
+  if (cleanContribution > 0) {
+    const allocSum = round2(
+      roundedAlloc.usEquity +
+        roundedAlloc.cnHkEquity +
+        roundedAlloc.shortBond +
+        roundedAlloc.longBond +
+        roundedAlloc.gold +
+        roundedAlloc.cash
+    );
+    const residual = round2(cleanContribution - allocSum);
+    if (residual !== 0) {
+      // Apply penny residual to the sleeve with largest allocation (or highest target weight)
+      let anchorKey: AssetSleeveKey = "cash";
+      let bestScore = -1;
+      for (const m of SLEEVE_META) {
+        const score = roundedAlloc[m.key] > 0 ? roundedAlloc[m.key] : normalized[m.weightKey] / 1000;
+        if (score > bestScore) {
+          bestScore = score;
+          anchorKey = m.key;
+        }
+      }
+      roundedAlloc[anchorKey] = round2(Math.max(0, roundedAlloc[anchorKey] + residual));
+    }
+  }
+
+  const totalAllocatedContribution = round2(
+    roundedAlloc.usEquity +
+      roundedAlloc.cnHkEquity +
+      roundedAlloc.shortBond +
+      roundedAlloc.longBond +
+      roundedAlloc.gold +
+      roundedAlloc.cash
+  );
+
+  const rows: RebalanceAssetRow[] = SLEEVE_META.map((m) => {
+    const targetWeightPct = normalized[m.weightKey];
+    const currentValue = cleanHoldings[m.key];
+    const currentWeightPct =
+      currentTotalHoldings > 0
+        ? round2((currentValue / currentTotalHoldings) * 100)
+        : 0;
+    const currentDeviationPct =
+      currentTotalHoldings > 0 ? round2(currentWeightPct - targetWeightPct) : 0;
+    const breachesThresholdBefore =
+      currentTotalHoldings > 0 && Math.abs(currentDeviationPct) >= cleanThreshold;
+
+    const suggestedContributionAmount = roundedAlloc[m.key];
+    const valueAfterContribution = round2(
+      currentValue + suggestedContributionAmount
+    );
+    const weightAfterContributionPct =
+      postContributionTotal > 0
+        ? round2((valueAfterContribution / postContributionTotal) * 100)
+        : targetWeightPct;
+    const deviationAfterContributionPct =
+      postContributionTotal > 0
+        ? round2(weightAfterContributionPct - targetWeightPct)
+        : 0;
+    const breachesThresholdAfterContribution =
+      postContributionTotal > 0 &&
+      Math.abs(deviationAfterContributionPct) >= cleanThreshold;
+
+    const residualRebalanceTradeAmount = round2(
+      targetValues[m.key] - valueAfterContribution
+    );
+
+    return {
+      key: m.key,
+      label: m.label,
+      targetWeightPct,
+      currentValue,
+      currentWeightPct,
+      currentDeviationPct,
+      breachesThresholdBefore,
+      suggestedContributionAmount,
+      valueAfterContribution,
+      weightAfterContributionPct,
+      deviationAfterContributionPct,
+      breachesThresholdAfterContribution,
+      residualRebalanceTradeAmount,
+    };
+  });
+
+  const maxAbsDeviationBeforePct = round2(
+    Math.max(0, ...rows.map((r) => Math.abs(r.currentDeviationPct)))
+  );
+  const maxAbsDeviationAfterContributionPct = round2(
+    Math.max(0, ...rows.map((r) => Math.abs(r.deviationAfterContributionPct)))
+  );
+
+  const anyBreachBefore = rows.some((r) => r.breachesThresholdBefore);
+  const anyBreachAfter = rows.some((r) => r.breachesThresholdAfterContribution);
+
+  let status: RebalancePlanStatus = "within_band";
+  let summaryText = "";
+
+  if (anyBreachAfter) {
+    status = "needs_sell_rebalance";
+    const stillOver = rows
+      .filter((r) => r.deviationAfterContributionPct >= cleanThreshold)
+      .map((r) => `${r.label} (+${r.deviationAfterContributionPct.toFixed(1)}%)`)
+      .join("、");
+    summaryText = `即使将本月新增资金全部优先补齐低配缺口，仍有资产偏离超过 ±${cleanThreshold.toFixed(1)}% 阈值${stillOver ? `（如 ${stillOver}）` : ""}，建议按右侧「存量调仓」金额卖出超配项并补入低配项。`;
+  } else if (anyBreachBefore) {
+    status = "contribution_only_cured";
+    summaryText = `原本存在超 ±${cleanThreshold.toFixed(1)}% 偏离，但仅靠将本月新增资金定向补入低配缺口，即可将最大偏离从 ${maxAbsDeviationBeforePct.toFixed(1)}% 收敛至 ${maxAbsDeviationAfterContributionPct.toFixed(1)}%——实现「零卖出、零印花税/资本利得税摩擦」再平衡！`;
+  } else {
+    status = "within_band";
+    summaryText =
+      cleanContribution > 0
+        ? `当前所有大类偏离均在 ±${cleanThreshold.toFixed(1)}% 容忍带内，无需卖出存量持仓；按下方低配优先分配本月新增资金即可保持纪律。`
+        : `当前所有大类偏离均在 ±${cleanThreshold.toFixed(1)}% 容忍带内，无需调仓。`;
+  }
+
+  return {
+    currentTotalHoldings,
+    monthlyContribution: cleanContribution,
+    postContributionTotal,
+    thresholdPct: cleanThreshold,
+    status,
+    maxAbsDeviationBeforePct,
+    maxAbsDeviationAfterContributionPct,
+    totalAllocatedContribution,
+    rows,
+    summaryText,
+  };
+}

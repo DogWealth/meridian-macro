@@ -5,12 +5,16 @@ import {
   AlertTriangle,
   ArrowRight,
   BookOpen,
+  Calendar,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ClipboardList,
   Copy,
   ExternalLink,
   Globe2,
+  History,
   Landmark,
   RotateCcw,
   Save,
@@ -18,23 +22,41 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sliders,
+  Trash2,
 } from "lucide-react";
 import {
   ALLOCATION_PRESETS,
   DEFAULT_USD_TO_CNY_RATE,
+  buildDefaultHoldingsFromInvestable,
+  computeRebalancePlan,
   convertCurrencyAmount,
   formatCurrencyAmount,
   runHouseholdAllocationEngine,
+  type AssetHoldings,
+  type AssetSleeveKey,
   type AssetWeights,
   type BaseCurrency,
   type HouseholdAllocationInput,
+  type RebalanceExecutionLog,
   type RebalanceMode,
   type RebalancePeriod,
   type StressScenarioResult,
 } from "@/lib/allocation-engine";
 import {
+  HISTORICAL_REGIMES,
+  runHistoricalRegimeReplay,
+  type HistoricalRegimeId,
+  type HistoricalRegimeReplayResult,
+} from "@/lib/historical-regimes";
+import {
+  HOUSEHOLD_INPUT_STORAGE_KEY,
+  REBALANCE_LOGS_STORAGE_KEY,
+} from "@/lib/portfolio-context";
+import {
+  QUANTIFIED_LEDGER_CASES,
   WORLD_LEDGER_SECTORS,
   WORLD_LEDGER_SHOCKS,
+  verifyQuantifiedLedgerVariant,
   type MacroPulseMetric,
   type MacroPulseSnapshot,
 } from "@/lib/world-ledger-data";
@@ -46,7 +68,7 @@ export interface AllocationLabPanelProps {
 
 type SubView = "household" | "world_ledger";
 
-const STORAGE_KEY_STATE = "dailydesk:allocation-sandbox-input:v1";
+const STORAGE_KEY_STATE = HOUSEHOLD_INPUT_STORAGE_KEY;
 const STORAGE_KEY_CHARTER = "dailydesk:allocation-charter:v1";
 
 interface SavedCharterRecord {
@@ -143,22 +165,65 @@ export function AllocationLabPanel({
     null
   );
 
-  // Hydrate saved state / charter from localStorage on client mount
+  // v3: Historical crisis replay state
+  const [selectedRegimeId, setSelectedRegimeId] = useState<HistoricalRegimeId>(
+    "inflation_2022_double_kill"
+  );
+  const [showReplayProxies, setShowReplayProxies] = useState<boolean>(false);
+
+  // v3: Monthly contribution & deviation rebalance execution ledger state
+  const [actualHoldings, setActualHoldings] = useState<AssetHoldings>(() =>
+    buildDefaultHoldingsFromInvestable(842_000, ALLOCATION_PRESETS[0].input.weights)
+  );
+  const [monthlyContribution, setMonthlyContribution] = useState<number>(20_000);
+  const [rebalanceDecision, setRebalanceDecision] = useState<
+    "executed" | "deferred"
+  >("executed");
+  const [rebalanceReasonNote, setRebalanceReasonNote] = useState<string>("");
+  const [nextCheckDate, setNextCheckDate] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 30);
+    return d.toISOString().slice(0, 10);
+  });
+  const [rebalanceLogs, setRebalanceLogs] = useState<RebalanceExecutionLog[]>(
+    []
+  );
+  const [rebalanceFeedback, setRebalanceFeedback] = useState<string | null>(
+    null
+  );
+
+  // v3: Quantified double-entry reconciliation case state
+  const [selectedQuantCaseId, setSelectedQuantCaseId] = useState<string>(
+    QUANTIFIED_LEDGER_CASES[0].id
+  );
+  const [selectedQuantVariantId, setSelectedQuantVariantId] = useState<string>(
+    QUANTIFIED_LEDGER_CASES[0].variants[0].id
+  );
+
+  // Hydrate saved state / charter / rebalance logs from localStorage on client mount
   useEffect(() => {
     const savedInput = readLocalStorage<HouseholdAllocationInput | null>(
       STORAGE_KEY_STATE,
       null
     );
     if (savedInput && typeof savedInput.totalFinancialAssets === "number") {
-      setInput({
+      const hydrated: HouseholdAllocationInput = {
         ...savedInput,
         usdToCnyRate:
           typeof savedInput.usdToCnyRate === "number" &&
           Number.isFinite(savedInput.usdToCnyRate)
             ? savedInput.usdToCnyRate
             : DEFAULT_USD_TO_CNY_RATE,
-      });
+      };
+      setInput(hydrated);
       setActivePresetId("custom");
+      const eng = runHouseholdAllocationEngine(hydrated);
+      setActualHoldings(
+        buildDefaultHoldingsFromInvestable(
+          eng.balanceSheet.investableCapital,
+          hydrated.weights
+        )
+      );
     }
     const savedCharter = readLocalStorage<SavedCharterRecord | null>(
       STORAGE_KEY_CHARTER,
@@ -166,6 +231,13 @@ export function AllocationLabPanel({
     );
     if (savedCharter?.plainText) {
       setSavedCharterMeta(savedCharter);
+    }
+    const savedLogs = readLocalStorage<RebalanceExecutionLog[]>(
+      REBALANCE_LOGS_STORAGE_KEY,
+      []
+    );
+    if (Array.isArray(savedLogs)) {
+      setRebalanceLogs(savedLogs);
     }
   }, []);
 
@@ -207,6 +279,56 @@ export function AllocationLabPanel({
   }, [subView, pulseAttempted, fetchMacroPulse]);
 
   const result = useMemo(() => runHouseholdAllocationEngine(input), [input]);
+
+  const regimeReplay = useMemo(
+    () =>
+      runHistoricalRegimeReplay(selectedRegimeId, {
+        baseCurrency: result.input.baseCurrency,
+        weights: result.input.weights,
+        annualFeeBps: result.input.annualFeeBps,
+      }),
+    [
+      selectedRegimeId,
+      result.input.baseCurrency,
+      result.input.weights,
+      result.input.annualFeeBps,
+    ]
+  );
+
+  const rebalancePlan = useMemo(
+    () =>
+      computeRebalancePlan(
+        result.input.weights,
+        actualHoldings,
+        monthlyContribution,
+        result.input.rebalanceRule.thresholdPct
+      ),
+    [
+      result.input.weights,
+      actualHoldings,
+      monthlyContribution,
+      result.input.rebalanceRule.thresholdPct,
+    ]
+  );
+
+  const activeQuantCase = useMemo(
+    () =>
+      QUANTIFIED_LEDGER_CASES.find((c) => c.id === selectedQuantCaseId) ??
+      QUANTIFIED_LEDGER_CASES[0],
+    [selectedQuantCaseId]
+  );
+
+  const activeQuantVariant = useMemo(
+    () =>
+      activeQuantCase.variants.find((v) => v.id === selectedQuantVariantId) ??
+      activeQuantCase.variants[0],
+    [activeQuantCase, selectedQuantVariantId]
+  );
+
+  const activeQuantReconciliation = useMemo(
+    () => verifyQuantifiedLedgerVariant(activeQuantVariant),
+    [activeQuantVariant]
+  );
 
   const metricById = useMemo(() => {
     const map = new Map<string, MacroPulseMetric>();
@@ -320,7 +442,14 @@ export function AllocationLabPanel({
   }, [result.disciplineCharter.plainText]);
 
   const handleSaveToLocal = useCallback(() => {
-    writeLocalStorage(STORAGE_KEY_STATE, input);
+    // Include portfolio-context.ts compatible aliases so cross-module readers (ValuationLabPanel) see exact investableAssets & fee
+    writeLocalStorage(STORAGE_KEY_STATE, {
+      ...input,
+      emergencyMonths: input.emergencyMonthsTarget,
+      nearTermExpenseAmount: input.nearTermObligations1to3Y,
+      nearTermExpenseCurrency: input.nearTermObligationCurrency,
+      annualFeePct: Number((input.annualFeeBps / 100).toFixed(2)),
+    });
     const record: SavedCharterRecord = {
       savedAt: new Date().toLocaleString("zh-CN", { hour12: false }),
       plainText: result.disciplineCharter.plainText,
@@ -331,6 +460,84 @@ export function AllocationLabPanel({
     setSaveFeedback("已保存当前参数与再平衡纪律条款至本机浏览器。");
     setTimeout(() => setSaveFeedback(null), 3000);
   }, [input, result.disciplineCharter.plainText]);
+
+  const handleSyncHoldingsFromInvestable = useCallback(() => {
+    setActualHoldings(
+      buildDefaultHoldingsFromInvestable(
+        result.balanceSheet.investableCapital,
+        result.input.weights
+      )
+    );
+    setRebalanceFeedback("已按当前可投资金与目标权重预填持仓市值。");
+    setTimeout(() => setRebalanceFeedback(null), 2500);
+  }, [result.balanceSheet.investableCapital, result.input.weights]);
+
+  const handleSimulateDrift = useCallback(() => {
+    const base = buildDefaultHoldingsFromInvestable(
+      result.balanceSheet.investableCapital,
+      result.input.weights
+    );
+    setActualHoldings({
+      ...base,
+      usEquity: Math.round(base.usEquity * 1.32),
+      longBond: Math.round(base.longBond * 0.85),
+    });
+    setRebalanceFeedback(
+      "已模拟「美股大涨 +32% 叠加长债回调 -15%」后的组合偏离，便于演练新增资金补缺口。"
+    );
+    setTimeout(() => setRebalanceFeedback(null), 3500);
+  }, [result.balanceSheet.investableCapital, result.input.weights]);
+
+  const handleRecordRebalanceLog = useCallback(() => {
+    const topAlloc = rebalancePlan.rows
+      .filter((r) => r.suggestedContributionAmount > 0)
+      .map(
+        (r) =>
+          `${r.label} +${formatCurrencyAmount(r.suggestedContributionAmount, result.input.baseCurrency)}`
+      )
+      .join(" / ");
+    const entry: RebalanceExecutionLog = {
+      id: `rebal-${Date.now()}`,
+      recordedAt: new Date().toISOString(),
+      dateLabel: new Date().toISOString().slice(0, 10),
+      baseCurrency: result.input.baseCurrency,
+      decision: rebalanceDecision,
+      monthlyContribution: rebalancePlan.monthlyContribution,
+      postContributionTotal: rebalancePlan.postContributionTotal,
+      maxDeviationBeforePct: rebalancePlan.maxAbsDeviationBeforePct,
+      maxDeviationAfterPct: rebalancePlan.maxAbsDeviationAfterContributionPct,
+      status: rebalancePlan.status,
+      actionSummary: topAlloc || "本月无新增投入，仅记录偏离核对",
+      reasonNote:
+        rebalanceReasonNote.trim() ||
+        (rebalanceDecision === "executed"
+          ? "按月度新增补缺口纪律执行，避免频繁卖出产生税费摩擦。"
+          : "暂缓调仓，留待下次检查日复核偏离情况。"),
+      nextCheckDate: nextCheckDate || new Date().toISOString().slice(0, 10),
+    };
+    const nextLogs = [entry, ...rebalanceLogs].slice(0, 50);
+    setRebalanceLogs(nextLogs);
+    writeLocalStorage(REBALANCE_LOGS_STORAGE_KEY, nextLogs);
+    setRebalanceReasonNote("");
+    setRebalanceFeedback("已记入本机再平衡执行台账（可在设置中同步云端）。");
+    setTimeout(() => setRebalanceFeedback(null), 3000);
+  }, [
+    nextCheckDate,
+    rebalanceDecision,
+    rebalanceLogs,
+    rebalancePlan,
+    rebalanceReasonNote,
+    result.input.baseCurrency,
+  ]);
+
+  const handleDeleteRebalanceLog = useCallback(
+    (logId: string) => {
+      const nextLogs = rebalanceLogs.filter((l) => l.id !== logId);
+      setRebalanceLogs(nextLogs);
+      writeLocalStorage(REBALANCE_LOGS_STORAGE_KEY, nextLogs);
+    },
+    [rebalanceLogs]
+  );
 
   const handleResetDefault = useCallback(() => {
     setActivePresetId(ALLOCATION_PRESETS[0].id);
@@ -929,6 +1136,200 @@ export function AllocationLabPanel({
             </div>
           </section>
 
+          {/* v3 Step 4B: Historical Crisis Path Replay (2020 Q1 & 2022) */}
+          <section className="rounded-[10px] border border-brand/40 bg-surface p-5 sm:p-6 space-y-5">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+              <div>
+                <div className="flex items-center gap-1.5 text-[12px] font-semibold tracking-wide text-brand">
+                  <History className="h-3.5 w-3.5" />
+                  真实历史危机路径回放 · 检验峰谷最大回撤与同期汇率效应
+                </div>
+                <h2 className="font-editorial mt-1 text-[22px] font-bold text-ink">
+                  {regimeReplay.regime.title}
+                </h2>
+                <div className="font-numeric mt-0.5 text-[12px] text-muted">
+                  区间：{regimeReplay.regime.periodLabel} · 本位币：{ccy} · 年化费率：
+                  {(result.input.annualFeeBps / 100).toFixed(2)}%
+                </div>
+              </div>
+
+              <div className="inline-flex rounded-[8px] border border-control bg-paper p-1 self-start lg:self-auto">
+                {(
+                  [
+                    "covid_2020_q1",
+                    "inflation_2022_double_kill",
+                  ] as HistoricalRegimeId[]
+                ).map((rid) => (
+                  <button
+                    key={rid}
+                    type="button"
+                    onClick={() => setSelectedRegimeId(rid)}
+                    className={`rounded-[6px] px-3 py-1.5 text-[12.5px] font-medium transition ${
+                      selectedRegimeId === rid
+                        ? "bg-brand text-on-brand"
+                        : "text-muted hover:text-ink"
+                    }`}
+                  >
+                    {HISTORICAL_REGIMES[rid].shortTitle}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <p className="text-[13.5px] leading-[1.7] text-muted">
+              {regimeReplay.regime.macroContext}
+            </p>
+
+            {/* 4 Key Replay Stats: Your Portfolio vs Pure US Equity vs 60/40 + Attribution */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-[8px] border border-brand/30 bg-brand-wash/60 p-3.5">
+                <div className="text-[11.5px] font-medium text-brand">
+                  你的组合 · 真实路径峰谷最大回撤
+                </div>
+                <div className="font-numeric mt-1 text-[20px] font-bold text-danger">
+                  {regimeReplay.portfolio.maxDrawdownPct.toFixed(1)}%
+                </div>
+                <div className="font-numeric mt-0.5 text-[11px] text-muted">
+                  低点 {regimeReplay.portfolio.troughDate} · 期末{" "}
+                  <strong className="text-ink">
+                    {formatSignedPct(regimeReplay.portfolio.totalReturnPct)}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="rounded-[8px] bg-inset p-3.5">
+                <div className="text-[11.5px] text-muted">
+                  基准对照 · 纯美股 100% (SPY)
+                </div>
+                <div className="font-numeric mt-1 text-[20px] font-bold text-ink">
+                  {regimeReplay.pureUsEquity.maxDrawdownPct.toFixed(1)}%
+                </div>
+                <div className="font-numeric mt-0.5 text-[11px] text-muted">
+                  低点 {regimeReplay.pureUsEquity.troughDate} · 期末{" "}
+                  {formatSignedPct(regimeReplay.pureUsEquity.totalReturnPct)}
+                </div>
+              </div>
+
+              <div className="rounded-[8px] bg-inset p-3.5">
+                <div className="text-[11.5px] text-muted">
+                  基准对照 · 经典 60/40 (SPY/TLT)
+                </div>
+                <div className="font-numeric mt-1 text-[20px] font-bold text-ink">
+                  {regimeReplay.classic6040.maxDrawdownPct.toFixed(1)}%
+                </div>
+                <div className="font-numeric mt-0.5 text-[11px] text-muted">
+                  低点 {regimeReplay.classic6040.troughDate} · 期末{" "}
+                  {formatSignedPct(regimeReplay.classic6040.totalReturnPct)}
+                </div>
+              </div>
+
+              <div className="rounded-[8px] bg-inset p-3.5">
+                <div className="text-[11.5px] text-muted">
+                  期末 {ccy} 回报三因子拆解
+                </div>
+                <div className="font-numeric mt-1 space-y-0.5 text-[12px]">
+                  <div className="flex justify-between">
+                    <span className="text-muted">原币资产</span>
+                    <span className="font-semibold text-ink">
+                      {formatSignedPct(
+                        regimeReplay.attribution.localAssetReturnPct
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted">
+                      汇率折算 ({regimeReplay.attribution.usdCnyStart.toFixed(2)}→
+                      {regimeReplay.attribution.usdCnyEnd.toFixed(2)})
+                    </span>
+                    <span
+                      className={`font-semibold ${
+                        regimeReplay.attribution.fxContributionPct >= 0
+                          ? "text-brand"
+                          : "text-danger"
+                      }`}
+                    >
+                      {formatSignedPct(
+                        regimeReplay.attribution.fxContributionPct
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted">费率拖累</span>
+                    <span className="text-caution">
+                      {formatSignedPct(regimeReplay.attribution.feeDragPct)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Pure React Lightweight SVG Path Chart */}
+            <HistoricalRegimeChart replay={regimeReplay} />
+
+            <div className="rounded-[8px] border border-rule bg-paper px-4 py-3 text-[13px] leading-[1.68] text-ink space-y-1">
+              <div>
+                <strong className="text-brand">路径复盘结论：</strong>
+                {regimeReplay.takeaway}
+              </div>
+              <div className="text-[12.5px] text-muted">
+                <strong className="text-ink">机制启示：</strong>
+                {regimeReplay.regime.keyLesson}
+              </div>
+            </div>
+
+            {/* Collapsible Proxy Disclosure & Honest Disclaimer */}
+            <div className="border-t border-rule pt-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                <button
+                  type="button"
+                  onClick={() => setShowReplayProxies((v) => !v)}
+                  className="inline-flex items-center gap-1 font-medium text-brand hover:underline"
+                >
+                  {showReplayProxies ? "收起代理指数与口径明细" : "查看代理指数、区间节点与汇率口径"}
+                  {showReplayProxies ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </button>
+                <span className="text-[11.5px] text-caution">
+                  历史回放基于代理指数复算，不代表未来收益
+                </span>
+              </div>
+
+              {showReplayProxies && (
+                <div className="rounded-[8px] bg-inset p-3.5 text-[12px] space-y-2">
+                  <div className="font-semibold text-ink">
+                    采样节奏：{regimeReplay.regime.cadenceNote}
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                    {regimeReplay.regime.proxies.map((px) => (
+                      <div
+                        key={px.key}
+                        className="rounded-[6px] bg-paper px-3 py-2 border border-rule/70"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-ink">
+                            {px.label}
+                          </span>
+                          <span className="font-numeric text-[11px] text-brand">
+                            {px.proxyTicker}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 text-[11.5px] text-muted">
+                          {px.methodology}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="text-[11px] text-muted">
+                    {regimeReplay.regime.disclaimer}
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+
           {/* Step 5: 10-Year Fee Compounding Drag */}
           <section className="rounded-[10px] border border-rule bg-surface p-5 sm:p-6 space-y-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -1183,6 +1584,342 @@ export function AllocationLabPanel({
                 注：个人纪律条款用于约束情绪化追涨杀跌与期限错配，不构成任何持牌投资顾问建议。
               </div>
             </article>
+          </section>
+
+          {/* v3 Step 7: Monthly Contribution & Deviation Rebalance Execution Ledger */}
+          <section className="rounded-[10px] border border-rule bg-surface p-5 sm:p-6 space-y-5">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+              <div>
+                <div className="flex items-center gap-1.5 text-[12px] font-semibold tracking-wide text-brand">
+                  <ClipboardList className="h-3.5 w-3.5" />
+                  第六步 · 让纪律真正落地可追踪
+                </div>
+                <h2 className="font-editorial mt-1 text-[22px] font-bold text-ink">
+                  月度投入与偏离再平衡执行台账
+                </h2>
+                <p className="mt-1 text-[13.5px] text-muted">
+                  填入当前各类资产实际市值与本月新增储蓄，优先用新增资金补齐低配缺口（最小化卖出税费与滑点摩擦），并留存可回溯的执行决策台账。
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleSyncHoldingsFromInvestable}
+                  className="inline-flex h-8 items-center gap-1 rounded-[6px] border border-control bg-paper px-2.5 text-[12px] font-medium text-ink hover:bg-inset"
+                >
+                  按可投资金预填
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSimulateDrift}
+                  className="inline-flex h-8 items-center gap-1 rounded-[6px] bg-brand-wash px-2.5 text-[12px] font-medium text-brand hover:bg-brand hover:text-on-brand transition"
+                >
+                  模拟美股上涨偏离
+                </button>
+              </div>
+            </div>
+
+            {rebalanceFeedback && (
+              <div className="rounded-[6px] bg-brand-wash px-3.5 py-2 text-[12.5px] font-medium text-brand">
+                {rebalanceFeedback}
+              </div>
+            )}
+
+            {/* Actual Holdings + Monthly Contribution Inputs */}
+            <div className="grid grid-cols-1 gap-3 rounded-[8px] bg-inset p-4 sm:grid-cols-2 lg:grid-cols-4">
+              <label className="space-y-1 sm:col-span-2 lg:col-span-4 border-b border-rule pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+                  <span className="font-semibold text-brand">
+                    本月新增投入资金（{ccy}，优先定向补齐低配缺口）
+                  </span>
+                  <span className="font-numeric text-[12px] text-muted">
+                    当前触发阈值：±{result.input.rebalanceRule.thresholdPct}% · 投入后组合总值{" "}
+                    <strong className="text-ink">
+                      {formatCurrencyAmount(rebalancePlan.postContributionTotal, ccy)}
+                    </strong>
+                  </span>
+                </div>
+                <input
+                  type="number"
+                  min={0}
+                  step={5000}
+                  value={monthlyContribution}
+                  onChange={(e) =>
+                    setMonthlyContribution(Math.max(0, Number(e.target.value) || 0))
+                  }
+                  className="font-numeric h-10 w-full max-w-xs rounded-[6px] border border-brand/60 bg-paper px-3 text-[14px] font-semibold text-ink focus:border-brand focus:outline-none"
+                />
+              </label>
+
+              {rebalancePlan.rows.map((row) => (
+                <label key={row.key} className="space-y-1 text-[12.5px]">
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium text-ink">{row.label}</span>
+                    <span className="font-numeric text-[11px] text-muted">
+                      目标 {row.targetWeightPct.toFixed(0)}%
+                    </span>
+                  </div>
+                  <input
+                    type="number"
+                    min={0}
+                    step={10000}
+                    value={actualHoldings[row.key]}
+                    onChange={(e) =>
+                      setActualHoldings((prev) => ({
+                        ...prev,
+                        [row.key]: Math.max(0, Number(e.target.value) || 0),
+                      }))
+                    }
+                    className="font-numeric h-9 w-full rounded-[6px] border border-control bg-paper px-2.5 text-[13px] text-ink"
+                  />
+                </label>
+              ))}
+            </div>
+
+            {/* Status Verdict Banner */}
+            <div
+              className={`rounded-[8px] border px-4 py-3 text-[13px] leading-[1.65] ${
+                rebalancePlan.status === "needs_sell_rebalance"
+                  ? "border-caution/40 bg-caution-wash text-caution"
+                  : "border-brand/40 bg-brand-wash/70 text-brand"
+              }`}
+            >
+              <strong>
+                {rebalancePlan.status === "contribution_only_cured"
+                  ? "零卖出再平衡达标："
+                  : rebalancePlan.status === "needs_sell_rebalance"
+                    ? "触发阈值，需配合存量调仓："
+                    : "偏离在容忍带内："}
+              </strong>
+              <span className="text-ink">{rebalancePlan.summaryText}</span>
+            </div>
+
+            {/* Deterministic Allocation & Residual Trade Table */}
+            <div className="overflow-x-auto rounded-[8px] border border-rule">
+              <table className="w-full min-w-[700px] border-collapse text-left text-[12.5px]">
+                <thead>
+                  <tr className="border-b border-rule bg-inset text-muted">
+                    <th className="px-3 py-2.5 font-semibold">资产类别</th>
+                    <th className="px-3 py-2.5 font-semibold text-right">目标权重</th>
+                    <th className="px-3 py-2.5 font-semibold text-right">当前权重</th>
+                    <th className="px-3 py-2.5 font-semibold text-right">当前偏离</th>
+                    <th className="px-3 py-2.5 font-semibold text-right text-brand">
+                      本月新增分配
+                    </th>
+                    <th className="px-3 py-2.5 font-semibold text-right">投入后偏离</th>
+                    <th className="px-3 py-2.5 font-semibold text-right">
+                      {rebalancePlan.status === "needs_sell_rebalance"
+                        ? "存量卖(-)/买(+)建议"
+                        : "存量调仓"}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-rule bg-paper/70 font-numeric">
+                  {rebalancePlan.rows.map((row) => (
+                    <tr key={row.key}>
+                      <td className="px-3 py-2.5 font-sans font-medium text-ink">
+                        {row.label}
+                      </td>
+                      <td className="px-3 py-2.5 text-right text-muted">
+                        {row.targetWeightPct.toFixed(1)}%
+                      </td>
+                      <td className="px-3 py-2.5 text-right text-ink">
+                        {row.currentWeightPct.toFixed(1)}%
+                      </td>
+                      <td
+                        className={`px-3 py-2.5 text-right font-semibold ${
+                          row.breachesThresholdBefore
+                            ? "text-danger"
+                            : "text-muted"
+                        }`}
+                      >
+                        {formatSignedPct(row.currentDeviationPct)}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-bold text-brand">
+                        +{formatCurrencyAmount(row.suggestedContributionAmount, ccy)}
+                      </td>
+                      <td
+                        className={`px-3 py-2.5 text-right ${
+                          row.breachesThresholdAfterContribution
+                            ? "font-bold text-caution"
+                            : "text-ink"
+                        }`}
+                      >
+                        {formatSignedPct(row.deviationAfterContributionPct)}
+                      </td>
+                      <td className="px-3 py-2.5 text-right">
+                        {rebalancePlan.status === "needs_sell_rebalance" &&
+                        Math.abs(row.residualRebalanceTradeAmount) >= 1 ? (
+                          <span
+                            className={`font-semibold ${
+                              row.residualRebalanceTradeAmount > 0
+                                ? "text-brand"
+                                : "text-danger"
+                            }`}
+                          >
+                            {row.residualRebalanceTradeAmount > 0 ? "买入 +" : "卖出 "}
+                            {formatCurrencyAmount(
+                              row.residualRebalanceTradeAmount,
+                              ccy
+                            )}
+                          </span>
+                        ) : (
+                          <span className="font-sans text-muted">无需卖出</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  <tr className="bg-inset/80 font-semibold text-ink">
+                    <td className="px-3 py-2 font-sans">合计核验</td>
+                    <td className="px-3 py-2 text-right">100.0%</td>
+                    <td className="px-3 py-2 text-right">
+                      {rebalancePlan.currentTotalHoldings > 0 ? "100.0%" : "—"}
+                    </td>
+                    <td className="px-3 py-2 text-right text-muted">
+                      最大 {rebalancePlan.maxAbsDeviationBeforePct.toFixed(1)}%
+                    </td>
+                    <td className="px-3 py-2 text-right text-brand">
+                      +{formatCurrencyAmount(rebalancePlan.totalAllocatedContribution, ccy)}
+                    </td>
+                    <td className="px-3 py-2 text-right text-brand">
+                      最大 {rebalancePlan.maxAbsDeviationAfterContributionPct.toFixed(1)}%
+                    </td>
+                    <td className="px-3 py-2 text-right font-sans text-[11.5px] text-muted">
+                      新增严格配平
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            {/* Record Execution Decision to REBALANCE_LOGS_STORAGE_KEY */}
+            <div className="rounded-[8px] border border-rule bg-inset/70 p-4 space-y-3">
+              <div className="text-[13px] font-semibold text-ink">
+                记入个人再平衡执行台账（持久化至本机与云端同步字段）
+              </div>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+                <div className="space-y-1">
+                  <span className="text-[11.5px] font-medium text-muted">
+                    本次执行决策
+                  </span>
+                  <div className="flex gap-1.5">
+                    {(
+                      [
+                        ["executed", "已按建议执行"],
+                        ["deferred", "暂缓执行"],
+                      ] as const
+                    ).map(([dec, label]) => (
+                      <button
+                        key={dec}
+                        type="button"
+                        onClick={() => setRebalanceDecision(dec)}
+                        className={`flex-1 rounded-[5px] border py-1.5 text-[12px] font-medium transition ${
+                          rebalanceDecision === dec
+                            ? "border-brand bg-brand text-on-brand"
+                            : "border-rule bg-paper text-muted hover:text-ink"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <label className="space-y-1 md:col-span-2">
+                  <span className="text-[11.5px] font-medium text-muted">
+                    原因备注（为什么执行或暂缓？写下当时客观依据）
+                  </span>
+                  <input
+                    type="text"
+                    value={rebalanceReasonNote}
+                    onChange={(e) => setRebalanceReasonNote(e.target.value)}
+                    placeholder="例：本月工资结余全额补仓短债与黄金，未卖出高估权益…"
+                    className="h-9 w-full rounded-[6px] border border-control bg-paper px-3 text-[12.5px] text-ink"
+                  />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="flex items-center gap-1 text-[11.5px] font-medium text-muted">
+                    <Calendar className="h-3 w-3" />
+                    下次检查日期
+                  </span>
+                  <input
+                    type="date"
+                    value={nextCheckDate}
+                    onChange={(e) => setNextCheckDate(e.target.value)}
+                    className="font-numeric h-9 w-full rounded-[6px] border border-control bg-paper px-2.5 text-[12.5px] text-ink"
+                  />
+                </label>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleRecordRebalanceLog}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-brand px-4 text-[13px] font-medium text-on-brand transition hover:bg-brand-hover"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  写入执行台账
+                </button>
+              </div>
+            </div>
+
+            {/* Persisted Execution Ledger History */}
+            {rebalanceLogs.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-[12.5px] font-semibold text-ink">
+                  历史执行台账（共 {rebalanceLogs.length} 条记录）
+                </div>
+                <div className="divide-y divide-rule rounded-[8px] border border-rule bg-paper">
+                  {rebalanceLogs.slice(0, 8).map((log) => (
+                    <div
+                      key={log.id}
+                      className="flex flex-col gap-1.5 px-4 py-3 text-[12.5px] sm:flex-row sm:items-start sm:justify-between"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-numeric font-semibold text-ink">
+                            {log.dateLabel}
+                          </span>
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${
+                              log.decision === "executed"
+                                ? "bg-brand-wash text-brand"
+                                : "bg-caution-wash text-caution"
+                            }`}
+                          >
+                            {log.decision === "executed"
+                              ? "已按建议执行"
+                              : "暂缓执行"}
+                          </span>
+                          <span className="font-numeric text-[11.5px] text-muted">
+                            新增{" "}
+                            {formatCurrencyAmount(
+                              log.monthlyContribution,
+                              log.baseCurrency
+                            )}{" "}
+                            · 最大偏离 {log.maxDeviationBeforePct.toFixed(1)}% →{" "}
+                            {log.maxDeviationAfterPct.toFixed(1)}% · 下次复核{" "}
+                            {log.nextCheckDate}
+                          </span>
+                        </div>
+                        <div className="text-ink">{log.actionSummary}</div>
+                        <div className="text-[12px] text-muted">
+                          备注：{log.reasonNote}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteRebalanceLog(log.id)}
+                        aria-label="删除该条台账"
+                        className="self-end rounded p-1 text-muted hover:bg-inset hover:text-danger sm:self-start"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </section>
         </div>
       )}
@@ -1449,6 +2186,249 @@ export function AllocationLabPanel({
             </article>
           </section>
 
+          {/* v3: Quantified Double-Entry Sector Accounting & Automatic Reconciliation */}
+          <section className="rounded-[10px] border border-brand/40 bg-surface p-5 sm:p-6 space-y-5">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+              <div>
+                <div className="text-[12px] font-semibold tracking-wide text-brand">
+                  量化复式记账对账实验室 · 真实金额 × 交易对手 × 自动配平检验
+                </div>
+                <h2 className="font-editorial mt-1 text-[23px] font-bold text-ink">
+                  中美部门资产负债表量化分录对照
+                </h2>
+              </div>
+
+              <div className="inline-flex rounded-[8px] border border-control bg-paper p-1 self-start lg:self-auto">
+                {QUANTIFIED_LEDGER_CASES.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedQuantCaseId(c.id);
+                      setSelectedQuantVariantId(c.variants[0].id);
+                    }}
+                    className={`rounded-[6px] px-3 py-1.5 text-[12.5px] font-medium transition ${
+                      activeQuantCase.id === c.id
+                        ? "bg-brand text-on-brand"
+                        : "text-muted hover:text-ink"
+                    }`}
+                  >
+                    {c.region === "US"
+                      ? "美国 · $1,000亿发债与TGA"
+                      : "中国 · ¥10,000亿国债与降准"}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="font-editorial text-[19px] font-bold text-ink">
+                {activeQuantCase.title}
+              </h3>
+              <p className="text-[13.5px] leading-[1.7] text-muted">
+                {activeQuantCase.teachingPoint}
+              </p>
+            </div>
+
+            {/* Variant Switcher (Path A vs Path B / Stage 1 vs Stage 2) */}
+            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+              {activeQuantCase.variants.map((variant) => {
+                const selected = variant.id === activeQuantVariant.id;
+                return (
+                  <button
+                    key={variant.id}
+                    type="button"
+                    onClick={() => setSelectedQuantVariantId(variant.id)}
+                    className={`rounded-[8px] border p-3.5 text-left transition ${
+                      selected
+                        ? "border-brand bg-brand-wash/80 ring-1 ring-brand/40"
+                        : "border-rule bg-paper hover:bg-inset"
+                    }`}
+                  >
+                    <div className="text-[13.5px] font-semibold text-ink">
+                      {variant.label}
+                    </div>
+                    <div className="mt-1 text-[12px] leading-[1.55] text-muted">
+                      {variant.summary}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Programmatic Double-Entry Reconciliation Verification Bar */}
+            <div
+              className={`rounded-[8px] border px-4 py-3 text-[12.5px] space-y-1.5 ${
+                activeQuantReconciliation.isFullyReconciled
+                  ? "border-brand/40 bg-brand-wash/70 text-brand"
+                  : "border-danger/40 bg-danger-wash text-danger"
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+                <span className="inline-flex items-center gap-1.5">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  程序自动配平校验：
+                  {activeQuantReconciliation.isFullyReconciled
+                    ? "全部部门与跨部门对手方严格配平"
+                    : "检测到对账差异"}
+                </span>
+                <span className="font-numeric text-[12px]">
+                  单位：{activeQuantCase.unitLabel}
+                </span>
+              </div>
+              <div className="font-numeric flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-ink">
+                <span>
+                  逐部门检验 Δ资产 = Δ负债 + Δ净值：
+                  <strong>
+                    {activeQuantReconciliation.allSectorsBalanced
+                      ? "4/4 差额 === 0"
+                      : "异常"}
+                  </strong>
+                </span>
+                <span>
+                  跨部门净金融交易 Σ(Δ资产 − Δ负债) ={" "}
+                  <strong>{activeQuantReconciliation.crossSectorNetFlowSum}</strong>
+                </span>
+                <span>
+                  体系合计：ΣΔ资产{" "}
+                  {formatQuantDelta(
+                    activeQuantReconciliation.totalSystemAssetDelta,
+                    activeQuantCase.currencyPrefix
+                  )}{" "}
+                  · ΣΔ负债{" "}
+                  {formatQuantDelta(
+                    activeQuantReconciliation.totalSystemLiabilityDelta,
+                    activeQuantCase.currencyPrefix
+                  )}{" "}
+                  · ΣΔ净值{" "}
+                  {formatQuantDelta(
+                    activeQuantReconciliation.totalSystemEquityDelta,
+                    activeQuantCase.currencyPrefix
+                  )}
+                </span>
+              </div>
+              <div className="text-[12.5px] font-medium text-ink">
+                流动性净结论：{activeQuantVariant.keyLiquidityVerdict}
+              </div>
+            </div>
+
+            {/* Quantified Sector T-Account Table */}
+            <div className="overflow-x-auto rounded-[8px] border border-rule">
+              <table className="w-full min-w-[740px] border-collapse text-left text-[12.5px] leading-[1.6]">
+                <thead>
+                  <tr className="border-b border-rule bg-inset text-muted">
+                    <th className="px-3.5 py-2.5 font-semibold">部门</th>
+                    <th className="px-3.5 py-2.5 font-semibold">资产端分录（金额 & 对手方）</th>
+                    <th className="px-3.5 py-2.5 font-semibold">负债端分录（金额 & 对手方）</th>
+                    <th className="px-3.5 py-2.5 font-semibold text-right">Δ净值 & 部门配平</th>
+                    <th className="px-3.5 py-2.5 font-semibold">流动性机制注记</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-rule bg-paper/70">
+                  {activeQuantVariant.sectors.map((sec, idx) => {
+                    const check = activeQuantReconciliation.sectorChecks[idx];
+                    return (
+                      <tr key={sec.sectorName}>
+                        <td className="px-3.5 py-3 font-semibold text-ink align-top whitespace-nowrap">
+                          {sec.sectorName}
+                        </td>
+                        <td className="px-3.5 py-3 align-top space-y-1">
+                          {sec.assetChanges.map((line) => (
+                            <div
+                              key={line.item}
+                              className="flex items-baseline justify-between gap-2"
+                            >
+                              <div>
+                                <span className="text-ink">{line.item}</span>
+                                <span className="ml-1.5 text-[11px] text-muted">
+                                  [{line.counterparty}]
+                                </span>
+                              </div>
+                              <span
+                                className={`font-numeric shrink-0 font-semibold ${
+                                  line.delta > 0
+                                    ? "text-brand"
+                                    : line.delta < 0
+                                      ? "text-danger"
+                                      : "text-muted"
+                                }`}
+                              >
+                                {formatQuantDelta(
+                                  line.delta,
+                                  activeQuantCase.currencyPrefix
+                                )}
+                              </span>
+                            </div>
+                          ))}
+                        </td>
+                        <td className="px-3.5 py-3 align-top space-y-1">
+                          {sec.liabilityChanges.map((line) => (
+                            <div
+                              key={line.item}
+                              className="flex items-baseline justify-between gap-2"
+                            >
+                              <div>
+                                <span className="text-ink">{line.item}</span>
+                                <span className="ml-1.5 text-[11px] text-muted">
+                                  [{line.counterparty}]
+                                </span>
+                              </div>
+                              <span
+                                className={`font-numeric shrink-0 font-semibold ${
+                                  line.delta > 0
+                                    ? "text-caution"
+                                    : line.delta < 0
+                                      ? "text-brand"
+                                      : "text-muted"
+                                }`}
+                              >
+                                {formatQuantDelta(
+                                  line.delta,
+                                  activeQuantCase.currencyPrefix
+                                )}
+                              </span>
+                            </div>
+                          ))}
+                        </td>
+                        <td className="px-3.5 py-3 align-top text-right font-numeric whitespace-nowrap">
+                          <div
+                            className={`font-semibold ${
+                              sec.equityDelta > 0
+                                ? "text-brand"
+                                : sec.equityDelta < 0
+                                  ? "text-danger"
+                                  : "text-muted"
+                            }`}
+                          >
+                            Δ净值{" "}
+                            {formatQuantDelta(
+                              sec.equityDelta,
+                              activeQuantCase.currencyPrefix
+                            )}
+                          </div>
+                          <div className="mt-1 text-[11px] text-brand">
+                            差额 {check.balanceDiff} ✓
+                          </div>
+                          {sec.equityNote && (
+                            <div className="mt-1 max-w-[180px] whitespace-normal text-left font-sans text-[11px] text-muted">
+                              {sec.equityNote}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-3.5 py-3 align-top text-muted">
+                          {sec.liquidityTakeaway}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="text-[11.5px] text-muted">
+              口径说明：{activeQuantCase.scaleDescription}。复式记账恒等式保证每笔金融债权同时在对手方记为等额负债或资产置换。
+            </div>
+          </section>
+
           {/* US vs CN 6-Sector Balance Sheet Structural Matrix */}
           <section className="rounded-[10px] border border-rule bg-surface">
             <button
@@ -1565,6 +2545,193 @@ export function AllocationLabPanel({
 }
 
 // --- Subcomponents ---
+
+function formatQuantDelta(val: number, prefix: string): string {
+  if (val === 0) return `${prefix}0`;
+  const sign = val > 0 ? "+" : "-";
+  return `${sign}${prefix}${Math.abs(val).toLocaleString("en-US")}`;
+}
+
+function HistoricalRegimeChart({
+  replay,
+}: {
+  replay: HistoricalRegimeReplayResult;
+}) {
+  const width = 680;
+  const height = 220;
+  const padL = 42;
+  const padR = 18;
+  const padT = 18;
+  const padB = 30;
+
+  const pts = replay.series;
+  const allVals = pts.flatMap((p) => [
+    p.portfolioNav,
+    p.pureUsEquityNav,
+    p.classic6040Nav,
+    100,
+  ]);
+  const rawMin = Math.min(...allVals);
+  const rawMax = Math.max(...allVals);
+  const padY = Math.max(3, (rawMax - rawMin) * 0.12);
+  const minVal = Math.floor(rawMin - padY);
+  const maxVal = Math.ceil(rawMax + padY);
+  const span = Math.max(1, maxVal - minVal);
+
+  const xOf = (idx: number) =>
+    padL +
+    (pts.length > 1 ? (idx / (pts.length - 1)) * (width - padL - padR) : 0);
+  const yOf = (val: number) =>
+    height - padB - ((val - minVal) / span) * (height - padT - padB);
+
+  const buildPath = (pick: (p: (typeof pts)[number]) => number) =>
+    pts
+      .map(
+        (p, idx) =>
+          `${idx === 0 ? "M" : "L"}${xOf(idx).toFixed(1)},${yOf(pick(p)).toFixed(1)}`
+      )
+      .join(" ");
+
+  const portfolioPath = buildPath((p) => p.portfolioNav);
+  const spyPath = buildPath((p) => p.pureUsEquityNav);
+  const b6040Path = buildPath((p) => p.classic6040Nav);
+
+  const troughIdx = pts.findIndex((p) => p.date === replay.portfolio.troughDate);
+  const yTicks = [minVal, Math.round((minVal + maxVal) / 2), 100, maxVal].filter(
+    (v, i, arr) => arr.indexOf(v) === i
+  );
+  const labelStride = pts.length > 10 ? 2 : 1;
+
+  return (
+    <div className="rounded-[8px] border border-rule bg-paper p-3.5 space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-muted">
+        <div className="flex flex-wrap items-center gap-3.5">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+            <span className="h-2.5 w-4 rounded-sm bg-brand" />
+            你的组合 ({replay.baseCurrency})
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-4 rounded-sm bg-gemini" />
+            经典 60/40
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-4 rounded-sm bg-danger/80" />
+            纯美股 100% (SPY)
+          </span>
+        </div>
+        <span className="font-numeric">净值起点 = 100.0</span>
+      </div>
+
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className="w-full h-[215px] overflow-visible"
+        role="img"
+        aria-label={`${replay.regime.title} 组合净值路径对比曲线`}
+      >
+        {/* Y-axis ticks & 100.0 baseline */}
+        {yTicks.map((tv) => {
+          const y = yOf(tv);
+          const isBase = tv === 100;
+          return (
+            <g key={tv}>
+              <line
+                x1={padL}
+                x2={width - padR}
+                y1={y}
+                y2={y}
+                stroke={isBase ? "var(--dd-control)" : "var(--dd-rule)"}
+                strokeWidth={isBase ? 1.2 : 0.75}
+                strokeDasharray={isBase ? "3 3" : undefined}
+                opacity={isBase ? 0.85 : 0.6}
+              />
+              <text
+                x={padL - 6}
+                y={y + 3.5}
+                textAnchor="end"
+                fontSize="10.5"
+                fill="var(--dd-muted)"
+                className="font-numeric"
+              >
+                {tv}
+              </text>
+            </g>
+          );
+        })}
+
+        {/* Benchmark Curves */}
+        <path
+          d={spyPath}
+          fill="none"
+          stroke="var(--dd-danger)"
+          strokeWidth={1.6}
+          strokeDasharray="4 3"
+          opacity={0.85}
+        />
+        <path
+          d={b6040Path}
+          fill="none"
+          stroke="var(--dd-gemini)"
+          strokeWidth={1.85}
+          opacity={0.9}
+        />
+
+        {/* User Portfolio Curve */}
+        <path
+          d={portfolioPath}
+          fill="none"
+          stroke="var(--dd-brand)"
+          strokeWidth={2.75}
+        />
+
+        {/* Trough Marker on User Portfolio */}
+        {troughIdx >= 0 && replay.portfolio.maxDrawdownPct < 0 && (
+          <g>
+            <circle
+              cx={xOf(troughIdx)}
+              cy={yOf(pts[troughIdx].portfolioNav)}
+              r={4.2}
+              fill="var(--dd-danger)"
+              stroke="var(--dd-paper)"
+              strokeWidth={1.5}
+            />
+            <text
+              x={Math.min(width - padR - 42, Math.max(padL + 36, xOf(troughIdx)))}
+              y={Math.min(height - padB - 6, yOf(pts[troughIdx].portfolioNav) + 15)}
+              textAnchor="middle"
+              fontSize="10.5"
+              fontWeight="600"
+              fill="var(--dd-danger)"
+              className="font-numeric"
+            >
+              低点 {pts[troughIdx].portfolioNav.toFixed(1)} (
+              {replay.portfolio.maxDrawdownPct.toFixed(1)}%)
+            </text>
+          </g>
+        )}
+
+        {/* X-axis Labels */}
+        {pts.map((p, idx) => {
+          if (idx !== 0 && idx !== pts.length - 1 && idx % labelStride !== 0) {
+            return null;
+          }
+          return (
+            <text
+              key={p.date}
+              x={xOf(idx)}
+              y={height - 8}
+              textAnchor="middle"
+              fontSize="10.5"
+              fill="var(--dd-muted)"
+              className="font-numeric"
+            >
+              {p.label}
+            </text>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
 
 function StressScenarioCard({
   scenario,

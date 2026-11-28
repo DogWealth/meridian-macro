@@ -599,3 +599,570 @@ export const WORLD_LEDGER_SHOCKS: WorldLedgerShockScenario[] = [
   },
 ];
 
+// =========================================================================
+// v3: Quantified Reconciled Double-Entry Sector Accounting Cases (US & CN)
+// =========================================================================
+
+export interface QuantifiedLineItem {
+  item: string;
+  delta: number;
+  counterparty: string;
+}
+
+export interface QuantifiedSectorAccount {
+  sectorId: MacroSectorId;
+  sectorName: string;
+  assetChanges: QuantifiedLineItem[];
+  liabilityChanges: QuantifiedLineItem[];
+  equityDelta: number;
+  equityNote?: string;
+  liquidityTakeaway: string;
+}
+
+export interface QuantifiedLedgerVariant {
+  id: string;
+  label: string;
+  summary: string;
+  keyLiquidityVerdict: string;
+  sectors: QuantifiedSectorAccount[];
+}
+
+export interface QuantifiedLedgerCase {
+  id: string;
+  region: "US" | "CN";
+  title: string;
+  unitLabel: string;
+  currencyPrefix: string;
+  scaleDescription: string;
+  teachingPoint: string;
+  variants: QuantifiedLedgerVariant[];
+}
+
+export interface SectorBalanceCheck {
+  sectorName: string;
+  totalAssetDelta: number;
+  totalLiabilityDelta: number;
+  equityDelta: number;
+  /** Δ资产 − (Δ负债 + Δ净值)，严格应等于 0 */
+  balanceDiff: number;
+  isBalanced: boolean;
+  /** 本部门净金融交易流：Δ资产 − Δ负债 */
+  netFinancialFlow: number;
+}
+
+export interface QuantifiedVariantReconciliation {
+  sectorChecks: SectorBalanceCheck[];
+  allSectorsBalanced: boolean;
+  totalSystemAssetDelta: number;
+  totalSystemLiabilityDelta: number;
+  totalSystemEquityDelta: number;
+  /** 跨部门净金融交易合计 Σ(Δ资产 − Δ负债)，封闭对账体系严格应等于 0 */
+  crossSectorNetFlowSum: number;
+  isFullyReconciled: boolean;
+}
+
+export function verifyQuantifiedLedgerVariant(
+  variant: QuantifiedLedgerVariant
+): QuantifiedVariantReconciliation {
+  const sectorChecks: SectorBalanceCheck[] = variant.sectors.map((sec) => {
+    const totalAssetDelta = sec.assetChanges.reduce((s, x) => s + x.delta, 0);
+    const totalLiabilityDelta = sec.liabilityChanges.reduce(
+      (s, x) => s + x.delta,
+      0
+    );
+    const balanceDiff = totalAssetDelta - (totalLiabilityDelta + sec.equityDelta);
+    return {
+      sectorName: sec.sectorName,
+      totalAssetDelta,
+      totalLiabilityDelta,
+      equityDelta: sec.equityDelta,
+      balanceDiff,
+      isBalanced: Math.abs(balanceDiff) < 1e-9,
+      netFinancialFlow: totalAssetDelta - totalLiabilityDelta,
+    };
+  });
+
+  const totalSystemAssetDelta = sectorChecks.reduce(
+    (s, x) => s + x.totalAssetDelta,
+    0
+  );
+  const totalSystemLiabilityDelta = sectorChecks.reduce(
+    (s, x) => s + x.totalLiabilityDelta,
+    0
+  );
+  const totalSystemEquityDelta = sectorChecks.reduce(
+    (s, x) => s + x.equityDelta,
+    0
+  );
+  const crossSectorNetFlowSum = sectorChecks.reduce(
+    (s, x) => s + x.netFinancialFlow,
+    0
+  );
+  const allSectorsBalanced = sectorChecks.every((c) => c.isBalanced);
+  const isFullyReconciled =
+    allSectorsBalanced &&
+    Math.abs(crossSectorNetFlowSum) < 1e-9 &&
+    Math.abs(totalSystemEquityDelta) < 1e-9;
+
+  return {
+    sectorChecks,
+    allSectorsBalanced,
+    totalSystemAssetDelta,
+    totalSystemLiabilityDelta,
+    totalSystemEquityDelta,
+    crossSectorNetFlowSum,
+    isFullyReconciled,
+  };
+}
+
+export const QUANTIFIED_LEDGER_CASES: QuantifiedLedgerCase[] = [
+  {
+    id: "us_tga_100b_reconciliation",
+    region: "US",
+    title: "美国案例：财政部净发债 $1,000 亿并回补 TGA 账户（双资金源配平对照）",
+    unitLabel: "十亿美元 ($B)",
+    currencyPrefix: "$",
+    scaleDescription: "每笔金额单位为 $1B（十亿美元），$100B = 1,000 亿美元",
+    teachingPoint:
+      "同样是财政部净发债 $100B 回补 TGA，如果由货币基金 (MMF) 动用美联储 ON RRP 买单，银行准备金纹丝不动；如果由私营储户提款买单，商业银行准备金直接蒸发 -$100B！看懂复式记账就能避免被“发债必抽水”的口号误导。",
+    variants: [
+      {
+        id: "us_tga_via_on_rrp",
+        label: "路径 A：货币基金从 ON RRP 买单（准备金零流失）",
+        summary:
+          "财政部发行 $100B 短期国库券 (T-Bills)，货币市场基金 (MMF) 退出美联储隔夜逆回购 (ON RRP) 来认购。美联储总资产不变，负债端只是 ON RRP → TGA 内部腾挪。",
+        keyLiquidityVerdict: "商业银行准备金变动 $0B · 银行存款变动 $0B（对银行流动性中性）",
+        sectors: [
+          {
+            sectorId: "government",
+            sectorName: "美国财政部 (Treasury)",
+            assetChanges: [
+              {
+                item: "TGA 财政存款（存美联储）",
+                delta: 100,
+                counterparty: "美联储 (Fed)",
+              },
+            ],
+            liabilityChanges: [
+              {
+                item: "短期国库券 (T-Bills)",
+                delta: 100,
+                counterparty: "货币市场基金 (MMF)",
+              },
+            ],
+            equityDelta: 0,
+            liquidityTakeaway: "资产与负债同步扩表 +$100B，现金先锁在 TGA 账户待拨付。",
+          },
+          {
+            sectorId: "corporates",
+            sectorName: "货币市场基金 (MMF / 非银)",
+            assetChanges: [
+              {
+                item: "持有短期国库券 (T-Bills)",
+                delta: 100,
+                counterparty: "美国财政部",
+              },
+              {
+                item: "美联储 ON RRP 逆回购头寸",
+                delta: -100,
+                counterparty: "美联储 (Fed)",
+              },
+            ],
+            liabilityChanges: [
+              {
+                item: "MMF 基金份额（无赎回）",
+                delta: 0,
+                counterparty: "居民与企业投资者",
+              },
+            ],
+            equityDelta: 0,
+            liquidityTakeaway: "仅是资产端内部置换（ON RRP → T-Bills），未抽走一分钱银行存款。",
+          },
+          {
+            sectorId: "central_bank",
+            sectorName: "美联储 (Federal Reserve)",
+            assetChanges: [
+              {
+                item: "持有证券总资产 (WALCL)",
+                delta: 0,
+                counterparty: "无变化",
+              },
+            ],
+            liabilityChanges: [
+              {
+                item: "财政部 TGA 账户余额",
+                delta: 100,
+                counterparty: "美国财政部",
+              },
+              {
+                item: "隔夜逆回购协议 (ON RRP)",
+                delta: -100,
+                counterparty: "货币市场基金 (MMF)",
+              },
+            ],
+            equityDelta: 0,
+            liquidityTakeaway: "负债端内部一增一减，银行准备金余额保持原样（$0B 流失）。",
+          },
+          {
+            sectorId: "commercial_banks",
+            sectorName: "商业银行体系",
+            assetChanges: [
+              {
+                item: "美联储准备金余额",
+                delta: 0,
+                counterparty: "美联储 (Fed)",
+              },
+            ],
+            liabilityChanges: [
+              {
+                item: "私营部门存款",
+                delta: 0,
+                counterparty: "居民与企业",
+              },
+            ],
+            equityDelta: 0,
+            liquidityTakeaway: "完全绕过商业银行表内，这也是 2023 下半年 TGA 重建未砸盘美股的账本真相。",
+          },
+        ],
+      },
+      {
+        id: "us_tga_via_bank_reserves",
+        label: "路径 B：居民/机构提存款买债（准备金直抽 -$100B）",
+        summary:
+          "当 ON RRP 已接近枯竭或发行中长期附息国债时，非银/居民动用商业银行存款购买 $100B 美债，银行必须划转等额准备金至美联储 TGA 账户。",
+        keyLiquidityVerdict: "商业银行准备金 -$100B · 商业银行存款 -$100B（实质抽紧美元流动性）",
+        sectors: [
+          {
+            sectorId: "government",
+            sectorName: "美国财政部 (Treasury)",
+            assetChanges: [
+              {
+                item: "TGA 财政存款（存美联储）",
+                delta: 100,
+                counterparty: "美联储 (Fed)",
+              },
+            ],
+            liabilityChanges: [
+              {
+                item: "中长期附息国债 (Notes/Bonds)",
+                delta: 100,
+                counterparty: "居民与私营机构",
+              },
+            ],
+            equityDelta: 0,
+            liquidityTakeaway: "财政部负债增加 +$100B，现金回笼至 TGA 账户。",
+          },
+          {
+            sectorId: "households",
+            sectorName: "居民与私营买家",
+            assetChanges: [
+              {
+                item: "持有中长期美债",
+                delta: 100,
+                counterparty: "美国财政部",
+              },
+              {
+                item: "商业银行活期/定期存款",
+                delta: -100,
+                counterparty: "商业银行体系",
+              },
+            ],
+            liabilityChanges: [
+              {
+                item: "负债端无变化",
+                delta: 0,
+                counterparty: "无变化",
+              },
+            ],
+            equityDelta: 0,
+            liquidityTakeaway: "私营部门把高流动性银行存款换成了有久期价格波动的美债。",
+          },
+          {
+            sectorId: "commercial_banks",
+            sectorName: "商业银行体系",
+            assetChanges: [
+              {
+                item: "美联储准备金余额",
+                delta: -100,
+                counterparty: "美联储 (Fed)",
+              },
+            ],
+            liabilityChanges: [
+              {
+                item: "居民与私营部门存款",
+                delta: -100,
+                counterparty: "居民与私营买家",
+              },
+            ],
+            equityDelta: 0,
+            liquidityTakeaway: "银行体系同步缩表 -$100B，准备金率下降、拆借与回购利率承压。",
+          },
+          {
+            sectorId: "central_bank",
+            sectorName: "美联储 (Federal Reserve)",
+            assetChanges: [
+              {
+                item: "持有证券总资产 (WALCL)",
+                delta: 0,
+                counterparty: "无变化",
+              },
+            ],
+            liabilityChanges: [
+              {
+                item: "财政部 TGA 账户余额",
+                delta: 100,
+                counterparty: "美国财政部",
+              },
+              {
+                item: "商业银行准备金",
+                delta: -100,
+                counterparty: "商业银行体系",
+              },
+            ],
+            equityDelta: 0,
+            liquidityTakeaway: "准备金 = WALCL − TGA − ON RRP：当 ON RRP 耗尽，TGA 每涨 $1 准备金直掉 $1。",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: "cn_fiscal_1t_rrr_credit",
+    region: "CN",
+    title: "中国案例：财政增发 ¥10,000 亿国债 + 央行降准与银行信用派生对照",
+    unitLabel: "亿元 (¥)",
+    currencyPrefix: "¥",
+    scaleDescription: "每笔金额单位为亿元，10,000 亿元 = 1 万亿元人民币",
+    teachingPoint:
+      "用复式记账拆穿常见误区：发国债本身先抽走银行超额准备金、降准只是把“冻结的法定准备金”解锁为“可用超额准备金”（基础货币总量不变！）；唯有当财政把钱花给实体、且商业银行把钱贷出去时，广义货币 M2 才真正派生增长。",
+    variants: [
+      {
+        id: "cn_stage1_issuance_rrr",
+        label: "阶段 1：发债 ¥10,000 亿 + 降准释放 ¥5,000 亿（M2 尚未增加）",
+        summary:
+          "商业银行动用超额准备金认购 ¥10,000 亿新发国债，资金划入央行国库存款；同期央行下调法定存款准备金率，将 ¥5,000 亿法定准备金转为超额准备金以对冲流动性缺口。",
+        keyLiquidityVerdict: "央行基础货币总量不变（结构切换） · 实体 M2 变动 ¥0 亿",
+        sectors: [
+          {
+            sectorId: "government",
+            sectorName: "中央财政",
+            assetChanges: [
+              {
+                item: "央行国库存款（待支出）",
+                delta: 10000,
+                counterparty: "中国人民银行 (PBOC)",
+              },
+            ],
+            liabilityChanges: [
+              {
+                item: "未偿国债存量",
+                delta: 10000,
+                counterparty: "商业银行体系",
+              },
+            ],
+            equityDelta: 0,
+            liquidityTakeaway: "国债发行完毕但财政资金尚停留在央行国库，未进入实体经济。",
+          },
+          {
+            sectorId: "commercial_banks",
+            sectorName: "商业银行体系",
+            assetChanges: [
+              {
+                item: "持有国债资产",
+                delta: 10000,
+                counterparty: "中央财政",
+              },
+              {
+                item: "超额准备金（认购国债缴款）",
+                delta: -10000,
+                counterparty: "中国人民银行 (PBOC)",
+              },
+              {
+                item: "法定存款准备金（降准下调）",
+                delta: -5000,
+                counterparty: "中国人民银行 (PBOC)",
+              },
+              {
+                item: "超额准备金（降准解锁回补）",
+                delta: 5000,
+                counterparty: "中国人民银行 (PBOC)",
+              },
+            ],
+            liabilityChanges: [
+              {
+                item: "实体企业与居民存款",
+                delta: 0,
+                counterparty: "企业与居民部门",
+              },
+            ],
+            equityDelta: 0,
+            liquidityTakeaway: "超额准备金净变动 -¥5,000 亿（缴款 -10,000 + 降准释放 +5,000），银行间资金面平稳承接发债。",
+          },
+          {
+            sectorId: "central_bank",
+            sectorName: "中国人民银行 (PBOC)",
+            assetChanges: [
+              {
+                item: "央行总资产（未扩表）",
+                delta: 0,
+                counterparty: "无变化",
+              },
+            ],
+            liabilityChanges: [
+              {
+                item: "政府财政存款",
+                delta: 10000,
+                counterparty: "中央财政",
+              },
+              {
+                item: "商业银行法定存款准备金",
+                delta: -5000,
+                counterparty: "商业银行体系",
+              },
+              {
+                item: "商业银行超额准备金（净变动）",
+                delta: -5000,
+                counterparty: "商业银行体系",
+              },
+            ],
+            equityDelta: 0,
+            liquidityTakeaway: "降准不改变央行资产负债表规模，而是通过调整准备金结构平滑财政发债扰动。",
+          },
+          {
+            sectorId: "corporates",
+            sectorName: "企业与居民部门",
+            assetChanges: [
+              {
+                item: "银行存款（M2 组成）",
+                delta: 0,
+                counterparty: "商业银行体系",
+              },
+            ],
+            liabilityChanges: [
+              {
+                item: "银行贷款",
+                delta: 0,
+                counterparty: "商业银行体系",
+              },
+            ],
+            equityDelta: 0,
+            liquidityTakeaway: "财政支拨前，实体账上现金与广义货币 M2 均无变化。",
+          },
+        ],
+      },
+      {
+        id: "cn_stage2_spend_and_credit_creation",
+        label: "阶段 2：财政支拨 ¥10,000 亿 + 银行放贷 ¥15,000 亿（M2 派生 +¥25,000 亿）",
+        summary:
+          "财政将 ¥10,000 亿国库资金全额拨付实体项目（形成企业存款并回流银行准备金）；随后商业银行依托充裕准备金向实体新增 ¥15,000 亿贷款（贷款创造等额存款）。",
+        keyLiquidityVerdict:
+          "央行总资产不变 · 私人部门净金融资产 +¥10,000 亿（等于财政赤字） · 广义货币 M2 增加 +¥25,000 亿",
+        sectors: [
+          {
+            sectorId: "government",
+            sectorName: "中央财政",
+            assetChanges: [
+              {
+                item: "央行国库存款（财政支拨）",
+                delta: -10000,
+                counterparty: "中国人民银行 / 实体收款方",
+              },
+            ],
+            liabilityChanges: [
+              {
+                item: "国债存量不变",
+                delta: 0,
+                counterparty: "商业银行体系",
+              },
+            ],
+            equityDelta: -10000,
+            equityNote: "财政净赤字支出 -¥10,000 亿（对应实体私人部门净金融资产增加 +¥10,000 亿）",
+            liquidityTakeaway: "政府赤字是私人部门净金融盈余的镜像来源。",
+          },
+          {
+            sectorId: "central_bank",
+            sectorName: "中国人民银行 (PBOC)",
+            assetChanges: [
+              {
+                item: "央行总资产不变",
+                delta: 0,
+                counterparty: "无变化",
+              },
+            ],
+            liabilityChanges: [
+              {
+                item: "政府财政存款减少",
+                delta: -10000,
+                counterparty: "中央财政",
+              },
+              {
+                item: "商业银行准备金回流",
+                delta: 10000,
+                counterparty: "商业银行体系",
+              },
+            ],
+            equityDelta: 0,
+            liquidityTakeaway: "财政把钱花出去，准备金自动从国库回流商业银行体系。",
+          },
+          {
+            sectorId: "commercial_banks",
+            sectorName: "商业银行体系",
+            assetChanges: [
+              {
+                item: "央行准备金（财政支出回流）",
+                delta: 10000,
+                counterparty: "中国人民银行 (PBOC)",
+              },
+              {
+                item: "新增实体企业贷款",
+                delta: 15000,
+                counterparty: "企业与居民部门",
+              },
+            ],
+            liabilityChanges: [
+              {
+                item: "企业存款（收到财政拨款）",
+                delta: 10000,
+                counterparty: "企业与居民部门",
+              },
+              {
+                item: "企业存款（贷款同步派生）",
+                delta: 15000,
+                counterparty: "企业与居民部门",
+              },
+            ],
+            equityDelta: 0,
+            liquidityTakeaway: "商业银行扩表 +¥25,000 亿：直观演示“财政投放 + 贷款创造存款”共同推升 M2。",
+          },
+          {
+            sectorId: "corporates",
+            sectorName: "企业与居民部门",
+            assetChanges: [
+              {
+                item: "银行存款（财政拨款入账）",
+                delta: 10000,
+                counterparty: "商业银行 / 中央财政",
+              },
+              {
+                item: "银行存款（获贷派生资金）",
+                delta: 15000,
+                counterparty: "商业银行体系",
+              },
+            ],
+            liabilityChanges: [
+              {
+                item: "新增商业银行贷款负债",
+                delta: 15000,
+                counterparty: "商业银行体系",
+              },
+            ],
+            equityDelta: 10000,
+            equityNote: "实体部门净金融资产 +¥10,000 亿（恰好配平中央财政赤字 -¥10,000 亿）",
+            liquidityTakeaway: "实体存款（M2）大增 +¥25,000 亿；其中财政投放不增加私人负债，银行贷款同时增加私人负债。",
+          },
+        ],
+      },
+    ],
+  },
+];
+
