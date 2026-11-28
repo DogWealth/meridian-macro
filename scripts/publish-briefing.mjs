@@ -38,16 +38,82 @@ async function main() {
   const payload = JSON.parse(raw);
 
   // Basic client-side validation before sending
-  const required = ["id", "editionDate", "headline", "evidence", "verifiedFacts", "views", "concept", "drill"];
+  const required = ["id", "editionDate", "headline", "evidence", "verifiedFacts", "views", "drill"];
   for (const key of required) {
     if (!payload[key]) {
       console.error(`Validation failed: missing required field "${key}"`);
       process.exit(1);
     }
   }
+  if (!payload.primerChapter && !payload.concept) {
+    console.error('Validation failed: must provide either "primerChapter" or legacy "concept"');
+    process.exit(1);
+  }
   if (!Array.isArray(payload.evidence) || payload.evidence.length === 0) {
     console.error("Validation failed: evidence array must not be empty");
     process.exit(1);
+  }
+
+  const evidenceIds = new Set(payload.evidence.map((e) => e?.id).filter(Boolean));
+  for (const fact of payload.verifiedFacts) {
+    for (const eid of fact?.evidenceIds ?? []) {
+      if (!evidenceIds.has(eid)) {
+        console.error(`Validation failed: verifiedFacts.${fact.id} references unknown evidence ID "${eid}"`);
+        process.exit(1);
+      }
+    }
+  }
+
+  // Validate inline [eN] citations across narrative strings
+  const textPool = [
+    payload.headline,
+    payload.subtitle,
+    ...(payload.views ?? []).flatMap((v) => [
+      v.headlineThesis,
+      ...(v.reasoning ?? []),
+      v.crossMarketImpact?.usStocks,
+      v.crossMarketImpact?.aShares,
+      v.crossMarketImpact?.hkStocks,
+      v.crossMarketImpact?.ratesAndFx,
+      v.technicalLens,
+      v.alternativeHypothesis,
+      v.falsificationSignal,
+    ]),
+    ...(payload.primerChapter
+      ? [
+          payload.primerChapter.puzzleLead,
+          ...(payload.primerChapter.sections ?? []).flatMap((s) => s.paragraphs ?? []),
+          ...(payload.primerChapter.caseStudy?.paragraphs ?? []),
+        ]
+      : []),
+  ].filter((t) => typeof t === "string");
+
+  const refPattern = /\[(e\d+)\]/g;
+  for (const txt of textPool) {
+    let m;
+    while ((m = refPattern.exec(txt)) !== null) {
+      if (!evidenceIds.has(m[1])) {
+        console.error(`Validation failed: inline citation [${m[1]}] not found in evidence[]`);
+        process.exit(1);
+      }
+    }
+  }
+
+  // Validate primerChapter section anchors referenced by divergences / transmissionChain
+  if (payload.primerChapter) {
+    const sectionIds = new Set((payload.primerChapter.sections ?? []).map((s) => s.id).filter(Boolean));
+    for (const d of payload.divergences ?? []) {
+      if (d?.primerSectionId && !sectionIds.has(d.primerSectionId)) {
+        console.error(`Validation failed: divergence references unknown primerSectionId "${d.primerSectionId}"`);
+        process.exit(1);
+      }
+    }
+    for (const step of payload.transmissionChain ?? []) {
+      if (step?.primerSectionId && !sectionIds.has(step.primerSectionId)) {
+        console.error(`Validation failed: transmissionChain references unknown primerSectionId "${step.primerSectionId}"`);
+        process.exit(1);
+      }
+    }
   }
 
   const targetUrl =

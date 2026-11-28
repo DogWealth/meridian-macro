@@ -26,7 +26,7 @@ import type {
   StorageMode,
   TodoItem,
 } from "@/lib/types";
-import { PrimerSection } from "./PrimerSection";
+import { PrimerSection, type CrossNavigationTarget } from "./PrimerSection";
 import { BriefingSection } from "./BriefingSection";
 import { EarningsSection } from "./EarningsSection";
 import { TechnicalSection } from "./TechnicalSection";
@@ -53,6 +53,10 @@ export function DailyDeskApp() {
   const [hydrated, setHydrated] = useState(false);
   const [activeTab, setActiveTab] = useState<NavTab>("briefing");
   const [selectedBriefingId, setSelectedBriefingId] = useState<string | null>(
+    null
+  );
+  const [pendingAnchorId, setPendingAnchorId] = useState<string | null>(null);
+  const [highlightAnchorId, setHighlightAnchorId] = useState<string | null>(
     null
   );
   const [darkMode, setDarkMode] = useState(false);
@@ -133,8 +137,84 @@ export function DailyDeskApp() {
     const savedDark = readLocalStorage<boolean>(KEYS.darkMode, false);
     setDarkMode(savedDark);
     setAutoRefreshMinutes(readLocalStorage<number>(KEYS.autoRefresh, 30));
+
+    // Sync initial tab / edition / anchor from URL for direct links & browser back/forward
+    const params = new URLSearchParams(window.location.search);
+    const urlTab = params.get("tab") as NavTab | null;
+    const validTabs: NavTab[] = [
+      "primer",
+      "briefing",
+      "earnings",
+      "technical",
+      "news",
+      "inbox",
+      "tools",
+      "settings",
+    ];
+    if (urlTab && validTabs.includes(urlTab)) {
+      setActiveTab(urlTab);
+    }
+    const urlEdition = params.get("edition");
+    if (urlEdition) {
+      setSelectedBriefingId(urlEdition);
+    }
+    const urlHash = window.location.hash.replace(/^#/, "");
+    if (urlHash) {
+      setPendingAnchorId(urlHash);
+    }
     setHydrated(true);
   }, []);
+
+  // Support browser Back/Forward across Primer <-> Briefing cross-jumps
+  useEffect(() => {
+    const validTabs: NavTab[] = [
+      "primer",
+      "briefing",
+      "earnings",
+      "technical",
+      "news",
+      "inbox",
+      "tools",
+      "settings",
+    ];
+    const onPopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      const urlTab = params.get("tab") as NavTab | null;
+      if (urlTab && validTabs.includes(urlTab)) {
+        setActiveTab(urlTab);
+      } else {
+        setActiveTab("briefing");
+      }
+      const urlEdition = params.get("edition");
+      setSelectedBriefingId(urlEdition || null);
+      const urlHash = window.location.hash.replace(/^#/, "");
+      if (urlHash) {
+        setPendingAnchorId(urlHash);
+      } else {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  // Scroll cleanly to pending anchor after tab/edition renders
+  useEffect(() => {
+    if (!pendingAnchorId || briefingsLoading) return;
+    const targetId = pendingAnchorId;
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById(targetId);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+        setHighlightAnchorId(targetId);
+        window.setTimeout(() => {
+          setHighlightAnchorId((prev) => (prev === targetId ? null : prev));
+        }, 2400);
+      }
+      setPendingAnchorId(null);
+    }, 90);
+    return () => window.clearTimeout(timer);
+  }, [pendingAnchorId, activeTab, selectedBriefingId, briefingsLoading]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -388,15 +468,51 @@ export function DailyDeskApp() {
     mtfInitialized,
   ]);
 
+  const syncUrl = useCallback(
+    (tab: NavTab, briefingId?: string | null, anchorId?: string) => {
+      if (typeof window === "undefined") return;
+      const params = new URLSearchParams();
+      if (tab !== "briefing") params.set("tab", tab);
+      if (briefingId) params.set("edition", briefingId);
+      const qs = params.toString();
+      const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}${anchorId ? `#${anchorId}` : ""}`;
+      if (
+        nextUrl !==
+        `${window.location.pathname}${window.location.search}${window.location.hash}`
+      ) {
+        window.history.pushState({ tab, briefingId, anchorId }, "", nextUrl);
+      }
+    },
+    []
+  );
+
   const navigateTo = (tab: NavTab) => {
     setActiveTab(tab);
     setMobileMenuOpen(false);
+    setPendingAnchorId(null);
+    syncUrl(tab, selectedBriefingId);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const handleGoToBriefing = (briefingId?: string) => {
-    if (briefingId) setSelectedBriefingId(briefingId);
-    navigateTo("briefing");
+  const handleJumpToTarget = (target: CrossNavigationTarget) => {
+    const nextEdition = target.briefingId ?? selectedBriefingId;
+    if (target.briefingId) {
+      setSelectedBriefingId(target.briefingId);
+    }
+    setActiveTab(target.tab);
+    setMobileMenuOpen(false);
+    syncUrl(target.tab, nextEdition, target.anchorId);
+    if (target.anchorId) {
+      setPendingAnchorId(target.anchorId);
+    } else {
+      setPendingAnchorId(null);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
+  const handleSelectBriefing = (id: string) => {
+    setSelectedBriefingId(id);
+    syncUrl(activeTab, id);
   };
 
   const handleToggleMastered = (lessonId: string) => {
@@ -910,28 +1026,29 @@ export function DailyDeskApp() {
       {/* Main Editorial Content Shell */}
       <main className="mx-auto w-full max-w-[1280px] px-5 pt-8 pb-24 sm:px-8 lg:pt-14">
         {activeTab === "primer" && (
-          <div className="mx-auto max-w-[832px]">
-            <PrimerSection
-              briefings={briefings}
-              masteredLessonIds={masteredLessonIds}
-              onToggleMastered={handleToggleMastered}
-              onGoToBriefing={handleGoToBriefing}
-              onNavigate={navigateTo}
-            />
-          </div>
+          <PrimerSection
+            briefings={briefings}
+            selectedBriefingId={selectedBriefingId}
+            onSelectBriefingId={handleSelectBriefing}
+            highlightAnchorId={highlightAnchorId}
+            masteredLessonIds={masteredLessonIds}
+            onToggleMastered={handleToggleMastered}
+            onJumpToTarget={handleJumpToTarget}
+          />
         )}
 
         {activeTab === "briefing" && (
           <BriefingSection
             briefings={briefings}
             selectedBriefingId={selectedBriefingId}
-            onSelectBriefingId={setSelectedBriefingId}
+            onSelectBriefingId={handleSelectBriefing}
+            highlightAnchorId={highlightAnchorId}
             loading={briefingsLoading}
             error={briefingsError}
             attempts={attempts}
             onSaveAttempt={handleSaveAttempt}
             onRefresh={() => void fetchBriefings(false)}
-            onNavigate={navigateTo}
+            onJumpToTarget={handleJumpToTarget}
           />
         )}
 

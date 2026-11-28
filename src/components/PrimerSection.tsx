@@ -1,12 +1,18 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   ArrowRight,
+  BookMarked,
   BookOpen,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
+  Compass,
+  Library,
   Sparkles,
 } from "lucide-react";
 import type {
@@ -14,14 +20,26 @@ import type {
   EconomicsLesson,
   LessonDifficulty,
   NavTab,
+  PrimerChapter,
+  PrimerInlineTerm,
+  PrimerTopicId,
 } from "@/lib/types";
+import { RichEditorialText } from "./RichEditorialText";
+
+export interface CrossNavigationTarget {
+  tab: NavTab;
+  briefingId?: string;
+  anchorId?: string;
+}
 
 interface PrimerSectionProps {
   briefings: DailyBriefing[];
+  selectedBriefingId?: string | null;
+  onSelectBriefingId?: (id: string) => void;
+  highlightAnchorId?: string | null;
   masteredLessonIds: string[];
   onToggleMastered: (lessonId: string) => void;
-  onGoToBriefing: (briefingId?: string) => void;
-  onNavigate: (tab: NavTab) => void;
+  onJumpToTarget: (target: CrossNavigationTarget) => void;
 }
 
 const LEVEL_BADGE: Record<LessonDifficulty, string> = {
@@ -30,7 +48,66 @@ const LEVEL_BADGE: Record<LessonDifficulty, string> = {
   进阶衔接: "bg-caution-wash text-caution",
 };
 
-interface AggregatedLesson extends EconomicsLesson {
+const TOPIC_ORDER: Array<{ id: PrimerTopicId; label: string; desc: string }> = [
+  {
+    id: "inflation-policy",
+    label: "通胀与货币政策",
+    desc: "物价口径、央行反应函数与预期差的形成机制",
+  },
+  {
+    id: "rates-valuation",
+    label: "利率与资产定价",
+    desc: "名义利率拆解、折现模型与久期/现金流博弈",
+  },
+  {
+    id: "growth-credit",
+    label: "增长、周期与信用",
+    desc: "需求放缓辨析、信用利差与盈利修正信号",
+  },
+  {
+    id: "fx-crossborder",
+    label: "汇率与跨境资金",
+    desc: "利差、套息平仓与全球流动性传导管道",
+  },
+  {
+    id: "industry-earnings",
+    label: "产业周期与盈利兑现",
+    desc: "资本开支周期、产业链定价权与现金流转化",
+  },
+  {
+    id: "market-microstructure",
+    label: "预期定价与市场结构",
+    desc: "仓位拥挤、空头回补与市场广度检验",
+  },
+];
+
+interface CatalogEntry {
+  chapterKey: string;
+  chapter: PrimerChapter;
+  latestBriefingId: string;
+  latestEditionDate: string;
+  attachedEditions: Array<{
+    briefingId: string;
+    editionDate: string;
+    headline: string;
+    reuseMode: "original" | "updated_case";
+  }>;
+}
+
+interface GlossaryEntry {
+  id: string;
+  term: string;
+  englishTerm?: string;
+  shortDefinition: string;
+  intuitionNote?: string;
+  sourceLabel: string;
+  briefingId: string;
+  editionDate: string;
+  anchorId?: string;
+  isLegacy?: boolean;
+}
+
+interface LegacyAggregatedLesson extends EconomicsLesson {
   editionDate: string;
   briefingId: string;
   briefingHeadline: string;
@@ -38,32 +115,168 @@ interface AggregatedLesson extends EconomicsLesson {
 
 export function PrimerSection({
   briefings,
+  selectedBriefingId,
+  onSelectBriefingId,
+  highlightAnchorId,
   masteredLessonIds,
   onToggleMastered,
-  onGoToBriefing,
+  onJumpToTarget,
 }: PrimerSectionProps) {
-  const [selectedBriefingId, setSelectedBriefingId] = useState<string | null>(
+  const [internalSelectedId, setInternalSelectedId] = useState<string | null>(
     null
   );
-  const [viewMode, setViewMode] = useState<"edition" | "library">("edition");
+  const selectedId = selectedBriefingId ?? internalSelectedId;
+
+  const [viewMode, setViewMode] = useState<"chapter" | "catalog" | "glossary">(
+    "chapter"
+  );
   const [filterStatus, setFilterStatus] = useState<
     "all" | "unmastered" | "mastered"
   >("all");
-  const [openIds, setOpenIds] = useState<Record<string, boolean>>({});
+  const [activeTerm, setActiveTerm] = useState<PrimerInlineTerm | null>(null);
+  const [showAdvancedBox, setShowAdvancedBox] = useState(false);
+  const [showReviewDetail, setShowReviewDetail] = useState(false);
+  const [activeSectionId, setActiveSectionId] = useState<string>("chapter-top");
+  const [legacyOpenIds, setLegacyOpenIds] = useState<Record<string, boolean>>(
+    {}
+  );
 
   const activeBriefing = useMemo(() => {
     if (briefings.length === 0) return null;
-    if (selectedBriefingId) {
-      const found = briefings.find((b) => b.id === selectedBriefingId);
+    if (selectedId) {
+      const found = briefings.find((b) => b.id === selectedId);
       if (found) return found;
     }
     return (
-      briefings.find((b) => (b.economicsPrimer?.length ?? 0) > 0) ??
-      briefings[0]
+      briefings.find(
+        (b) => Boolean(b.primerChapter) || (b.economicsPrimer?.length ?? 0) > 0
+      ) ?? briefings[0]
     );
-  }, [briefings, selectedBriefingId]);
+  }, [briefings, selectedId]);
 
-  const editionLessons: AggregatedLesson[] = useMemo(() => {
+  const chapter = activeBriefing?.primerChapter ?? null;
+
+  const evidenceMap = useMemo(() => {
+    const map = new Map<string, DailyBriefing["evidence"][number]>();
+    if (!activeBriefing) return map;
+    for (const ev of activeBriefing.evidence) {
+      map.set(ev.id, ev);
+    }
+    return map;
+  }, [activeBriefing]);
+
+  // Reset per-chapter transient UI when switching edition
+  useEffect(() => {
+    setActiveTerm(chapter?.terms[0] ?? null);
+    setShowAdvancedBox(false);
+    setShowReviewDetail(false);
+  }, [activeBriefing?.id, chapter]);
+
+  // Ensure chapter view is shown if an anchor jump arrives
+  useEffect(() => {
+    if (highlightAnchorId) {
+      setViewMode("chapter");
+    }
+  }, [highlightAnchorId]);
+
+  const handleSelectEdition = (id: string) => {
+    setInternalSelectedId(id);
+    onSelectBriefingId?.(id);
+    setLegacyOpenIds({});
+  };
+
+  // Standing Textbook Catalog grouped by topicId, deduplicated by chapterKey
+  const catalogByTopic = useMemo(() => {
+    const keyMap = new Map<string, CatalogEntry>();
+    for (const b of briefings) {
+      if (!b.primerChapter) continue;
+      const ch = b.primerChapter;
+      const existing = keyMap.get(ch.chapterKey);
+      if (!existing) {
+        keyMap.set(ch.chapterKey, {
+          chapterKey: ch.chapterKey,
+          chapter: ch,
+          latestBriefingId: b.id,
+          latestEditionDate: b.editionDate,
+          attachedEditions: [
+            {
+              briefingId: b.id,
+              editionDate: b.editionDate,
+              headline: b.headline,
+              reuseMode: ch.reuseMode,
+            },
+          ],
+        });
+      } else {
+        existing.attachedEditions.push({
+          briefingId: b.id,
+          editionDate: b.editionDate,
+          headline: b.headline,
+          reuseMode: ch.reuseMode,
+        });
+      }
+    }
+
+    return TOPIC_ORDER.map((topic) => ({
+      ...topic,
+      entries: Array.from(keyMap.values()).filter(
+        (e) => e.chapter.topicId === topic.id
+      ),
+    })).filter((g) => g.entries.length > 0);
+  }, [briefings]);
+
+  // Unified Glossary Index (new primerChapter.terms + legacy economicsPrimer cards)
+  const glossaryEntries: GlossaryEntry[] = useMemo(() => {
+    const seen = new Set<string>();
+    const list: GlossaryEntry[] = [];
+
+    for (const b of briefings) {
+      if (b.primerChapter) {
+        for (const t of b.primerChapter.terms) {
+          if (seen.has(t.id)) continue;
+          seen.add(t.id);
+          list.push({
+            id: t.id,
+            term: t.term,
+            englishTerm: t.englishTerm,
+            shortDefinition: t.shortDefinition,
+            intuitionNote: t.intuitionNote,
+            sourceLabel: `${b.primerChapter.chapterNumber ?? b.editionDate} · ${b.primerChapter.title}`,
+            briefingId: b.id,
+            editionDate: b.editionDate,
+            anchorId: b.primerChapter.sections[0]?.id,
+          });
+        }
+      }
+      for (const legacy of b.economicsPrimer ?? []) {
+        if (seen.has(legacy.id)) continue;
+        seen.add(legacy.id);
+        list.push({
+          id: legacy.id,
+          term: legacy.term,
+          englishTerm: legacy.englishTerm,
+          shortDefinition: legacy.plainDefinition,
+          intuitionNote: legacy.beginnerTrap,
+          sourceLabel: `${b.editionDate} 期（词条版）`,
+          briefingId: b.id,
+          editionDate: b.editionDate,
+          isLegacy: true,
+        });
+      }
+    }
+    return list;
+  }, [briefings]);
+
+  const filteredGlossary = useMemo(() => {
+    return glossaryEntries.filter((g) => {
+      const done = masteredLessonIds.includes(g.id);
+      if (filterStatus === "mastered") return done;
+      if (filterStatus === "unmastered") return !done;
+      return true;
+    });
+  }, [glossaryEntries, filterStatus, masteredLessonIds]);
+
+  const legacyEditionLessons: LegacyAggregatedLesson[] = useMemo(() => {
     if (!activeBriefing?.economicsPrimer) return [];
     return activeBriefing.economicsPrimer.map((lesson) => ({
       ...lesson,
@@ -73,362 +286,1244 @@ export function PrimerSection({
     }));
   }, [activeBriefing]);
 
-  const allLibraryLessons: AggregatedLesson[] = useMemo(() => {
-    const seen = new Set<string>();
-    const list: AggregatedLesson[] = [];
-    for (const b of briefings) {
-      for (const lesson of b.economicsPrimer ?? []) {
-        if (seen.has(lesson.id)) continue;
-        seen.add(lesson.id);
-        list.push({
-          ...lesson,
-          editionDate: b.editionDate,
-          briefingId: b.id,
-          briefingHeadline: b.headline,
-        });
+  const chapterToc = useMemo(() => {
+    if (!chapter) return [];
+    const items: Array<{ id: string; label: string }> = [
+      { id: "chapter-top", label: "本章谜题" },
+      ...chapter.sections.map((s) => ({
+        id: s.id,
+        label: `${s.numberLabel} ${s.title}`,
+      })),
+    ];
+    if (chapter.caseStudy) {
+      items.push({ id: "chapter-case", label: "回到本期案例" });
+    }
+    if (chapter.advancedBox) {
+      items.push({ id: "chapter-advanced", label: "进阶专栏" });
+    }
+    if (chapter.readingQuestions.length > 0) {
+      items.push({ id: "chapter-bridge", label: "带着问题进研报" });
+    }
+    return items;
+  }, [chapter]);
+
+  // Scrollspy for textbook TOC
+  useEffect(() => {
+    if (viewMode !== "chapter" || chapterToc.length === 0) return;
+    const handleScroll = () => {
+      let current = chapterToc[0].id;
+      for (const item of chapterToc) {
+        const el = document.getElementById(item.id);
+        if (!el) continue;
+        if (el.getBoundingClientRect().top <= 145) {
+          current = item.id;
+        }
+      }
+      setActiveSectionId(current);
+    };
+    handleScroll();
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, [viewMode, chapterToc]);
+
+  const chapterMasteredCount = useMemo(() => {
+    if (!chapter) return 0;
+    return chapter.terms.filter((t) => masteredLessonIds.includes(t.id)).length;
+  }, [chapter, masteredLessonIds]);
+
+  const totalMasteredCount = useMemo(
+    () =>
+      glossaryEntries.filter((g) => masteredLessonIds.includes(g.id)).length,
+    [glossaryEntries, masteredLessonIds]
+  );
+
+  const handleMarkAllChapterTerms = () => {
+    if (!chapter) return;
+    for (const t of chapter.terms) {
+      if (!masteredLessonIds.includes(t.id)) {
+        onToggleMastered(t.id);
       }
     }
-    return list;
-  }, [briefings]);
-
-  const displayLessons = useMemo(() => {
-    const base = viewMode === "edition" ? editionLessons : allLibraryLessons;
-    return base.filter((item) => {
-      const done = masteredLessonIds.includes(item.id);
-      if (filterStatus === "mastered") return done;
-      if (filterStatus === "unmastered") return !done;
-      return true;
-    });
-  }, [
-    viewMode,
-    editionLessons,
-    allLibraryLessons,
-    filterStatus,
-    masteredLessonIds,
-  ]);
-
-  const editionMasteredCount = editionLessons.filter((l) =>
-    masteredLessonIds.includes(l.id)
-  ).length;
-  const totalMasteredCount = allLibraryLessons.filter((l) =>
-    masteredLessonIds.includes(l.id)
-  ).length;
-
-  const isExpanded = (id: string, idx: number) => {
-    if (id in openIds) return openIds[id];
-    return idx === 0;
-  };
-
-  const toggleExpanded = (id: string, idx: number) => {
-    setOpenIds((prev) => ({
-      ...prev,
-      [id]: !(id in prev ? prev[id] : idx === 0),
-    }));
   };
 
   return (
-    <div className="space-y-10">
-      {/* Editorial Masthead for Economics Primer */}
-      <header className="border-b border-rule pb-7">
-        <div className="flex flex-wrap items-center justify-between gap-3 text-[13px] text-muted">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium text-brand">零基础经济学教室</span>
-            <span>·</span>
-            <span>建议先读 5 分钟，再看今日双 AI 研报</span>
-          </div>
+    <div className="relative xl:grid xl:grid-cols-[1fr_minmax(0,832px)_1fr] xl:gap-10">
+      {/* Left Balance Spacer */}
+      <div className="hidden xl:block" aria-hidden="true" />
 
-          {briefings.length > 1 && viewMode === "edition" && activeBriefing && (
-            <select
-              value={activeBriefing.id}
-              onChange={(e) => {
-                setSelectedBriefingId(e.target.value);
-                setOpenIds({});
-              }}
-              aria-label="选择对应期数前导课"
-              className="min-h-[38px] rounded-[6px] border border-control bg-surface px-2.5 text-[13px] text-ink"
-            >
-              {briefings.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.editionDate} 期配套
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-
-        <h1 className="font-editorial mt-3 text-[30px] font-bold leading-[1.2] text-ink sm:text-[40px]">
-          研报前导课
-        </h1>
-
-        <p className="reading-measure mt-4 text-[17px] leading-[1.75] text-muted">
-          把今日研报中出现的所有经济学与金融学基础概念，用大白话、生活类比和三步逻辑讲透。不需要经济学背景，学完再切去读双 AI 深度拆解会非常顺滑。
-        </p>
-
-        {/* Progress & Mode Strip */}
-        <div className="mt-7 flex flex-col gap-4 border-t-2 border-brand pt-5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap items-center gap-5">
-            <div>
-              <div className="text-[12px] text-muted">
-                {viewMode === "edition" ? "本期掌握进度" : "累计知识库掌握"}
-              </div>
-              <div className="font-numeric mt-0.5 text-[24px] font-medium text-ink">
-                {viewMode === "edition"
-                  ? `${editionMasteredCount} / ${editionLessons.length}`
-                  : `${totalMasteredCount} / ${allLibraryLessons.length}`}
-                <span className="ml-1.5 font-sans text-[13px] font-normal text-muted">
-                  个概念
-                </span>
-              </div>
-            </div>
-
-            {activeBriefing && viewMode === "edition" && (
-              <div className="hidden border-l border-rule pl-5 sm:block">
-                <div className="text-[12px] text-muted">对应今日研报主事件</div>
-                <div className="mt-0.5 max-w-sm truncate text-[14px] font-medium text-ink">
-                  {activeBriefing.headline}
-                </div>
-              </div>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => onGoToBriefing(activeBriefing?.id)}
-            className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-[6px] bg-brand px-5 text-[14px] font-medium text-on-brand transition hover:bg-brand-hover"
-          >
-            <span>读完去看今日研报</span>
-            <ArrowRight className="h-4 w-4" />
-          </button>
-        </div>
-      </header>
-
-      {/* Mode & Mastery Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-rule pb-3">
-        <div className="flex items-center gap-6">
-          <button
-            type="button"
-            onClick={() => setViewMode("edition")}
-            className={`relative min-h-[40px] pb-2 text-[14px] font-medium transition ${
-              viewMode === "edition"
-                ? "text-brand"
-                : "text-muted hover:text-ink"
-            }`}
-          >
-            本期配套（{editionLessons.length}）
-            {viewMode === "edition" && (
-              <span className="absolute right-0 bottom-[-13px] left-0 h-[2px] bg-brand" />
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode("library")}
-            className={`relative min-h-[40px] pb-2 text-[14px] font-medium transition ${
-              viewMode === "library"
-                ? "text-brand"
-                : "text-muted hover:text-ink"
-            }`}
-          >
-            全部知识库（{allLibraryLessons.length}）
-            {viewMode === "library" && (
-              <span className="absolute right-0 bottom-[-13px] left-0 h-[2px] bg-brand" />
-            )}
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2 text-[13px]">
-          {(
-            [
-              ["all", "全部"],
-              ["unmastered", "待学习"],
-              ["mastered", "已掌握"],
-            ] as const
-          ).map(([id, label]) => (
+      {/* Center Textbook Reading Column */}
+      <div className="mx-auto w-full max-w-[832px] space-y-9">
+        {/* Top Mode & Edition Navigation Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-rule pb-3">
+          <div className="flex items-center gap-6">
             <button
-              key={id}
               type="button"
-              onClick={() => setFilterStatus(id)}
-              className={`min-h-[36px] rounded-[6px] px-3 font-medium transition ${
-                filterStatus === id
-                  ? "bg-brand-wash text-brand"
-                  : "text-muted hover:bg-inset hover:text-ink"
+              onClick={() => setViewMode("chapter")}
+              className={`relative min-h-[40px] pb-2 text-[14px] font-medium transition ${
+                viewMode === "chapter"
+                  ? "text-brand"
+                  : "text-muted hover:text-ink"
               }`}
             >
-              {label}
+              本期教材章
+              {viewMode === "chapter" && (
+                <span className="absolute right-0 bottom-[-13px] left-0 h-[2px] bg-brand" />
+              )}
             </button>
-          ))}
-        </div>
-      </div>
+            <button
+              type="button"
+              onClick={() => setViewMode("catalog")}
+              className={`relative min-h-[40px] pb-2 text-[14px] font-medium transition ${
+                viewMode === "catalog"
+                  ? "text-brand"
+                  : "text-muted hover:text-ink"
+              }`}
+            >
+              讲义目录
+              {catalogByTopic.length > 0 && (
+                <span className="font-numeric ml-1 text-[12px] opacity-80">
+                  ({catalogByTopic.reduce((a, g) => a + g.entries.length, 0)})
+                </span>
+              )}
+              {viewMode === "catalog" && (
+                <span className="absolute right-0 bottom-[-13px] left-0 h-[2px] bg-brand" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("glossary")}
+              className={`relative min-h-[40px] pb-2 text-[14px] font-medium transition ${
+                viewMode === "glossary"
+                  ? "text-brand"
+                  : "text-muted hover:text-ink"
+              }`}
+            >
+              术语索引
+              <span className="font-numeric ml-1 text-[12px] opacity-80">
+                ({totalMasteredCount}/{glossaryEntries.length})
+              </span>
+              {viewMode === "glossary" && (
+                <span className="absolute right-0 bottom-[-13px] left-0 h-[2px] bg-brand" />
+              )}
+            </button>
+          </div>
 
-      {/* Lessons List */}
-      {displayLessons.length === 0 ? (
-        <div className="rounded-[10px] bg-inset p-10 text-center">
-          <BookOpen className="mx-auto h-7 w-7 text-muted" />
-          <p className="font-editorial mt-3 text-[20px] font-semibold text-ink">
-            {filterStatus === "unmastered"
-              ? "太棒了，这一组经济学概念你已经全部掌握！"
-              : "当前期数暂未配置前导课卡片"}
-          </p>
-          <p className="mt-2 text-[15px] text-muted">
-            {filterStatus === "unmastered"
-              ? "现在可以直接去读今日双 AI 研报检验理解。"
-              : "可以切换其他期数，或等待每日 09:00 自动出刊生成新课。"}
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-6">
-          {displayLessons.map((lesson, idx) => {
-            const mastered = masteredLessonIds.includes(lesson.id);
-            const open = isExpanded(lesson.id, idx);
-
-            return (
-              <article
-                key={`${lesson.briefingId}-${lesson.id}`}
-                className="rounded-[10px] border border-rule bg-surface p-6 transition sm:p-8"
+          <div className="flex items-center gap-3">
+            {briefings.length > 1 && viewMode === "chapter" && activeBriefing && (
+              <select
+                value={activeBriefing.id}
+                onChange={(e) => handleSelectEdition(e.target.value)}
+                aria-label="选择对应期数前导课"
+                className="min-h-[36px] rounded-[6px] border border-control bg-surface px-2.5 text-[13px] text-ink"
               >
-                {/* Top Meta Row */}
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-2.5 text-[13px]">
-                    <span className="font-numeric font-medium text-muted">
-                      {String(idx + 1).padStart(2, "0")}
-                    </span>
-                    <span
-                      className={`rounded-[4px] px-2 py-0.5 text-[12px] font-medium ${LEVEL_BADGE[lesson.level]}`}
-                    >
-                      {lesson.level}
-                    </span>
-                    {lesson.englishTerm && (
-                      <span className="font-numeric text-muted">
-                        {lesson.englishTerm}
+                {briefings.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.editionDate} 期
+                    {b.primerChapter ? " · 教材章" : " · 词条版"}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {activeBriefing && (
+              <button
+                type="button"
+                onClick={() =>
+                  onJumpToTarget({
+                    tab: "briefing",
+                    briefingId: activeBriefing.id,
+                  })
+                }
+                className="inline-flex min-h-[36px] items-center gap-1.5 text-[13px] font-medium text-brand hover:underline underline-offset-4"
+              >
+                <span>同期研报</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* ==================== MODE 1: TEXTBOOK CHAPTER VIEW ==================== */}
+        {viewMode === "chapter" && activeBriefing && chapter && (
+          <article className="space-y-11">
+            {/* Chapter Masthead */}
+            <header id="chapter-top" className="border-b border-rule pb-8">
+              <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
+                <span className="font-numeric font-semibold text-brand">
+                  {chapter.chapterNumber || "Macro Primer"}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="font-medium text-ink">
+                  {chapter.topicLabel}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="font-numeric">
+                  配套 {activeBriefing.editionDate} 研报
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>约 {chapter.readingMinutes} 分钟</span>
+                <span
+                  className={`rounded-[4px] px-2 py-0.5 text-[12px] font-medium ${
+                    chapter.reuseMode === "updated_case"
+                      ? "bg-gemini-wash text-gemini"
+                      : "bg-brand-wash text-brand"
+                  }`}
+                >
+                  {chapter.reuseMode === "updated_case"
+                    ? "常设理论章 · 更新本期案例"
+                    : "新编教材章"}
+                </span>
+              </div>
+
+              <h1 className="font-editorial mt-4 text-[30px] font-bold leading-[1.22] tracking-tight text-ink sm:text-[40px] [text-wrap:balance]">
+                {chapter.title}
+              </h1>
+
+              {chapter.subtitle && (
+                <p className="reading-measure mt-3.5 text-[17px] leading-[1.75] text-muted sm:text-[18px]">
+                  {chapter.subtitle}
+                </p>
+              )}
+
+              {/* GPT Review / Pending Status Strip */}
+              <div className="mt-5">
+                {chapter.review.status === "pending_review" ? (
+                  <div className="rounded-[8px] border border-caution/30 bg-caution-wash px-4 py-3 text-[14px] leading-[1.65] text-caution">
+                    <div className="flex items-center gap-2 font-semibold">
+                      <Clock className="h-4 w-4 shrink-0" />
+                      <span>
+                        教材待审（研报已准时发布，GPT 严谨性复核完成后将自动勘误补发）
                       </span>
-                    )}
-                    {viewMode === "library" && (
-                      <span className="text-muted">
-                        · {lesson.editionDate} 期
-                      </span>
+                    </div>
+                    {chapter.review.errataNote && (
+                      <p className="mt-1 text-[13px] opacity-90">
+                        {chapter.review.errataNote}
+                      </p>
                     )}
                   </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]">
+                    <button
+                      type="button"
+                      onClick={() => setShowReviewDetail((v) => !v)}
+                      aria-expanded={showReviewDetail}
+                      className="inline-flex items-center gap-1.5 rounded-[5px] bg-brand-wash px-2.5 py-1 font-medium text-brand transition hover:opacity-90"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>
+                        {chapter.review.status === "verified"
+                          ? `${chapter.review.reviewerLabel || "GPT-6.2 Sol"} 已审校公式、口径与反例`
+                          : "单模型初稿"}
+                      </span>
+                      {showReviewDetail ? (
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      )}
+                    </button>
 
-                  <button
-                    type="button"
-                    aria-pressed={mastered}
-                    onClick={() => onToggleMastered(lesson.id)}
-                    className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-[6px] border px-3 text-[13px] font-medium transition ${
-                      mastered
-                        ? "border-brand bg-brand-wash text-brand"
-                        : "border-control text-muted hover:bg-inset hover:text-ink"
+                    {chapter.sections.length >= 3 && (
+                      <a
+                        href={`#${chapter.sections[chapter.sections.length - 1].id}`}
+                        className="inline-flex items-center gap-1 text-muted transition hover:text-brand hover:underline underline-offset-4"
+                      >
+                        <Compass className="h-3.5 w-3.5" />
+                        <span>
+                          已有基础？直跳{" "}
+                          {chapter.sections[chapter.sections.length - 1].numberLabel}
+                        </span>
+                      </a>
+                    )}
+                  </div>
+                )}
+
+                {showReviewDetail && chapter.review.status !== "pending_review" && (
+                  <div className="mt-3 rounded-[8px] border border-rule bg-surface px-4 py-3 text-[13px] leading-[1.65] text-muted">
+                    {chapter.review.checkedItems &&
+                      chapter.review.checkedItems.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          {chapter.review.checkedItems.map((item, i) => (
+                            <span
+                              key={i}
+                              className="rounded-[4px] bg-inset px-2 py-0.5 text-ink"
+                            >
+                              ✓ {item}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    {chapter.review.errataNote && (
+                      <p className="mt-2 text-ink">
+                        <span className="font-medium text-brand">
+                          审校说明：
+                        </span>
+                        {chapter.review.errataNote}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Opening Puzzle Lead Box */}
+              <div className="mt-7 rounded-[10px] border-t-2 border-brand bg-inset p-6 sm:p-7">
+                <div className="reading-measure">
+                  <div className="text-[12px] font-semibold tracking-wider text-brand uppercase">
+                    本章导言 · 从今日真实新闻的一个谜题出发
+                  </div>
+                  <p className="mt-3 text-[17px] leading-[1.82] text-ink">
+                    <RichEditorialText
+                      text={chapter.puzzleLead}
+                      evidenceMap={evidenceMap}
+                      terms={chapter.terms}
+                      activeTermId={activeTerm?.id}
+                      onSelectTerm={setActiveTerm}
+                    />
+                  </p>
+
+                  {chapter.learningGoals.length > 0 && (
+                    <div className="mt-5 border-t border-rule pt-4">
+                      <div className="text-[12px] font-semibold text-muted">
+                        读完本章，你能独立回答：
+                      </div>
+                      <ul className="mt-2 space-y-1.5 text-[15px] leading-[1.7] text-ink">
+                        {chapter.learningGoals.map((goal, idx) => (
+                          <li key={idx} className="flex items-start gap-2.5">
+                            <span className="font-numeric mt-0.5 text-[12px] font-semibold text-brand">
+                              0{idx + 1}
+                            </span>
+                            <span>{goal}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Mobile Term Note Bar when a term is tapped */}
+              {activeTerm && (
+                <div className="mt-4 rounded-[8px] border border-brand/30 bg-surface p-4 xl:hidden">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <div>
+                      <span className="text-[12px] font-semibold text-brand">
+                        术语注 ·{" "}
+                      </span>
+                      <span className="font-semibold text-ink">
+                        {activeTerm.term}
+                      </span>
+                      {activeTerm.englishTerm && (
+                        <span className="font-numeric ml-1.5 text-[12px] text-muted">
+                          {activeTerm.englishTerm}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onToggleMastered(activeTerm.id)}
+                      className={`inline-flex items-center gap-1 rounded-[4px] px-2 py-0.5 text-[12px] font-medium ${
+                        masteredLessonIds.includes(activeTerm.id)
+                          ? "bg-brand-wash text-brand"
+                          : "border border-control text-muted"
+                      }`}
+                    >
+                      <Check className="h-3 w-3" />
+                      {masteredLessonIds.includes(activeTerm.id)
+                        ? "已掌握"
+                        : "标记"}
+                    </button>
+                  </div>
+                  <p className="mt-1.5 text-[14px] leading-[1.7] text-ink">
+                    {activeTerm.shortDefinition}
+                  </p>
+                  {activeTerm.intuitionNote && (
+                    <p className="mt-1 text-[13px] leading-[1.65] text-muted">
+                      {activeTerm.intuitionNote}
+                    </p>
+                  )}
+                </div>
+              )}
+            </header>
+
+            {/* Continuous Textbook Sections (§1 -> §2 -> §3) */}
+            <div className="space-y-12">
+              {chapter.sections.map((sec) => {
+                const isHighlighted = highlightAnchorId === sec.id;
+                return (
+                  <section
+                    key={sec.id}
+                    id={sec.id}
+                    className={`scroll-mt-24 transition ${
+                      isHighlighted
+                        ? "rounded-[10px] bg-brand-wash/40 p-5 ring-1 ring-brand/40 sm:p-6"
+                        : ""
                     }`}
                   >
-                    <Check className="h-3.5 w-3.5" />
-                    <span>{mastered ? "已掌握" : "标记已掌握"}</span>
-                  </button>
-                </div>
-
-                {/* Term Heading & Anchor */}
-                <div className="reading-measure mt-4">
-                  <h2 className="font-editorial text-[24px] font-semibold leading-[1.35] text-ink sm:text-[28px]">
-                    {lesson.term}
-                  </h2>
-
-                  <p className="mt-3 border-l-2 border-brand pl-4 text-[15px] leading-[1.7] text-brand">
-                    <span className="font-semibold">今日研报为什么提它：</span>
-                    {lesson.whyInTodayBriefing}
-                  </p>
-
-                  <p className="mt-4 text-[17px] leading-[1.8] text-ink">
-                    {lesson.plainDefinition}
-                  </p>
-
-                  <button
-                    type="button"
-                    aria-expanded={open}
-                    onClick={() => toggleExpanded(lesson.id, idx)}
-                    className="mt-4 inline-flex min-h-[42px] items-center gap-1.5 text-[14px] font-medium text-brand hover:underline underline-offset-4"
-                  >
-                    <span>
-                      {open
-                        ? "收起生活类比与三步拆解"
-                        : "展开生活类比、三步逻辑与小白避坑"}
-                    </span>
-                    {open ? (
-                      <ChevronUp className="h-4 w-4" />
-                    ) : (
-                      <ChevronDown className="h-4 w-4" />
-                    )}
-                  </button>
-
-                  {open && (
-                    <div className="mt-5 space-y-6 border-t border-rule pt-6">
-                      {/* Life Analogy */}
-                      <div className="rounded-[10px] bg-inset p-5">
-                        <div className="flex items-center gap-1.5 text-[13px] font-semibold text-brand">
-                          <Sparkles className="h-3.5 w-3.5" />
-                          <span>生活化类比（一秒听懂）</span>
-                        </div>
-                        <p className="mt-2 text-[16px] leading-[1.8] text-ink">
-                          {lesson.lifeAnalogy}
+                    <div className="reading-measure">
+                      <div className="flex items-baseline gap-3">
+                        <span className="font-numeric text-[15px] font-semibold text-brand">
+                          {sec.numberLabel}
+                        </span>
+                        <h2 className="font-editorial text-[23px] font-bold leading-[1.35] text-ink sm:text-[27px]">
+                          {sec.title}
+                        </h2>
+                      </div>
+                      {sec.summaryLine && (
+                        <p className="mt-2 text-[15px] leading-[1.65] text-muted">
+                          {sec.summaryLine}
                         </p>
+                      )}
+
+                      {/* Continuous Narrative Prose */}
+                      <div className="mt-5 space-y-4 text-[17px] leading-[1.85] text-ink">
+                        {sec.paragraphs.map((para, pIdx) => (
+                          <p key={pIdx}>
+                            <RichEditorialText
+                              text={para}
+                              evidenceMap={evidenceMap}
+                              terms={chapter.terms}
+                              activeTermId={activeTerm?.id}
+                              onSelectTerm={setActiveTerm}
+                            />
+                          </p>
+                        ))}
                       </div>
 
-                      {/* 3-Step Plain Mechanism */}
-                      {lesson.threeSteps.length > 0 && (
-                        <div>
-                          <div className="text-[13px] font-semibold text-muted">
-                            三步看懂它如何影响世界与市场
+                      {/* Optional Formula & Economic Identity Block */}
+                      {sec.formulaBlock && (
+                        <div className="mt-6 rounded-[10px] border border-rule bg-surface p-5 sm:p-6">
+                          <div className="text-[12px] font-semibold tracking-wide text-brand uppercase">
+                            核心恒等式 · {sec.formulaBlock.title}
                           </div>
-                          <ol className="mt-3 space-y-3">
-                            {lesson.threeSteps.map((step, sIdx) => (
-                              <li
-                                key={sIdx}
-                                className="flex items-start gap-3 text-[16px] leading-[1.75] text-ink"
-                              >
-                                <span className="font-numeric mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-wash text-[12px] font-semibold text-brand">
-                                  {sIdx + 1}
-                                </span>
-                                <span>{step}</span>
-                              </li>
-                            ))}
-                          </ol>
+                          <div className="font-editorial mt-3 border-y border-rule py-3.5 text-center text-[18px] font-semibold text-ink sm:text-[20px]">
+                            {sec.formulaBlock.formula}
+                          </div>
+                          {sec.formulaBlock.variableNotes.length > 0 && (
+                            <dl className="mt-4 grid grid-cols-1 gap-2.5 text-[14px] leading-[1.65] sm:grid-cols-2">
+                              {sec.formulaBlock.variableNotes.map((v, vi) => (
+                                <div key={vi} className="rounded-[6px] bg-inset px-3 py-2">
+                                  <dt className="font-semibold text-brand">
+                                    {v.symbol}
+                                  </dt>
+                                  <dd className="mt-0.5 text-ink">
+                                    {v.meaning}
+                                  </dd>
+                                </div>
+                              ))}
+                            </dl>
+                          )}
+                          {sec.formulaBlock.boundaryNote && (
+                            <p className="mt-3.5 text-[13px] leading-[1.65] text-caution">
+                              <span className="font-semibold">成立前提与边界：</span>
+                              {sec.formulaBlock.boundaryNote}
+                            </p>
+                          )}
                         </div>
                       )}
 
-                      {/* Beginner Trap */}
-                      {lesson.beginnerTrap && (
-                        <div className="rounded-[6px] bg-caution-wash px-4 py-3.5 text-[15px] leading-[1.75] text-caution">
-                          <span className="font-semibold">小白最容易想反的坑：</span>
-                          {lesson.beginnerTrap}
+                      {/* Optional Worked Numerical Example */}
+                      {sec.workedExample && (
+                        <div className="mt-6 rounded-[10px] border border-rule bg-surface p-5 sm:p-6">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[13px] font-semibold text-brand">
+                              {sec.workedExample.title}
+                            </span>
+                            <span className="rounded-[4px] bg-inset px-2 py-0.5 text-[11px] font-medium text-muted">
+                              课堂假设算例 · 非实时报价
+                            </span>
+                          </div>
+                          <p className="mt-2.5 text-[15px] leading-[1.7] text-muted">
+                            {sec.workedExample.setup}
+                          </p>
+                          <div className="mt-4 overflow-x-auto">
+                            <table className="w-full min-w-[460px] border-collapse text-left text-[14px]">
+                              <thead>
+                                <tr className="border-b-2 border-brand/40 text-[12px] text-muted">
+                                  <th className="py-2 pr-3 font-semibold">情景</th>
+                                  <th className="py-2 pr-3 font-semibold">输入假设</th>
+                                  <th className="py-2 pr-3 font-semibold">现值结果</th>
+                                  <th className="py-2 font-semibold">直观含义</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-rule">
+                                {sec.workedExample.rows.map((row, rIdx) => (
+                                  <tr key={rIdx} className="align-top">
+                                    <td className="py-2.5 pr-3 font-medium text-ink">
+                                      {row.scenario}
+                                    </td>
+                                    <td className="font-numeric py-2.5 pr-3 text-[13px] text-muted">
+                                      {row.inputs}
+                                    </td>
+                                    <td className="font-numeric py-2.5 pr-3 font-semibold text-brand">
+                                      {row.result}
+                                    </td>
+                                    <td className="py-2.5 text-ink">
+                                      {row.takeaway}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                          <p className="mt-4 border-l-2 border-brand pl-3.5 text-[15px] leading-[1.7] text-ink">
+                            {sec.workedExample.conclusion}
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Optional Side-by-Side Comparison / Regime Table */}
+                      {sec.comparisonTable && (
+                        <div className="mt-6 rounded-[10px] border border-rule bg-surface p-5 sm:p-6">
+                          <div className="text-[13px] font-semibold text-brand">
+                            {sec.comparisonTable.title}
+                          </div>
+                          <div className="mt-3.5 overflow-x-auto">
+                            <table className="w-full min-w-[480px] border-collapse text-left text-[14px]">
+                              <thead>
+                                <tr className="border-b-2 border-brand/40 text-[12px] text-muted">
+                                  {sec.comparisonTable.columns.map((col, ci) => (
+                                    <th
+                                      key={ci}
+                                      className="py-2 pr-3 last:pr-0 font-semibold"
+                                    >
+                                      {col}
+                                    </th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-rule">
+                                {sec.comparisonTable.rows.map((row, ri) => (
+                                  <tr key={ri} className="align-top">
+                                    <td className="py-2.5 pr-3 font-medium text-ink">
+                                      {row[0]}
+                                    </td>
+                                    <td className="py-2.5 pr-3 text-ink">
+                                      {row[1]}
+                                    </td>
+                                    <td className="py-2.5 text-ink">
+                                      {row[2]}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Section Key Takeaway */}
+                      {sec.keyTakeaway && (
+                        <div className="mt-5 border-l-2 border-brand bg-brand-wash/35 py-3 pr-4 pl-4 text-[15px] leading-[1.75] text-ink">
+                          <span className="font-semibold text-brand">
+                            本节核心：
+                          </span>
+                          {sec.keyTakeaway}
+                        </div>
+                      )}
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+
+            {/* Case Study: Apply the Chapter Back to Today's Frozen Packet */}
+            {chapter.caseStudy && (
+              <section
+                id="chapter-case"
+                className="scroll-mt-24 border-t border-rule pt-9"
+              >
+                <div className="reading-measure">
+                  <div className="text-[12px] font-semibold tracking-wider text-brand uppercase">
+                    本期案例回扣 · 用本章框架看 {activeBriefing.editionDate}
+                  </div>
+                  <h2 className="font-editorial mt-2 text-[22px] font-bold leading-[1.35] text-ink sm:text-[26px]">
+                    {chapter.caseStudy.title}
+                  </h2>
+                  <div className="mt-4 space-y-4 text-[17px] leading-[1.85] text-ink">
+                    {chapter.caseStudy.paragraphs.map((p, idx) => (
+                      <p key={idx}>
+                        <RichEditorialText
+                          text={p}
+                          evidenceMap={evidenceMap}
+                          terms={chapter.terms}
+                          activeTermId={activeTerm?.id}
+                          onSelectTerm={setActiveTerm}
+                        />
+                      </p>
+                    ))}
+                  </div>
+                  {chapter.caseStudy.missingEvidenceNote && (
+                    <div className="mt-5 rounded-[8px] bg-caution-wash px-4 py-3.5 text-[15px] leading-[1.75] text-caution">
+                      <span className="font-semibold">
+                        <AlertTriangle className="mr-1.5 inline h-4 w-4 align-text-bottom" />
+                        本期证据边界（尚未证实的部分）：
+                      </span>
+                      {chapter.caseStudy.missingEvidenceNote}
+                    </div>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {/* Optional Collapsible Advanced Method Box */}
+            {chapter.advancedBox && (
+              <section
+                id="chapter-advanced"
+                className="scroll-mt-24 border-t border-rule pt-8"
+              >
+                <div className="rounded-[10px] border border-rule bg-surface p-5 sm:p-6">
+                  <button
+                    type="button"
+                    aria-expanded={showAdvancedBox}
+                    onClick={() => setShowAdvancedBox((v) => !v)}
+                    className="flex w-full items-center justify-between gap-4 text-left"
+                  >
+                    <div>
+                      <div className="flex items-center gap-1.5 text-[12px] font-semibold tracking-wide text-gemini uppercase">
+                        <Sparkles className="h-3.5 w-3.5" />
+                        <span>进阶专栏 · 方法与边界（选读）</span>
+                      </div>
+                      <h3 className="font-editorial mt-1 text-[20px] font-semibold text-ink">
+                        {chapter.advancedBox.title}
+                      </h3>
+                      {chapter.advancedBox.subtitle && (
+                        <p className="mt-0.5 text-[14px] text-muted">
+                          {chapter.advancedBox.subtitle}
+                        </p>
+                      )}
+                    </div>
+                    <span className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-brand">
+                      <span>{showAdvancedBox ? "收起" : "展开深挖"}</span>
+                      {showAdvancedBox ? (
+                        <ChevronUp className="h-4 w-4" />
+                      ) : (
+                        <ChevronDown className="h-4 w-4" />
+                      )}
+                    </span>
+                  </button>
+
+                  {showAdvancedBox && (
+                    <div className="reading-measure mt-5 space-y-4 border-t border-rule pt-5 text-[16px] leading-[1.82] text-ink">
+                      {chapter.advancedBox.paragraphs.map((p, idx) => (
+                        <p key={idx}>
+                          <RichEditorialText
+                            text={p}
+                            evidenceMap={evidenceMap}
+                            terms={chapter.terms}
+                            activeTermId={activeTerm?.id}
+                            onSelectTerm={setActiveTerm}
+                          />
+                        </p>
+                      ))}
+                      {chapter.advancedBox.pitfallWarning && (
+                        <div className="rounded-[6px] bg-caution-wash px-4 py-3 text-[15px] leading-[1.7] text-caution">
+                          <span className="font-semibold">进阶误区提示：</span>
+                          {chapter.advancedBox.pitfallWarning}
                         </div>
                       )}
                     </div>
                   )}
                 </div>
-              </article>
-            );
-          })}
-        </div>
-      )}
+              </section>
+            )}
 
-      {/* Bottom CTA to Jump Straight to Today's Briefing */}
-      {activeBriefing && editionLessons.length > 0 && (
-        <section className="flex flex-col items-start justify-between gap-4 rounded-[10px] border-t-2 border-brand bg-inset p-6 sm:flex-row sm:items-center sm:p-7">
-          <div>
-            <div className="text-[13px] font-medium text-brand">
-              前导热身完成
-            </div>
-            <div className="font-editorial mt-1 text-[20px] font-semibold text-ink">
-              带着这 {editionLessons.length} 个基础概念，去读《
-              {activeBriefing.editionDate}》双 AI 研报
-            </div>
+            {/* End-of-Chapter Bridge to Briefing */}
+            <section
+              id="chapter-bridge"
+              className="scroll-mt-24 rounded-[10px] border-t-2 border-brand bg-inset p-6 sm:p-8"
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-3">
+                <div>
+                  <div className="text-[12px] font-semibold tracking-wider text-brand uppercase">
+                    从教科书走向实战 · 带着问题进入同期研报
+                  </div>
+                  <h2 className="font-editorial mt-1.5 text-[22px] font-bold text-ink sm:text-[26px]">
+                    《{activeBriefing.editionDate}》双 AI 研报检验清单
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onJumpToTarget({
+                      tab: "briefing",
+                      briefingId: activeBriefing.id,
+                    })
+                  }
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-[6px] bg-brand px-4 text-[14px] font-medium text-on-brand transition hover:bg-brand-hover"
+                >
+                  <span>通读同期研报</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </div>
+
+              {chapter.readingQuestions.length > 0 && (
+                <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {chapter.readingQuestions.map((q, idx) => (
+                    <button
+                      key={q.id}
+                      type="button"
+                      onClick={() =>
+                        onJumpToTarget({
+                          tab: "briefing",
+                          briefingId: activeBriefing.id,
+                          anchorId: q.targetAnchor,
+                        })
+                      }
+                      className="group flex flex-col justify-between rounded-[8px] border border-rule bg-surface p-5 text-left transition hover:border-brand"
+                    >
+                      <div>
+                        <div className="font-numeric text-[12px] font-semibold text-brand">
+                          问题 0{idx + 1}
+                        </div>
+                        <div className="mt-1.5 text-[16px] font-semibold leading-[1.55] text-ink group-hover:text-brand">
+                          {q.question}
+                        </div>
+                        <p className="mt-2 text-[14px] leading-[1.65] text-muted">
+                          {q.whyItMatters}
+                        </p>
+                      </div>
+                      <div className="mt-4 inline-flex items-center gap-1.5 text-[13px] font-medium text-brand">
+                        <span>{q.targetLabel}</span>
+                        <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* End-of-chapter quiet term mastery check */}
+              {chapter.terms.length > 0 && (
+                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-4 text-[13px]">
+                  <div className="text-muted">
+                    本章收录{" "}
+                    <span className="font-numeric font-medium text-ink">
+                      {chapter.terms.length}
+                    </span>{" "}
+                    个核心术语，已掌握{" "}
+                    <span className="font-numeric font-medium text-brand">
+                      {chapterMasteredCount} / {chapter.terms.length}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {chapterMasteredCount < chapter.terms.length && (
+                      <button
+                        type="button"
+                        onClick={handleMarkAllChapterTerms}
+                        className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] border border-control bg-surface px-3 font-medium text-ink transition hover:border-brand hover:text-brand"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        <span>标记本章术语全部掌握</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setViewMode("glossary")}
+                      className="inline-flex min-h-[34px] items-center gap-1 px-2 font-medium text-brand hover:underline underline-offset-4"
+                    >
+                      <span>去术语索引复习</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+          </article>
+        )}
+
+        {/* ==================== MODE 1 FALLBACK: LEGACY EDITION CARDS ==================== */}
+        {viewMode === "chapter" && activeBriefing && !chapter && (
+          <div className="space-y-8">
+            <header className="border-b border-rule pb-6">
+              <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
+                <span className="rounded-[4px] bg-inset px-2 py-0.5 font-medium text-muted">
+                  往期词条卡版
+                </span>
+                <span>·</span>
+                <span className="font-numeric">
+                  {activeBriefing.editionDate} 期配套
+                </span>
+              </div>
+              <h1 className="font-editorial mt-3 text-[28px] font-bold leading-[1.25] text-ink sm:text-[36px]">
+                研报前导课 · {activeBriefing.editionDate}
+              </h1>
+              <p className="reading-measure mt-3 text-[15px] leading-[1.7] text-muted">
+                该期为早期词条说明版（自 2026-11-28 起新期已升级为连续教材章节体）。对应研报：{activeBriefing.headline}
+              </p>
+            </header>
+
+            {legacyEditionLessons.length === 0 ? (
+              <div className="rounded-[10px] bg-inset p-10 text-center">
+                <BookOpen className="mx-auto h-7 w-7 text-muted" />
+                <p className="font-editorial mt-3 text-[20px] font-semibold text-ink">
+                  本期暂未配置前导课内容
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-5">
+                {legacyEditionLessons.map((lesson, idx) => {
+                  const mastered = masteredLessonIds.includes(lesson.id);
+                  const open =
+                    lesson.id in legacyOpenIds
+                      ? legacyOpenIds[lesson.id]
+                      : idx === 0;
+                  return (
+                    <article
+                      key={`${lesson.briefingId}-${lesson.id}`}
+                      className="rounded-[10px] border border-rule bg-surface p-6 sm:p-7"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-2.5 text-[13px]">
+                          <span className="font-numeric font-medium text-muted">
+                            {String(idx + 1).padStart(2, "0")}
+                          </span>
+                          <span
+                            className={`rounded-[4px] px-2 py-0.5 text-[12px] font-medium ${LEVEL_BADGE[lesson.level]}`}
+                          >
+                            {lesson.level}
+                          </span>
+                          {lesson.englishTerm && (
+                            <span className="font-numeric text-muted">
+                              {lesson.englishTerm}
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onToggleMastered(lesson.id)}
+                          className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] border px-3 text-[13px] font-medium transition ${
+                            mastered
+                              ? "border-brand bg-brand-wash text-brand"
+                              : "border-control text-muted hover:bg-inset hover:text-ink"
+                          }`}
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          <span>{mastered ? "已掌握" : "标记已掌握"}</span>
+                        </button>
+                      </div>
+
+                      <div className="reading-measure mt-4">
+                        <h2 className="font-editorial text-[22px] font-semibold text-ink">
+                          {lesson.term}
+                        </h2>
+                        <p className="mt-3 border-l-2 border-brand pl-3.5 text-[15px] leading-[1.7] text-brand">
+                          <span className="font-semibold">本期关联：</span>
+                          {lesson.whyInTodayBriefing}
+                        </p>
+                        <p className="mt-3.5 text-[16px] leading-[1.8] text-ink">
+                          {lesson.plainDefinition}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLegacyOpenIds((prev) => ({
+                              ...prev,
+                              [lesson.id]: !open,
+                            }))
+                          }
+                          className="mt-3 inline-flex items-center gap-1 text-[14px] font-medium text-brand hover:underline underline-offset-4"
+                        >
+                          <span>{open ? "收起类比与步骤" : "展开类比与步骤"}</span>
+                          {open ? (
+                            <ChevronUp className="h-4 w-4" />
+                          ) : (
+                            <ChevronDown className="h-4 w-4" />
+                          )}
+                        </button>
+
+                        {open && (
+                          <div className="mt-4 space-y-4 border-t border-rule pt-4 text-[15px] leading-[1.75]">
+                            <div className="rounded-[8px] bg-inset p-4 text-ink">
+                              <div className="text-[12px] font-semibold text-brand">
+                                生活类比
+                              </div>
+                              <p className="mt-1">{lesson.lifeAnalogy}</p>
+                            </div>
+                            {lesson.threeSteps.length > 0 && (
+                              <ol className="space-y-2 text-ink">
+                                {lesson.threeSteps.map((s, si) => (
+                                  <li key={si} className="flex gap-2.5">
+                                    <span className="font-numeric text-brand font-semibold">
+                                      {si + 1}.
+                                    </span>
+                                    <span>{s}</span>
+                                  </li>
+                                ))}
+                              </ol>
+                            )}
+                            {lesson.beginnerTrap && (
+                              <div className="rounded-[6px] bg-caution-wash px-3.5 py-2.5 text-caution">
+                                <span className="font-semibold">常见误区：</span>
+                                {lesson.beginnerTrap}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={() => onGoToBriefing(activeBriefing.id)}
-            className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-[6px] bg-brand px-5 text-[14px] font-medium text-on-brand transition hover:bg-brand-hover"
-          >
-            <span>进入今日研报</span>
-            <ArrowRight className="h-4 w-4" />
-          </button>
-        </section>
-      )}
+        )}
+
+        {/* ==================== MODE 2: STANDING TEXTBOOK CATALOG ==================== */}
+        {viewMode === "catalog" && (
+          <div className="space-y-8">
+            <header className="border-b border-rule pb-6">
+              <div className="flex items-center gap-2 text-[13px] font-medium text-brand">
+                <Library className="h-4 w-4" />
+                <span>个人宏观经济学讲义目录</span>
+              </div>
+              <h1 className="font-editorial mt-2 text-[28px] font-bold text-ink sm:text-[36px]">
+                按经济学主线沉淀的常设章节
+              </h1>
+              <p className="reading-measure mt-3 text-[16px] leading-[1.75] text-muted">
+                同一核心机制在后续研报中重复出现时，会复用已审校的理论章主干并挂载新案例，逐步形成你自己的宏观投资教材。
+              </p>
+            </header>
+
+            {catalogByTopic.length === 0 ? (
+              <div className="rounded-[10px] bg-inset p-10 text-center">
+                <BookMarked className="mx-auto h-7 w-7 text-muted" />
+                <p className="font-editorial mt-3 text-[20px] font-semibold text-ink">
+                  教材章目录正在积累中
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-8">
+                {catalogByTopic.map((group) => (
+                  <section key={group.id} className="space-y-4">
+                    <div className="border-b border-rule pb-2">
+                      <h2 className="font-editorial text-[21px] font-bold text-ink">
+                        {group.label}
+                      </h2>
+                      <p className="mt-0.5 text-[14px] text-muted">
+                        {group.desc}
+                      </p>
+                    </div>
+                    <div className="space-y-4">
+                      {group.entries.map((entry) => (
+                        <div
+                          key={entry.chapterKey}
+                          className="rounded-[10px] border border-rule bg-surface p-5 sm:p-6"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted">
+                                <span className="font-numeric font-semibold text-brand">
+                                  {entry.chapter.chapterNumber || "Chapter"}
+                                </span>
+                                <span>·</span>
+                                <span>
+                                  挂载 {entry.attachedEditions.length} 期真实案例
+                                </span>
+                                <span>·</span>
+                                <span>
+                                  {entry.chapter.sections.length} 小节 /{" "}
+                                  {entry.chapter.terms.length} 术语
+                                </span>
+                              </div>
+                              <h3 className="font-editorial mt-1.5 text-[21px] font-semibold text-ink">
+                                {entry.chapter.title}
+                              </h3>
+                              {entry.chapter.subtitle && (
+                                <p className="mt-1.5 text-[14px] leading-[1.65] text-muted">
+                                  {entry.chapter.subtitle}
+                                </p>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleSelectEdition(entry.latestBriefingId);
+                                setViewMode("chapter");
+                                window.scrollTo({ top: 0, behavior: "smooth" });
+                              }}
+                              className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-[6px] bg-brand px-3.5 text-[13px] font-medium text-on-brand transition hover:bg-brand-hover"
+                            >
+                              <span>阅读本章</span>
+                              <ArrowRight className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+
+                          {/* Section outline */}
+                          <div className="mt-4 flex flex-wrap gap-2 text-[13px]">
+                            {entry.chapter.sections.map((s) => (
+                              <button
+                                key={s.id}
+                                type="button"
+                                onClick={() => {
+                                  onJumpToTarget({
+                                    tab: "primer",
+                                    briefingId: entry.latestBriefingId,
+                                    anchorId: s.id,
+                                  });
+                                  setViewMode("chapter");
+                                }}
+                                className="rounded-[5px] bg-inset px-2.5 py-1 text-ink transition hover:bg-brand-wash hover:text-brand"
+                              >
+                                <span className="font-numeric mr-1 text-brand">
+                                  {s.numberLabel}
+                                </span>
+                                {s.title}
+                              </button>
+                            ))}
+                          </div>
+
+                          {/* Attached daily cases */}
+                          <div className="mt-4 border-t border-rule pt-3 text-[13px]">
+                            <div className="text-[12px] font-medium text-muted">
+                              关联真实案例期数：
+                            </div>
+                            <div className="mt-1.5 space-y-1">
+                              {entry.attachedEditions.map((ed) => (
+                                <div
+                                  key={ed.briefingId}
+                                  className="flex flex-wrap items-center justify-between gap-2"
+                                >
+                                  <span className="text-ink">
+                                    <span className="font-numeric mr-2 text-brand">
+                                      {ed.editionDate}
+                                    </span>
+                                    {ed.headline}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onJumpToTarget({
+                                        tab: "briefing",
+                                        briefingId: ed.briefingId,
+                                      })
+                                    }
+                                    className="text-[12px] font-medium text-brand hover:underline underline-offset-4"
+                                  >
+                                    看研报 →
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ==================== MODE 3: GLOSSARY INDEX ==================== */}
+        {viewMode === "glossary" && (
+          <div className="space-y-7">
+            <header className="flex flex-wrap items-end justify-between gap-4 border-b border-rule pb-5">
+              <div>
+                <div className="text-[13px] font-medium text-brand">
+                  跨期术语索引与掌握账本
+                </div>
+                <h1 className="font-editorial mt-1.5 text-[28px] font-bold text-ink sm:text-[34px]">
+                  核心经济学与金融学术语
+                </h1>
+              </div>
+
+              <div className="flex items-center gap-1.5 text-[13px]">
+                {(
+                  [
+                    ["all", `全部 (${glossaryEntries.length})`],
+                    [
+                      "unmastered",
+                      `待复习 (${glossaryEntries.length - totalMasteredCount})`,
+                    ],
+                    ["mastered", `已掌握 (${totalMasteredCount})`],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setFilterStatus(id)}
+                    className={`min-h-[34px] rounded-[6px] px-3 font-medium transition ${
+                      filterStatus === id
+                        ? "bg-brand-wash text-brand"
+                        : "text-muted hover:bg-inset hover:text-ink"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </header>
+
+            {filteredGlossary.length === 0 ? (
+              <div className="rounded-[10px] bg-inset p-10 text-center text-[15px] text-muted">
+                当前筛选条件下暂无术语记录。
+              </div>
+            ) : (
+              <div className="divide-y divide-rule rounded-[10px] border border-rule bg-surface">
+                {filteredGlossary.map((g) => {
+                  const mastered = masteredLessonIds.includes(g.id);
+                  return (
+                    <div key={g.id} className="p-5 sm:p-6">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <div className="flex flex-wrap items-baseline gap-2">
+                            <h3 className="font-editorial text-[19px] font-semibold text-ink">
+                              {g.term}
+                            </h3>
+                            {g.englishTerm && (
+                              <span className="font-numeric text-[13px] text-muted">
+                                {g.englishTerm}
+                              </span>
+                            )}
+                          </div>
+                          <p className="reading-measure mt-2 text-[15px] leading-[1.75] text-ink">
+                            {g.shortDefinition}
+                          </p>
+                          {g.intuitionNote && (
+                            <p className="reading-measure mt-1.5 text-[14px] leading-[1.65] text-muted">
+                              {g.intuitionNote}
+                            </p>
+                          )}
+                          <div className="mt-2.5 flex flex-wrap items-center gap-3 text-[12px] text-muted">
+                            <span>出处：{g.sourceLabel}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onJumpToTarget({
+                                  tab: "primer",
+                                  briefingId: g.briefingId,
+                                  anchorId: g.anchorId,
+                                });
+                                setViewMode("chapter");
+                              }}
+                              className="font-medium text-brand hover:underline underline-offset-4"
+                            >
+                              回到所在章节 →
+                            </button>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          aria-pressed={mastered}
+                          onClick={() => onToggleMastered(g.id)}
+                          className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-[6px] border px-3 text-[13px] font-medium transition ${
+                            mastered
+                              ? "border-brand bg-brand-wash text-brand"
+                              : "border-control text-muted hover:bg-inset hover:text-ink"
+                          }`}
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          <span>{mastered ? "已掌握" : "标记掌握"}</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Right Sticky Textbook Margin Rail (>=1280px): Chapter TOC + Margin Glossary Note */}
+      <aside className="hidden xl:block">
+        {viewMode === "chapter" && chapter && (
+          <div className="sticky top-28 space-y-8">
+            {/* Chapter Outline TOC */}
+            <div>
+              <div className="text-[12px] font-medium tracking-wider text-muted uppercase">
+                本章目录
+              </div>
+              <nav
+                aria-label="本章目录"
+                className="mt-3 space-y-1 border-l border-rule"
+              >
+                {chapterToc.map((item) => {
+                  const active = activeSectionId === item.id;
+                  return (
+                    <a
+                      key={item.id}
+                      href={`#${item.id}`}
+                      aria-current={active ? "location" : undefined}
+                      className={`-ml-[1px] block border-l-2 py-1.5 pl-3 text-[13px] leading-[1.45] transition ${
+                        active
+                          ? "border-brand font-medium text-brand"
+                          : "border-transparent text-muted hover:text-ink"
+                      }`}
+                    >
+                      {item.label}
+                    </a>
+                  );
+                })}
+              </nav>
+            </div>
+
+            {/* Tufte-style Margin Term Note */}
+            {chapter.terms.length > 0 && (
+              <div className="border-t border-rule pt-6">
+                <div className="text-[12px] font-medium tracking-wider text-muted uppercase">
+                  页边术语注
+                </div>
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  {chapter.terms.map((t) => {
+                    const selected = activeTerm?.id === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setActiveTerm(t)}
+                        className={`rounded-[4px] px-2 py-0.5 text-[12px] transition ${
+                          selected
+                            ? "bg-brand text-on-brand font-medium"
+                            : "bg-inset text-muted hover:text-ink"
+                        }`}
+                      >
+                        {t.term}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {activeTerm && (
+                  <div className="mt-3 rounded-[8px] border border-rule bg-surface p-3.5 text-[13px] leading-[1.65]">
+                    <div className="font-semibold text-ink">
+                      {activeTerm.term}
+                    </div>
+                    {activeTerm.englishTerm && (
+                      <div className="font-numeric mt-0.5 text-[11px] text-muted">
+                        {activeTerm.englishTerm}
+                      </div>
+                    )}
+                    <p className="mt-2 text-ink">
+                      {activeTerm.shortDefinition}
+                    </p>
+                    {activeTerm.intuitionNote && (
+                      <p className="mt-1.5 text-[12px] text-muted">
+                        {activeTerm.intuitionNote}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onToggleMastered(activeTerm.id)}
+                      className={`mt-3 inline-flex items-center gap-1 rounded-[4px] px-2 py-1 text-[12px] font-medium transition ${
+                        masteredLessonIds.includes(activeTerm.id)
+                          ? "bg-brand-wash text-brand"
+                          : "border border-control text-muted hover:text-ink"
+                      }`}
+                    >
+                      <Check className="h-3 w-3" />
+                      <span>
+                        {masteredLessonIds.includes(activeTerm.id)
+                          ? "已掌握"
+                          : "标记已掌握"}
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </aside>
     </div>
   );
 }

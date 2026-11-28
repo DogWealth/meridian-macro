@@ -1,6 +1,7 @@
+import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
-import type { DailyBriefing, StorageMode } from "./types";
+import type { DailyBriefing, PrimerChapter, StorageMode } from "./types";
 import { getStorageMode } from "./inbox-store";
 
 const REDIS_KEY = "dailydesk:briefings:v1";
@@ -146,6 +147,31 @@ export function validateBriefingPayload(
     }
   }
 
+  const rawPrimerChapter =
+    obj.primerChapter && typeof obj.primerChapter === "object"
+      ? (obj.primerChapter as Record<string, unknown>)
+      : null;
+
+  let primerChapter: PrimerChapter | undefined;
+  if (rawPrimerChapter) {
+    const chId =
+      typeof rawPrimerChapter.id === "string" ? rawPrimerChapter.id.trim() : "";
+    const chTitle =
+      typeof rawPrimerChapter.title === "string"
+        ? rawPrimerChapter.title.trim()
+        : "";
+    const chSections = Array.isArray(rawPrimerChapter.sections)
+      ? rawPrimerChapter.sections
+      : [];
+    if (!chId || !chTitle || chSections.length === 0) {
+      return {
+        ok: false,
+        error: "primerChapter 缺少必填字段：id、title 或非空 sections",
+      };
+    }
+    primerChapter = rawPrimerChapter as unknown as PrimerChapter;
+  }
+
   const nowIso = new Date().toISOString();
   const briefing: DailyBriefing = {
     schemaVersion: 1,
@@ -211,14 +237,16 @@ export function validateBriefingPayload(
     concept:
       obj.concept && typeof obj.concept === "object"
         ? (obj.concept as DailyBriefing["concept"])
-        : {
-            id: `concept-${editionDate}`,
-            term: "宏观传导机制",
-            oneLiner: "核心宏观变量变化如何通过预期与现金流传导至资产定价。",
-            mechanism: "",
-            todayExample: "",
-            commonTrap: "",
-          },
+        : primerChapter
+          ? undefined
+          : {
+              id: `concept-${editionDate}`,
+              term: "宏观传导机制",
+              oneLiner: "核心宏观变量变化如何通过预期与现金流传导至资产定价。",
+              mechanism: "",
+              todayExample: "",
+              commonTrap: "",
+            },
     drill:
       obj.drill && typeof obj.drill === "object"
         ? (obj.drill as DailyBriefing["drill"])
@@ -231,6 +259,12 @@ export function validateBriefingPayload(
     watchList: Array.isArray(obj.watchList)
       ? (obj.watchList as DailyBriefing["watchList"])
       : [],
+    editorialOpenQuestion:
+      typeof obj.editorialOpenQuestion === "string" &&
+      obj.editorialOpenQuestion.trim()
+        ? obj.editorialOpenQuestion.trim()
+        : undefined,
+    primerChapter,
     economicsPrimer: Array.isArray(obj.economicsPrimer)
       ? (obj.economicsPrimer as DailyBriefing["economicsPrimer"])
       : undefined,
@@ -250,6 +284,16 @@ export function validateBriefingPayload(
   return { ok: true, briefing };
 }
 
+function computeBriefingDigest(b: DailyBriefing): string {
+  const { publishedAt: _p, revision: _r, ...content } = b;
+  void _p;
+  void _r;
+  return crypto
+    .createHash("sha256")
+    .update(JSON.stringify(content))
+    .digest("hex");
+}
+
 export async function upsertBriefing(
   incoming: DailyBriefing
 ): Promise<{ briefing: DailyBriefing; action: "created" | "updated" | "unchanged" }> {
@@ -262,24 +306,22 @@ export async function upsertBriefing(
   }
 
   const current = existing[idx];
-  if (
-    current.revision === incoming.revision &&
-    current.headline === incoming.headline &&
-    current.views.length === incoming.views.length &&
-    (current.economicsPrimer?.length ?? 0) ===
-      (incoming.economicsPrimer?.length ?? 0) &&
-    (current.technicalAnalysis?.length ?? 0) ===
-      (incoming.technicalAnalysis?.length ?? 0) &&
-    Boolean(current.technicalSpotlight) === Boolean(incoming.technicalSpotlight) &&
-    current.technicalSpotlight?.headline === incoming.technicalSpotlight?.headline
-  ) {
+  const currentDigest = computeBriefingDigest(current);
+  const incomingDigest = computeBriefingDigest(incoming);
+
+  if (currentDigest === incomingDigest && current.revision === incoming.revision) {
     return { briefing: current, action: "unchanged" };
   }
+
+  const nextRevision =
+    currentDigest !== incomingDigest
+      ? Math.max(incoming.revision, current.revision + 1)
+      : Math.max(incoming.revision, current.revision);
 
   const next = [...existing];
   next[idx] = {
     ...incoming,
-    revision: Math.max(incoming.revision, current.revision),
+    revision: nextRevision,
   };
   await writeBriefings(next);
   return { briefing: next[idx], action: "updated" };

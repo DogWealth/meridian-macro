@@ -78,8 +78,10 @@ export interface QuickNote {
 }
 
 export type NavTab =
-  | "primer"
   | "briefing"
+  | "primer"
+  | "lab"
+  | "track-record"
   | "earnings"
   | "technical"
   | "news"
@@ -109,20 +111,42 @@ export interface BriefingEvidence {
   excerpt: string;
 }
 
+export type VerifiedFactKind =
+  | "actual"
+  | "consensus"
+  | "market_move"
+  | "policy_signal"
+  | "media_observation";
+
+export interface StructuredMetricSpec {
+  value: string;
+  label: string;
+  scope: string;
+  period?: string;
+  nature?: string; // e.g. "官方实际值" | "一致预期" | "盘面表现" | "政策表态"
+}
+
 export interface VerifiedFact {
   id: string;
   text: string;
   metric?: string;
+  metricSpec?: StructuredMetricSpec;
+  kind?: VerifiedFactKind;
+  verificationStatus?: "verified" | "needs_verification";
   evidenceIds: string[];
 }
 
 export interface TransmissionStep {
+  id?: string;
   actor: string;
   action: string;
   variable: string;
   assetImpact: string;
   condition: string;
   weakestLink?: string;
+  evidenceIds?: string[];
+  primerSectionId?: string;
+  primerHint?: string;
 }
 
 export interface ModelView {
@@ -134,6 +158,7 @@ export interface ModelView {
   crossMarketImpact: {
     usStocks: string;
     aShares: string;
+    hkStocks?: string;
     ratesAndFx: string;
   };
   technicalLens?: string;
@@ -142,13 +167,26 @@ export interface ModelView {
   evidenceIds: string[];
 }
 
+export type DivergenceVerdict =
+  | "lean_gemini"
+  | "lean_gpt"
+  | "insufficient_evidence"
+  | "awaiting_window_data";
+
 export interface DivergencePoint {
+  id?: string;
   dimension: string;
   geminiPosition: string;
   gptPosition: string;
   keyAssumption: string;
   decidingSignal: string;
   checkBy: string;
+  verdict?: DivergenceVerdict;
+  verdictLabel?: string;
+  verdictSummary?: string;
+  watchIds?: string[];
+  primerSectionId?: string;
+  primerHint?: string;
 }
 
 export interface BriefFlashItem {
@@ -178,16 +216,25 @@ export interface DrillQuestion {
   keyTakeaway: string;
 }
 
+export type WatchStatus =
+  | "pending"
+  | "confirmed"
+  | "falsified"
+  | "insufficient_evidence";
+
 export interface WatchItem {
   id: string;
   indicator: string;
   triggerCondition: string;
   implication: string;
   dueDate: string;
-  status: "pending" | "confirmed" | "falsified";
+  status: WatchStatus;
+  dataSource?: string;
+  hypothesisId?: string;
+  reviewNote?: string;
 }
 
-// --- New Section 1: Economics Primer (小白经济学前导课) ---
+// --- Section 1: Economics Primer (Legacy cards + Textbook Chapter v1) ---
 
 export type LessonDifficulty = "零基础" | "入门" | "进阶衔接";
 
@@ -201,6 +248,112 @@ export interface EconomicsLesson {
   lifeAnalogy: string;
   threeSteps: string[];
   beginnerTrap: string;
+}
+
+export type PrimerTopicId =
+  | "inflation-policy"
+  | "rates-valuation"
+  | "growth-credit"
+  | "fx-crossborder"
+  | "industry-earnings"
+  | "market-microstructure";
+
+export type PrimerReviewStatus = "verified" | "pending_review" | "single_model";
+
+export interface PrimerInlineTerm {
+  id: string;
+  term: string;
+  englishTerm?: string;
+  aliases?: string[];
+  shortDefinition: string;
+  intuitionNote?: string;
+}
+
+export interface PrimerFormulaBlock {
+  title: string;
+  formula: string;
+  variableNotes: Array<{ symbol: string; meaning: string }>;
+  boundaryNote?: string;
+}
+
+export interface PrimerWorkedExample {
+  title: string;
+  setup: string;
+  rows: Array<{
+    scenario: string;
+    inputs: string;
+    result: string;
+    takeaway: string;
+  }>;
+  conclusion: string;
+}
+
+export interface PrimerComparisonTable {
+  title: string;
+  columns: [string, string, string];
+  rows: Array<[string, string, string]>;
+}
+
+export interface PrimerSectionBlock {
+  id: string;
+  numberLabel: string;
+  title: string;
+  summaryLine?: string;
+  paragraphs: string[];
+  formulaBlock?: PrimerFormulaBlock;
+  workedExample?: PrimerWorkedExample;
+  comparisonTable?: PrimerComparisonTable;
+  keyTakeaway?: string;
+}
+
+export interface PrimerAdvancedBox {
+  id: string;
+  title: string;
+  subtitle?: string;
+  paragraphs: string[];
+  pitfallWarning?: string;
+}
+
+export interface PrimerBridgeQuestion {
+  id: string;
+  question: string;
+  whyItMatters: string;
+  targetAnchor: string;
+  targetLabel: string;
+}
+
+export interface PrimerChapterReview {
+  status: PrimerReviewStatus;
+  reviewerLabel?: string;
+  reviewedAt?: string;
+  checkedItems?: string[];
+  errataNote?: string;
+}
+
+export interface PrimerChapter {
+  version: 1;
+  id: string;
+  chapterKey: string;
+  chapterNumber?: string;
+  topicId: PrimerTopicId;
+  topicLabel: string;
+  reuseMode: "original" | "updated_case";
+  prerequisiteChapterKeys?: string[];
+  title: string;
+  subtitle?: string;
+  readingMinutes: number;
+  puzzleLead: string;
+  learningGoals: string[];
+  sections: PrimerSectionBlock[];
+  caseStudy?: {
+    title: string;
+    paragraphs: string[];
+    missingEvidenceNote?: string;
+  };
+  advancedBox?: PrimerAdvancedBox;
+  readingQuestions: PrimerBridgeQuestion[];
+  terms: PrimerInlineTerm[];
+  review: PrimerChapterReview;
 }
 
 // --- New Section 2: Multi-School Technical Analysis (盘面技析) ---
@@ -565,9 +718,11 @@ export interface DailyBriefing {
   consensus: string[];
   divergences: DivergencePoint[];
   flashes: BriefFlashItem[];
-  concept: ConceptCard;
+  concept?: ConceptCard;
   drill: DrillQuestion;
   watchList: WatchItem[];
+  editorialOpenQuestion?: string;
+  primerChapter?: PrimerChapter;
   economicsPrimer?: EconomicsLesson[];
   technicalAnalysis?: MarketTechnicalSnapshot[];
   technicalSpotlight?: DailyTechnicalSpotlight;
