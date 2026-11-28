@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronUp,
   Compass,
+  ExternalLink,
   GitBranch,
   History,
   Layers,
@@ -34,6 +35,8 @@ export interface CurriculumSectionProps {
   onJumpToTarget: (target: CrossNavigationTarget) => void;
 }
 
+const TRANSFER_DRAFTS_KEY = "dailydesk:transfer-drafts:v1";
+
 export function CurriculumSection({
   briefings,
   selectedBriefingId,
@@ -43,8 +46,9 @@ export function CurriculumSection({
   onToggleMastered,
   onJumpToTarget,
 }: CurriculumSectionProps) {
+  const isChapterDeepLink = Boolean(highlightAnchorId?.startsWith("chapter:"));
   const [subView, setSubView] = useState<"spine" | "primer">(
-    highlightAnchorId ? "primer" : "spine"
+    highlightAnchorId && !isChapterDeepLink ? "primer" : "spine"
   );
   const [dataset, setDataset] = useState<CurriculumDataset | null>(null);
   const [loading, setLoading] = useState(true);
@@ -53,10 +57,70 @@ export function CurriculumSection({
   const [selectedModuleId, setSelectedModuleId] = useState<
     CurriculumModuleId | "all"
   >("all");
-  const [selectedChapterKey, setSelectedChapterKey] = useState<string>(
-    "inflation-slowdown-real-rates"
+  const [selectedChapterKey, setSelectedChapterKey] = useState<string>(() =>
+    highlightAnchorId?.startsWith("chapter:")
+      ? highlightAnchorId.slice("chapter:".length)
+      : "inflation-slowdown-real-rates"
   );
-  const [userPickedChapter, setUserPickedChapter] = useState(false);
+  const [userPickedChapter, setUserPickedChapter] = useState(isChapterDeepLink);
+
+  // Interactive transfer question state keyed by chapterKey (persisted to localStorage!)
+  const [transferDrafts, setTransferDrafts] = useState<Record<string, string>>(
+    {}
+  );
+  const [draftsHydrated, setDraftsHydrated] = useState(false);
+  const [transferHintsOpen, setTransferHintsOpen] = useState<
+    Record<string, boolean>
+  >({});
+  const [transferRevealed, setTransferRevealed] = useState<
+    Record<string, boolean>
+  >({});
+
+  // Hydrate transfer question drafts from localStorage on mount
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(TRANSFER_DRAFTS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          setTransferDrafts(parsed as Record<string, string>);
+        }
+      }
+    } catch {
+      // ignore localStorage read errors
+    } finally {
+      setDraftsHydrated(true);
+    }
+  }, []);
+
+  // Persist transfer question drafts to localStorage
+  useEffect(() => {
+    if (!draftsHydrated) return;
+    try {
+      window.localStorage.setItem(
+        TRANSFER_DRAFTS_KEY,
+        JSON.stringify(transferDrafts)
+      );
+    } catch {
+      // ignore localStorage write errors
+    }
+  }, [transferDrafts, draftsHydrated]);
+
+  // Handle deep-link anchors: "chapter:<key>" stays in spine & selects that chapter; other anchors jump to primer
+  useEffect(() => {
+    if (!highlightAnchorId) return;
+    if (highlightAnchorId.startsWith("chapter:")) {
+      const targetKey = highlightAnchorId.slice("chapter:".length).trim();
+      if (targetKey) {
+        setSubView("spine");
+        setSelectedModuleId("all");
+        setSelectedChapterKey(targetKey);
+        setUserPickedChapter(true);
+      }
+      return;
+    }
+    setSubView("primer");
+  }, [highlightAnchorId]);
 
   // Identify current/latest briefing and its companion primer chapterKey
   const referenceBriefing = useMemo(() => {
@@ -75,24 +139,6 @@ export function CurriculumSection({
   const companionBadgeLabel = isLatestBriefing
     ? "今日研报配套"
     : "当前研报配套";
-
-  // Interactive transfer question state keyed by chapterKey
-  const [transferDrafts, setTransferDrafts] = useState<Record<string, string>>(
-    {}
-  );
-  const [transferHintsOpen, setTransferHintsOpen] = useState<
-    Record<string, boolean>
-  >({});
-  const [transferRevealed, setTransferRevealed] = useState<
-    Record<string, boolean>
-  >({});
-
-  // When a deep anchor arrives from BriefingSection (e.g. #sec-valuation), switch straight to companion primer
-  useEffect(() => {
-    if (highlightAnchorId) {
-      setSubView("primer");
-    }
-  }, [highlightAnchorId]);
 
   const fetchCurriculum = useCallback(async () => {
     setLoading(true);
@@ -494,7 +540,14 @@ export function CurriculumSection({
 
                 {/* Right Textbook Chapter Reader */}
                 {activeChapter && (
-                  <article className="space-y-9 rounded-[12px] border border-rule bg-surface p-6 sm:p-8">
+                  <article
+                    id={`chapter:${activeChapter.chapterKey}`}
+                    className={`scroll-mt-24 space-y-9 rounded-[12px] border bg-surface p-6 transition sm:p-8 ${
+                      highlightAnchorId === `chapter:${activeChapter.chapterKey}`
+                        ? "border-brand ring-2 ring-brand/35"
+                        : "border-rule"
+                    }`}
+                  >
                     {/* Chapter Header */}
                     <header className="border-b border-rule pb-6">
                       <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted">
@@ -991,36 +1044,84 @@ export function CurriculumSection({
                       {activeChapter.attachedCases.length > 0 && (
                         <div className="rounded-[8px] bg-inset p-4">
                           <div className="text-[12px] font-semibold text-muted">
-                            本章沉淀的历史研报实战案例（
-                            {activeChapter.attachedCases.length} 期）
+                            本章沉淀的历史研报实战案例与冻结证据快照（
+                            {activeChapter.attachedCases.length} 期 · 滚出 120 期热存档仍可回看）
                           </div>
-                          <div className="mt-2 space-y-2">
-                            {activeChapter.attachedCases.map((c) => (
-                              <div
-                                key={c.briefingId}
-                                className="flex flex-wrap items-center justify-between gap-2 text-[14px]"
-                              >
-                                <span className="text-ink">
-                                  <span className="font-numeric mr-2 font-medium text-brand">
-                                    {c.editionDate}
-                                  </span>
-                                  {c.headline}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    onJumpToTarget({
-                                      tab: "briefing",
-                                      briefingId: c.briefingId,
-                                    })
-                                  }
-                                  className="inline-flex items-center gap-1 text-[13px] font-medium text-brand hover:underline underline-offset-4"
+                          <div className="mt-3 space-y-3">
+                            {activeChapter.attachedCases.map((c) => {
+                              const stillInHotArchive = briefings.some(
+                                (b) => b.id === c.briefingId
+                              );
+                              return (
+                                <div
+                                  key={c.briefingId}
+                                  className="rounded-[8px] border border-rule bg-surface p-3.5"
                                 >
-                                  <span>回看该期研报</span>
-                                  <ArrowRight className="h-3 w-3" />
-                                </button>
-                              </div>
-                            ))}
+                                  <div className="flex flex-wrap items-center justify-between gap-2 text-[14px]">
+                                    <span className="text-ink">
+                                      <span className="font-numeric mr-2 font-medium text-brand">
+                                        {c.editionDate}
+                                      </span>
+                                      {c.headline}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onJumpToTarget({
+                                          tab: "briefing",
+                                          briefingId: c.briefingId,
+                                        })
+                                      }
+                                      className="inline-flex items-center gap-1 text-[13px] font-medium text-brand hover:underline underline-offset-4"
+                                    >
+                                      <span>
+                                        {stillInHotArchive
+                                          ? "回看该期研报"
+                                          : "尝试打开该期（已归档）"}
+                                      </span>
+                                      <ArrowRight className="h-3 w-3" />
+                                    </button>
+                                  </div>
+
+                                  {c.evidenceSnapshot &&
+                                    c.evidenceSnapshot.length > 0 && (
+                                      <div className="mt-2.5 space-y-1.5 border-t border-rule pt-2.5 text-[12px] leading-[1.6] text-muted">
+                                        <div className="font-semibold text-ink">
+                                          冻结证据快照（防 120 期断链）：
+                                        </div>
+                                        {c.evidenceSnapshot.map((ev) => (
+                                          <div
+                                            key={ev.id}
+                                            className="flex flex-wrap items-baseline justify-between gap-2"
+                                          >
+                                            <span className="min-w-0 flex-1 text-ink/90">
+                                              {ev.metric && (
+                                                <span className="font-numeric mr-1.5 font-semibold text-brand">
+                                                  [{ev.metric}]
+                                                </span>
+                                              )}
+                                              {ev.text}
+                                            </span>
+                                            {ev.url && (
+                                              <a
+                                                href={ev.url}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="inline-flex shrink-0 items-center gap-0.5 font-medium text-brand hover:underline underline-offset-4"
+                                              >
+                                                <span>
+                                                  {ev.source || "官方原件"}
+                                                </span>
+                                                <ExternalLink className="h-2.5 w-2.5" />
+                                              </a>
+                                            )}
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
                       )}

@@ -111,7 +111,7 @@ export async function GET(request: NextRequest) {
       {
         mode: "summary",
         briefings: summaries,
-        latest: summaries[0] ?? null,
+        latestId: summaries[0]?.id ?? null,
         storageMode: getStorageMode(),
         secretRequired: Boolean(
           process.env.BRIEFING_SECRET || process.env.WEBHOOK_SECRET
@@ -159,33 +159,56 @@ export async function POST(request: NextRequest) {
     const modelSummary = b.views.map((v) => v.modelLabel).join(" + ") || "事实版";
 
     // Sync standing textbook chapter & verifiable watch items to persistent independent stores
-    await Promise.all([
-      syncBriefingChapterToCurriculum(b).catch(() => {}),
-      syncBriefingWatchItemsToTrackRecord(b).catch(() => {}),
+    const syncWarnings: string[] = [];
+    const [curriculumRes, trackRes] = await Promise.allSettled([
+      syncBriefingChapterToCurriculum(b),
+      syncBriefingWatchItemsToTrackRecord(b),
     ]);
+    if (curriculumRes.status === "rejected") {
+      syncWarnings.push(
+        `常设课程章同步失败：${curriculumRes.reason instanceof Error ? curriculumRes.reason.message : String(curriculumRes.reason)}`
+      );
+    }
+    if (trackRes.status === "rejected") {
+      syncWarnings.push(
+        `回访观察清单同步失败：${trackRes.reason instanceof Error ? trackRes.reason.message : String(trackRes.reason)}`
+      );
+    }
 
     // Idempotent inbox delivery: never duplicates on retry, never misses if first write failed
-    await addInboxMessage({
-      dedupeKey: `pub:briefing:${b.id}`,
-      title: `[晨报上线] ${b.editionDate} · ${b.headline}`,
-      content: `${b.subtitle || b.headline}\n\n本期由 ${modelSummary} 联合拆解，含 ${b.verifiedFacts.length} 条可溯源事实、${b.divergences.length} 处核心分歧与 1 道进阶思考题。`,
-      source: "双 AI 财经研报引擎",
-      tag: b.topic,
-      priority: "important",
-      channel: "webhook",
-    }).catch(() => {});
+    try {
+      await addInboxMessage({
+        dedupeKey: `pub:briefing:${b.id}`,
+        title: `[晨报上线] ${b.editionDate} · ${b.headline}`,
+        content: `${b.subtitle || b.headline}\n\n本期由 ${modelSummary} 联合拆解，含 ${b.verifiedFacts.length} 条可溯源事实、${b.divergences.length} 处核心分歧与 1 道进阶思考题。`,
+        source: "双 AI 财经研报引擎",
+        tag: b.topic,
+        priority: "important",
+        channel: "webhook",
+      });
+    } catch (err) {
+      syncWarnings.push(
+        `收件箱晨报通知写入失败：${err instanceof Error ? err.message : String(err)}`
+      );
+    }
 
     if (b.technicalSpotlight) {
       const sp = b.technicalSpotlight;
-      await addInboxMessage({
-        dedupeKey: `pub:techspot:${b.id}:${sp.symbol}:${sp.timeframe}`,
-        title: `[盘面盲测邀请] ${sp.name}（${sp.timeframe}）· ${sp.triggerLabel}`,
-        content: `今日双 AI 盘面复盘特写已就绪：${sp.name}（${sp.symbol}）在 ${sp.timeframe} 周期触发「${sp.triggerLabel} @ ${sp.triggerPrice}」。\n\n为防剧透，这里不提前公布结论——请进入「技析」板块先看高周期背景并完成逐根盲测，再对照 Gemini 与 GPT 的关键分歧！`,
-        source: "双 AI 盘面复盘引擎",
-        tag: "盘面复盘",
-        priority: "important",
-        channel: "webhook",
-      }).catch(() => {});
+      try {
+        await addInboxMessage({
+          dedupeKey: `pub:techspot:${b.id}:${sp.symbol}:${sp.timeframe}`,
+          title: `[盘面盲测邀请] ${sp.name}（${sp.timeframe}）· ${sp.triggerLabel}`,
+          content: `今日双 AI 盘面复盘特写已就绪：${sp.name}（${sp.symbol}）在 ${sp.timeframe} 周期触发「${sp.triggerLabel} @ ${sp.triggerPrice}」。\n\n为防剧透，这里不提前公布结论——请进入「技析」板块先看高周期背景并完成逐根盲测，再对照 Gemini 与 GPT 的关键分歧！`,
+          source: "双 AI 盘面复盘引擎",
+          tag: "盘面复盘",
+          priority: "important",
+          channel: "webhook",
+        });
+      } catch (err) {
+        syncWarnings.push(
+          `收件箱盘面通知写入失败：${err instanceof Error ? err.message : String(err)}`
+        );
+      }
     }
 
     return NextResponse.json(
@@ -193,6 +216,7 @@ export async function POST(request: NextRequest) {
         ok: true,
         action: result.action,
         briefing: result.briefing,
+        syncWarnings,
       },
       { status: result.action === "created" ? 201 : 200 }
     );

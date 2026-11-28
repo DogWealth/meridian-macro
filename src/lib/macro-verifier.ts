@@ -30,7 +30,6 @@ export interface UsCpiDecomposition {
   momentumEffectPp: number;
   approxResidualPp: number;
   isSlowing: boolean;
-  fallbackNote?: string;
 }
 
 export interface Dfii10MoveResult {
@@ -56,6 +55,8 @@ export interface MacroVerificationSnapshot {
   frequencyAndUnit: string;
   asOfDate: string;
   cacheMode: "live" | "cache" | "stale_cache" | "manual";
+  referenceMonth?: string;
+  releaseDate?: string;
   premiseObserved: string;
   outcomeObserved: string;
   numbers: VerificationEvidenceNumber[];
@@ -76,6 +77,8 @@ export const FRED_DFII10_URL =
 
 const CACHE_FILE_PATH = path.join(process.cwd(), ".data", "fred-cache.json");
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+const MAX_RELEASE_LAG_DAYS = 60; // BLS CPI releases in month+1 (~10-20d); allow up to 60d for shutdown delays, strictly reject cross-quarter/year mismatches
+const MAX_TRADING_DAY_SHIFT = 4; // Weekend / US bond market holiday shift only
 
 interface FredCacheEntry {
   fetchedAt: string;
@@ -84,12 +87,109 @@ interface FredCacheEntry {
 
 type FredCacheFile = Partial<Record<"CPIAUCNS" | "DFII10", FredCacheEntry>>;
 
+let cacheWriteChain: Promise<void> = Promise.resolve();
+function enqueueCacheWrite<T>(fn: () => Promise<T>): Promise<T> {
+  const next = cacheWriteChain.then(fn, fn);
+  cacheWriteChain = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
+
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
 function round3(n: number): number {
   return Math.round(n * 1000) / 1000;
+}
+
+export function isValidYearMonth(ym?: string): ym is string {
+  if (!ym || !/^\d{4}-(0[1-9]|1[0-2])$/.test(ym)) return false;
+  const year = Number(ym.slice(0, 4));
+  return year >= 1950 && year <= 2100;
+}
+
+export function isValidIsoDate(dateStr?: string): dateStr is string {
+  if (!dateStr || !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(dateStr)) {
+    return false;
+  }
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+function daysBetweenIsoDates(startIso: string, endIso: string): number {
+  const s = Date.parse(`${startIso}T00:00:00Z`);
+  const e = Date.parse(`${endIso}T00:00:00Z`);
+  return Math.round((e - s) / (24 * 60 * 60 * 1000));
+}
+
+function lastDayOfMonthIso(ym: string): string {
+  const [y, m] = ym.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m, 0));
+  return last.toISOString().slice(0, 10);
+}
+
+export interface WindowValidationResult {
+  ok: boolean;
+  reason?: string;
+  lagDays?: number;
+}
+
+/**
+ * Strictly validates that referenceMonth (YYYY-MM) and releaseDate (YYYY-MM-DD)
+ * are both well-formed AND belong to the same BLS CPI release event window.
+ * Prevents pairing an old CPI month with an unrelated later DFII10 trading day.
+ */
+export function validateCpiDfii10Window(
+  referenceMonth?: string,
+  releaseDate?: string
+): WindowValidationResult {
+  if (!referenceMonth || !releaseDate) {
+    return {
+      ok: false,
+      reason:
+        "缺少锁定的目标 CPI 月份（YYYY-MM）或对应发布日（YYYY-MM-DD），严禁把无关时段的最新 CPI 与最新 DFII10 跨期拼接。",
+    };
+  }
+  if (!isValidYearMonth(referenceMonth)) {
+    return {
+      ok: false,
+      reason: `目标 CPI 月份格式非法（"${referenceMonth}"），必须为合法 YYYY-MM。`,
+    };
+  }
+  if (!isValidIsoDate(releaseDate)) {
+    return {
+      ok: false,
+      reason: `指定发布日格式非法或日期不存在（"${releaseDate}"），必须为合法 YYYY-MM-DD。`,
+    };
+  }
+
+  const monthEnd = lastDayOfMonthIso(referenceMonth);
+  const lagDays = daysBetweenIsoDates(monthEnd, releaseDate);
+
+  if (lagDays < 1) {
+    return {
+      ok: false,
+      reason: `观测窗错配：发布日（${releaseDate}）早于或等于目标 CPI 月末（${monthEnd}），不可能对应 ${referenceMonth} CPI 的真实发布窗口。`,
+      lagDays,
+    };
+  }
+  if (lagDays > MAX_RELEASE_LAG_DAYS) {
+    return {
+      ok: false,
+      reason: `观测窗错配：目标 CPI 月份（${referenceMonth}）与指定 DFII10 发布日（${releaseDate}）相隔 ${lagDays} 天（超过 ${MAX_RELEASE_LAG_DAYS} 天合理发布窗口），禁止跨期拼接判定。`,
+      lagDays,
+    };
+  }
+
+  return { ok: true, lagDays };
 }
 
 export function parseFredCsv(csvText: string): FredObservation[] {
@@ -103,7 +203,7 @@ export function parseFredCsv(csvText: string): FredObservation[] {
     if (commaIdx === -1) continue;
     const date = line.slice(0, commaIdx).trim();
     const rawVal = line.slice(commaIdx + 1).trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    if (!isValidIsoDate(date)) continue;
     if (!rawVal || rawVal === ".") continue;
     const num = Number(rawVal);
     if (!Number.isFinite(num)) continue;
@@ -127,10 +227,12 @@ async function readFredCache(): Promise<FredCacheFile> {
 }
 
 async function writeFredCache(cache: FredCacheFile): Promise<void> {
-  await fs.mkdir(path.dirname(CACHE_FILE_PATH), { recursive: true });
-  const tmpPath = `${CACHE_FILE_PATH}.${process.pid}.${Date.now()}.tmp`;
-  await fs.writeFile(tmpPath, JSON.stringify(cache), "utf-8");
-  await fs.rename(tmpPath, CACHE_FILE_PATH);
+  await enqueueCacheWrite(async () => {
+    await fs.mkdir(path.dirname(CACHE_FILE_PATH), { recursive: true });
+    const tmpPath = `${CACHE_FILE_PATH}.${process.pid}.${Date.now()}.tmp`;
+    await fs.writeFile(tmpPath, JSON.stringify(cache), "utf-8");
+    await fs.rename(tmpPath, CACHE_FILE_PATH);
+  });
 }
 
 async function fetchFredSeries(
@@ -163,7 +265,7 @@ async function fetchFredSeries(
     const res = await fetch(url, {
       signal: AbortSignal.timeout(8000),
       headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; DailyDeskMacroVerifier/1.0)",
+        "User-Agent": "Mozilla/5.0 (compatible; DailyDeskMacroVerifier/1.1)",
         Accept: "text/csv,text/plain;q=0.9,*/*;q=0.8",
       },
       cache: "no-store",
@@ -176,11 +278,12 @@ async function fetchFredSeries(
     if (parsed.length < 15) {
       throw new Error(`FRED ${seriesId} returned insufficient rows`);
     }
-    // Keep last 420 observations (~35 years monthly or ~1.6 years daily) to stay lean on 2GB host
-    const trimmed = parsed.slice(-420);
+    // Keep last 480 observations to cover historical lookups while staying lean on 2GB host
+    const trimmed = parsed.slice(-480);
     const fetchedAt = new Date().toISOString();
+    const latestCache = await readFredCache();
     const nextCache: FredCacheFile = {
-      ...cache,
+      ...latestCache,
       [seriesId]: { fetchedAt, observations: trimmed },
     };
     await writeFredCache(nextCache).catch(() => {});
@@ -211,50 +314,32 @@ function shiftMonth(ym: string, deltaMonths: number): string {
 
 export function computeUsCpiYoYDecomposition(
   cpiSeries: FredObservation[],
-  targetMonth?: string
+  referenceMonth: string
 ): UsCpiDecomposition | null {
+  if (!isValidYearMonth(referenceMonth)) return null;
+
   const byMonth = new Map<string, number>();
   for (const obs of cpiSeries) {
     byMonth.set(obs.date.slice(0, 7), obs.value);
   }
 
-  const months = Array.from(byMonth.keys()).sort();
-  if (months.length < 14) return null;
+  const prevMonth = shiftMonth(referenceMonth, -1);
+  const yearAgoMonth = shiftMonth(referenceMonth, -12);
+  const yearAgoPrev = shiftMonth(referenceMonth, -13);
 
-  const hasCompleteAnchors = (ym: string) =>
-    byMonth.has(ym) &&
-    byMonth.has(shiftMonth(ym, -1)) &&
-    byMonth.has(shiftMonth(ym, -12)) &&
-    byMonth.has(shiftMonth(ym, -13));
+  const indexCurrent = byMonth.get(referenceMonth);
+  const indexPrevMonth = byMonth.get(prevMonth);
+  const indexYearAgo = byMonth.get(yearAgoMonth);
+  const indexYearAgoPrev = byMonth.get(yearAgoPrev);
 
-  let chosen: string | null = null;
-  let fallbackNote: string | undefined;
-
-  if (targetMonth) {
-    if (!hasCompleteAnchors(targetMonth)) return null;
-    chosen = targetMonth;
-  } else {
-    const latestMonth = months[months.length - 1];
-    for (let i = months.length - 1; i >= 0; i--) {
-      if (hasCompleteAnchors(months[i])) {
-        chosen = months[i];
-        break;
-      }
-    }
-    if (!chosen) return null;
-    if (chosen !== latestMonth) {
-      fallbackNote = `最新月 ${latestMonth} 因去年同月（${shiftMonth(latestMonth, -12)}）FRED 官方序列缺值，自动回退至最近完整同比口径月份 ${chosen}（严禁插值补数）。`;
-    }
+  if (
+    indexCurrent == null ||
+    indexPrevMonth == null ||
+    indexYearAgo == null ||
+    indexYearAgoPrev == null
+  ) {
+    return null;
   }
-
-  const prevMonth = shiftMonth(chosen, -1);
-  const yearAgoMonth = shiftMonth(chosen, -12);
-  const yearAgoPrev = shiftMonth(chosen, -13);
-
-  const indexCurrent = byMonth.get(chosen)!;
-  const indexPrevMonth = byMonth.get(prevMonth)!;
-  const indexYearAgo = byMonth.get(yearAgoMonth)!;
-  const indexYearAgoPrev = byMonth.get(yearAgoPrev)!;
 
   const yoyCurrentPct = ((indexCurrent / indexYearAgo) - 1) * 100;
   const yoyPrevPct = ((indexPrevMonth / indexYearAgoPrev) - 1) * 100;
@@ -267,7 +352,7 @@ export function computeUsCpiYoYDecomposition(
   const approxResidualPp = yoyChangePp - (momentumEffectPp + baseEffectPp);
 
   return {
-    currentMonth: chosen,
+    currentMonth: referenceMonth,
     prevMonth,
     yearAgoMonth,
     indexCurrent: round3(indexCurrent),
@@ -283,51 +368,93 @@ export function computeUsCpiYoYDecomposition(
     momentumEffectPp: round2(momentumEffectPp),
     approxResidualPp: round2(approxResidualPp),
     isSlowing: yoyChangePp < -0.02,
-    fallbackNote,
   };
 }
 
+export type Dfii10LookupResult =
+  | { ok: true; move: Dfii10MoveResult }
+  | { ok: false; kind: "pending" | "insufficient_evidence"; reason: string };
+
 export function computeDfii10MoveAroundDate(
   dfii10Series: FredObservation[],
-  eventDate?: string
-): Dfii10MoveResult | null {
-  if (dfii10Series.length < 2) return null;
+  releaseDate: string
+): Dfii10LookupResult {
+  if (!isValidIsoDate(releaseDate)) {
+    return {
+      ok: false,
+      kind: "insufficient_evidence",
+      reason: `无效的发布日 "${releaseDate}"，拒绝回落到最新交易日。`,
+    };
+  }
+  if (dfii10Series.length < 2) {
+    return {
+      ok: false,
+      kind: "insufficient_evidence",
+      reason: "FRED DFII10 序列样本不足（少于 2 个交易日）。",
+    };
+  }
 
-  let targetIdx = dfii10Series.length - 1;
-  let windowNote = "采用 FRED 最新有效交易日相对前一有效交易日变化";
+  const earliestDate = dfii10Series[0].date;
+  const latestDate = dfii10Series[dfii10Series.length - 1].date;
 
-  if (eventDate && /^\d{4}-\d{2}-\d{2}$/.test(eventDate)) {
-    // Find exact release date or first valid trading day on/after eventDate (or latest before if future)
-    const exactOrAfter = dfii10Series.findIndex((o) => o.date >= eventDate);
-    if (exactOrAfter >= 1) {
-      targetIdx = exactOrAfter;
-      windowNote =
-        dfii10Series[targetIdx].date === eventDate
-          ? `发布日 ${eventDate} 相对前一有效交易日变化`
-          : `指定日 ${eventDate} 非交易日，取最近后续交易日 ${dfii10Series[targetIdx].date} 相对前一交易日`;
-    } else if (exactOrAfter === -1) {
-      return null; // Requested release date has not occurred in FRED yet
-    } else {
-      return null;
-    }
+  if (releaseDate > latestDate) {
+    return {
+      ok: false,
+      kind: "pending",
+      reason: `指定发布日（${releaseDate}）晚于 FRED 当前最新 DFII10 交易日（${latestDate}），尚未到达发布或入库时间，保持待验证。`,
+    };
+  }
+
+  if (releaseDate < earliestDate) {
+    return {
+      ok: false,
+      kind: "insufficient_evidence",
+      reason: `指定发布日（${releaseDate}）早于当前缓存序列起点（${earliestDate}），缺少该窗口 DFII10 数据。`,
+    };
+  }
+
+  const targetIdx = dfii10Series.findIndex((o) => o.date >= releaseDate);
+  if (targetIdx < 1) {
+    return {
+      ok: false,
+      kind: "insufficient_evidence",
+      reason: `指定发布日（${releaseDate}）缺少前一有效交易日对照基准。`,
+    };
   }
 
   const target = dfii10Series[targetIdx];
   const prev = dfii10Series[targetIdx - 1];
-  const deltaBp = round2((target.value - prev.value) * 100);
+  const shiftDays = daysBetweenIsoDates(releaseDate, target.date);
 
+  if (shiftDays > MAX_TRADING_DAY_SHIFT) {
+    return {
+      ok: false,
+      kind: "insufficient_evidence",
+      reason: `发布日（${releaseDate}）后最近交易日为 ${target.date}（间隔 ${shiftDays} 天），超出节假日偏移上限，拒绝错位匹配。`,
+    };
+  }
+
+  const deltaBp = round2((target.value - prev.value) * 100);
   let direction: "down" | "up" | "flat" = "flat";
   if (deltaBp <= -1) direction = "down";
   else if (deltaBp >= 1) direction = "up";
 
+  const windowNote =
+    target.date === releaseDate
+      ? `发布日 ${releaseDate} 相对前一有效交易日（${prev.date}）变动`
+      : `指定发布日 ${releaseDate} 休市，顺延至次一交易日 ${target.date} 相对前一交易日（${prev.date}）变动`;
+
   return {
-    targetDate: target.date,
-    prevTradingDate: prev.date,
-    valueOnTarget: round2(target.value),
-    valueOnPrev: round2(prev.value),
-    deltaBp,
-    direction,
-    windowNote,
+    ok: true,
+    move: {
+      targetDate: target.date,
+      prevTradingDate: prev.date,
+      valueOnTarget: round2(target.value),
+      valueOnPrev: round2(prev.value),
+      deltaBp,
+      direction,
+      windowNote,
+    },
   };
 }
 
@@ -338,14 +465,17 @@ export function evaluateUsCpiVsDfii10Deterministic(opts: {
   eventDate?: string;
   expectedDirection?: "down" | "up";
   cacheMode: "live" | "cache" | "stale_cache";
+  nowIsoDate?: string;
 }): MacroVerifyOutput {
   const verifiedAt = new Date().toISOString();
+  const todayIso = opts.nowIsoDate ?? verifiedAt.slice(0, 10);
   const expectedDir = opts.expectedDirection ?? "down";
+  const latestDfiiDate =
+    opts.dfii10Series[opts.dfii10Series.length - 1]?.date ?? "未知";
 
-  const cpi = computeUsCpiYoYDecomposition(opts.cpiSeries, opts.targetMonth);
-  const dfii = computeDfii10MoveAroundDate(opts.dfii10Series, opts.eventDate);
-
-  if (!cpi || !dfii) {
+  // 1. Strict Event-Window Validation: NEVER pair unrelated CPI month with unrelated DFII10 date!
+  const windowCheck = validateCpiDfii10Window(opts.targetMonth, opts.eventDate);
+  if (!windowCheck.ok) {
     return {
       status: "insufficient_evidence",
       snapshot: {
@@ -353,27 +483,116 @@ export function evaluateUsCpiVsDfii10Deterministic(opts: {
         source: "FRED（圣路易斯联储官方 CSV：CPIAUCNS & DFII10）",
         sourceUrls: [FRED_CPIAUCNS_URL, FRED_DFII10_URL],
         frequencyAndUnit: "CPIAUCNS 月度未季调指数；DFII10 日度百分比（%）",
-        asOfDate:
-          opts.dfii10Series[opts.dfii10Series.length - 1]?.date ?? "未知",
+        asOfDate: latestDfiiDate,
         cacheMode: opts.cacheMode,
-        premiseObserved: cpi
-          ? `${cpi.currentMonth} CPI 同比 ${cpi.yoyCurrentPct}%`
-          : "目标月份 CPI 样本不足",
-        outcomeObserved: dfii
-          ? `${dfii.targetDate} DFII10 ${dfii.valueOnTarget}%`
-          : "目标事件日 DFII10 尚未发布或样本不足",
+        referenceMonth: opts.targetMonth,
+        releaseDate: opts.eventDate,
+        premiseObserved: "观测窗校验未通过，未执行跨期拼接",
+        outcomeObserved: "已拦截不匹配的 CPI 月份与 DFII10 事件日",
         numbers: [],
         verdictExplanation:
-          "目标核验窗口的官方序列尚不完整，严格标记为「证据不足」，不做推测。",
+          windowCheck.reason ||
+          "目标 CPI 月份与 DFII10 发布日不构成合法同一发布事件窗口，严格拒绝判定为已证实。",
         revisionNote:
-          "CPIAUCNS 为未季调 CPI-U 原始指数（一般较少修订，同比按原指数重算）；DFII10 为日度常期限 TIPS 收益率（周末及美债休市日无值，自动跳过）。",
-        unverifiableReason: !cpi
-          ? "指定月份 CPIAUCNS 尚未入库或缺少 13 个月历史基数"
-          : "指定发布日 DFII10 交易日数据尚未发布",
+          "防错配硬闸门：必须同时提供合法的 referenceMonth（YYYY-MM）与对应 releaseDate（YYYY-MM-DD，位于目标月末后 1~60 天内）。",
+        unverifiableReason: windowCheck.reason,
       },
     };
   }
 
+  const referenceMonth = opts.targetMonth!;
+  const releaseDate = opts.eventDate!;
+
+  // 2. If releaseDate has not arrived yet, honestly return pending (never fall back to latest!)
+  if (releaseDate > todayIso) {
+    return {
+      status: "pending",
+      snapshot: {
+        verifiedAt,
+        source: "FRED（圣路易斯联储官方 CSV：CPIAUCNS & DFII10）",
+        sourceUrls: [FRED_CPIAUCNS_URL, FRED_DFII10_URL],
+        frequencyAndUnit: "CPIAUCNS 月度未季调指数；DFII10 日度百分比（%）",
+        asOfDate: latestDfiiDate,
+        cacheMode: opts.cacheMode,
+        referenceMonth,
+        releaseDate,
+        premiseObserved: `目标 ${referenceMonth} CPI 预定发布日（${releaseDate}）尚未到达`,
+        outcomeObserved: `等待 ${releaseDate} 当日 DFII10 官方数据入库`,
+        numbers: [],
+        verdictExplanation: `当前日期（${todayIso}）早于预定发布日（${releaseDate}），保持「待验证」，绝不提前拿最新利率替代。`,
+        revisionNote: "到期后点击「刷新 FRED 官方核验」即可按同一事件窗自动出裁决。",
+      },
+    };
+  }
+
+  const cpi = computeUsCpiYoYDecomposition(opts.cpiSeries, referenceMonth);
+  const dfiiLookup = computeDfii10MoveAroundDate(opts.dfii10Series, releaseDate);
+
+  // 3. Check pending vs missing data
+  if (dfiiLookup.ok === false && dfiiLookup.kind === "pending") {
+    return {
+      status: "pending",
+      snapshot: {
+        verifiedAt,
+        source: "FRED（圣路易斯联储官方 CSV：CPIAUCNS & DFII10）",
+        sourceUrls: [FRED_CPIAUCNS_URL, FRED_DFII10_URL],
+        frequencyAndUnit: "CPIAUCNS 月度未季调指数；DFII10 日度百分比（%）",
+        asOfDate: latestDfiiDate,
+        cacheMode: opts.cacheMode,
+        referenceMonth,
+        releaseDate,
+        premiseObserved: cpi
+          ? `${cpi.currentMonth} CPI 同比 ${cpi.yoyCurrentPct.toFixed(2)}%`
+          : `${referenceMonth} CPI 尚未入库或缺少基数`,
+        outcomeObserved: dfiiLookup.reason,
+        numbers: [],
+        verdictExplanation: dfiiLookup.reason,
+        revisionNote:
+          "FRED DFII10 存在 1–2 个工作日入库滞后，未入库前保持「待验证」，不拿旧交易日充数。",
+      },
+    };
+  }
+
+  if (!cpi || dfiiLookup.ok === false) {
+    const latestCpiMonth =
+      opts.cpiSeries[opts.cpiSeries.length - 1]?.date.slice(0, 7) ?? "";
+    const isCpiNotReleasedYet =
+      !cpi && Boolean(latestCpiMonth) && referenceMonth > latestCpiMonth;
+    const dfiiErrReason = dfiiLookup.ok === false ? dfiiLookup.reason : "";
+    const reason = !cpi
+      ? isCpiNotReleasedYet
+        ? `FRED CPIAUCNS 当前最新月份为 ${latestCpiMonth}，目标月份 ${referenceMonth} 尚未入库，保持待验证。`
+        : `目标月份 ${referenceMonth} 缺少完整 CPIAUCNS 同比基数（需 t / t-1 / t-12 / t-13 四个官方值，严禁插值补数）。`
+      : dfiiErrReason;
+
+    return {
+      status: isCpiNotReleasedYet ? "pending" : "insufficient_evidence",
+      snapshot: {
+        verifiedAt,
+        source: "FRED（圣路易斯联储官方 CSV：CPIAUCNS & DFII10）",
+        sourceUrls: [FRED_CPIAUCNS_URL, FRED_DFII10_URL],
+        frequencyAndUnit: "CPIAUCNS 月度未季调指数；DFII10 日度百分比（%）",
+        asOfDate: latestDfiiDate,
+        cacheMode: opts.cacheMode,
+        referenceMonth,
+        releaseDate,
+        premiseObserved: cpi
+          ? `${cpi.currentMonth} CPI 同比 ${cpi.yoyCurrentPct.toFixed(2)}%`
+          : reason,
+        outcomeObserved:
+          dfiiLookup.ok === true
+            ? `${dfiiLookup.move.targetDate} DFII10 ${dfiiLookup.move.valueOnTarget.toFixed(2)}%`
+            : dfiiErrReason,
+        numbers: [],
+        verdictExplanation: reason,
+        revisionNote:
+          "严格锁定目标月份与对应发布日：官方缺值或尚未入库时绝不回退到无关月份或最新交易日。",
+        unverifiableReason: isCpiNotReleasedYet ? undefined : reason,
+      },
+    };
+  }
+
+  const dfii = dfiiLookup.move;
   const sign = (n: number) => (n > 0 ? `+${n}` : `${n}`);
   const numbers: VerificationEvidenceNumber[] = [
     {
@@ -394,23 +613,23 @@ export function evaluateUsCpiVsDfii10Deterministic(opts: {
   ];
 
   const premiseObserved = cpi.isSlowing
-    ? `前提触发：美国 CPI 同比由 ${cpi.yoyPrevPct.toFixed(2)}% 放缓至 ${cpi.yoyCurrentPct.toFixed(2)}%（${sign(cpi.yoyChangePp)} pp；其中基数贡献 ${sign(cpi.baseEffectPp)} pp，当月环比动能 ${sign(cpi.momentumEffectPp)} pp）。`
-    : `前提未触发：美国 CPI 同比由 ${cpi.yoyPrevPct.toFixed(2)}% 变动至 ${cpi.yoyCurrentPct.toFixed(2)}%（${sign(cpi.yoyChangePp)} pp），并未出现同比放缓。`;
+    ? `前提触发：${cpi.currentMonth} 美国 CPI 同比由 ${cpi.yoyPrevPct.toFixed(2)}% 放缓至 ${cpi.yoyCurrentPct.toFixed(2)}%（${sign(cpi.yoyChangePp)} pp；基数贡献 ${sign(cpi.baseEffectPp)} pp，当月环比动能 ${sign(cpi.momentumEffectPp)} pp）。`
+    : `前提未触发：${cpi.currentMonth} 美国 CPI 同比由 ${cpi.yoyPrevPct.toFixed(2)}% 变动至 ${cpi.yoyCurrentPct.toFixed(2)}%（${sign(cpi.yoyChangePp)} pp），并未出现同比放缓。`;
 
-  const outcomeObserved = `DFII10 在 ${dfii.targetDate} 收于 ${dfii.valueOnTarget.toFixed(2)}%，相对前一有效交易日（${dfii.prevTradingDate} 的 ${dfii.valueOnPrev.toFixed(2)}%）变动 ${sign(dfii.deltaBp)} bp（方向：${dfii.direction === "down" ? "下行" : dfii.direction === "up" ? "上行" : "走平"}；${dfii.windowNote}）。`;
+  const outcomeObserved = `锁定发布窗 DFII10（${dfii.targetDate}）收于 ${dfii.valueOnTarget.toFixed(2)}%，相对前一有效交易日（${dfii.prevTradingDate} 的 ${dfii.valueOnPrev.toFixed(2)}%）变动 ${sign(dfii.deltaBp)} bp（方向：${dfii.direction === "down" ? "下行" : dfii.direction === "up" ? "上行" : "走平"}；${dfii.windowNote}）。`;
 
   let status: TrackRecordVerdict;
   let verdictExplanation: string;
 
   if (!cpi.isSlowing) {
     status = "premise_untriggered";
-    verdictExplanation = `待检验前提为“美国 CPI 同比相对上月放缓”，但 FRED 最新同口径 CPIAUCNS 复算显示 ${cpi.currentMonth} 同比变动为 ${sign(cpi.yoyChangePp)} pp（未放缓）。按严守前提纪律，本次定性为「前提未触发」，不计入因果证伪。`;
+    verdictExplanation = `待检验前提为“${referenceMonth} 美国 CPI 同比相对上月放缓”，但 FRED 同口径 CPIAUCNS 复算显示同比变动为 ${sign(cpi.yoyChangePp)} pp（未放缓）。按严守前提纪律，本次定性为「前提未触发」，不计入因果证伪。`;
   } else if (dfii.direction === expectedDir) {
     status = "confirmed";
-    verdictExplanation = `前提“CPI 同比放缓”已触发，且观测窗口内 DFII10 变动 ${sign(dfii.deltaBp)} bp 与原假设预期方向（${expectedDir === "down" ? "下行" : "上行"}）一致。仍需结合基数效应占比（${sign(cpi.baseEffectPp)} pp）评估后续持续性。`;
+    verdictExplanation = `在锁定事件窗（${referenceMonth} CPI → ${dfii.targetDate} 发布日）内，前提“CPI 同比放缓”已触发，且 DFII10 变动 ${sign(dfii.deltaBp)} bp 与原假设预期方向（${expectedDir === "down" ? "下行" : "上行"}）一致。仍需关注基数效应占比（${sign(cpi.baseEffectPp)} pp）评估持续性。`;
   } else {
     status = "falsified";
-    verdictExplanation = `前提“CPI 同比放缓”已触发（${cpi.yoyPrevPct.toFixed(2)}% → ${cpi.yoyCurrentPct.toFixed(2)}%），但观测窗口内 10Y 实际利率 DFII10 并未如朴素假设那样${expectedDir === "down" ? "下行" : "上行"}，而是变动 ${sign(dfii.deltaBp)} bp（${dfii.direction === "up" ? "反向走高" : "横向走平"}）。这正是教材 M2.1 强调的费雪恒等式反例：当名义利率降幅慢于通胀补偿或受基数/预期差/发债供给制约时，实际利率并不必然下行。`;
+    verdictExplanation = `在锁定事件窗（${referenceMonth} CPI → ${dfii.targetDate} 发布日）内，前提“CPI 同比放缓”已触发（${cpi.yoyPrevPct.toFixed(2)}% → ${cpi.yoyCurrentPct.toFixed(2)}%），但 10Y 实际利率 DFII10 并未如朴素假设那样${expectedDir === "down" ? "下行" : "上行"}，而是变动 ${sign(dfii.deltaBp)} bp（${dfii.direction === "up" ? "反向走高" : "横向走平"}）。这正是教材 M2.1 强调的费雪恒等式反例边界。`;
   }
 
   return {
@@ -423,11 +642,13 @@ export function evaluateUsCpiVsDfii10Deterministic(opts: {
         "CPIAUCNS：月度未季调指数（1982-84=100）；DFII10：日度百分比（%）",
       asOfDate: dfii.targetDate,
       cacheMode: opts.cacheMode,
+      referenceMonth,
+      releaseDate,
       premiseObserved,
       outcomeObserved,
       numbers,
       verdictExplanation,
-      revisionNote: `口径说明：CPI 同比由未季调 CPIAUCNS 原始指数程序复算（${cpi.currentMonth} 对比 ${cpi.yearAgoMonth}），避免季调因子年度重估引入历史漂移；DFII10 跳过美债休市日并记录精确交易日期（${dfii.prevTradingDate} → ${dfii.targetDate}）。${cpi.fallbackNote ? ` ${cpi.fallbackNote}` : ""}${opts.cacheMode === "stale_cache" ? " 注意：本次 FRED 实时请求超时，已降级使用本地缓存数据。" : ""}`,
+      revisionNote: `锁窗核验：${cpi.currentMonth} CPI（对比 ${cpi.yearAgoMonth}，未季调 CPIAUCNS 原指数复算）↔ ${dfii.prevTradingDate} 至 ${dfii.targetDate} DFII10（发布窗间隔 ${windowCheck.lagDays} 天）。${opts.cacheMode === "stale_cache" ? " 注意：本次 FRED 实时请求超时，已降级使用本地缓存数据。" : ""}`,
     },
   };
 }
@@ -438,6 +659,19 @@ export async function verifyUsCpiVsDfii10Live(opts?: {
   expectedDirection?: "down" | "up";
   forceRefresh?: boolean;
 }): Promise<MacroVerifyOutput> {
+  // Validate event window BEFORE hitting network so mismatched/bad windows fail fast & deterministically
+  const windowCheck = validateCpiDfii10Window(opts?.targetMonth, opts?.eventDate);
+  if (!windowCheck.ok) {
+    return evaluateUsCpiVsDfii10Deterministic({
+      cpiSeries: [],
+      dfii10Series: [],
+      targetMonth: opts?.targetMonth,
+      eventDate: opts?.eventDate,
+      expectedDirection: opts?.expectedDirection ?? "down",
+      cacheMode: "live",
+    });
+  }
+
   try {
     const [cpiRes, dfiiRes] = await Promise.all([
       fetchFredSeries("CPIAUCNS", Boolean(opts?.forceRefresh)),
@@ -471,6 +705,8 @@ export async function verifyUsCpiVsDfii10Live(opts?: {
         frequencyAndUnit: "CPIAUCNS 月度未季调指数；DFII10 日度百分比（%）",
         asOfDate: "拉取失败",
         cacheMode: "live",
+        referenceMonth: opts?.targetMonth,
+        releaseDate: opts?.eventDate,
         premiseObserved: "无法获取最新 CPIAUCNS 序列",
         outcomeObserved: "无法获取最新 DFII10 序列",
         numbers: [],

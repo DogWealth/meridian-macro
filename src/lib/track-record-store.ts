@@ -5,6 +5,7 @@ import { listBriefings } from "./briefings-store";
 import { getStorageMode } from "./inbox-store";
 import {
   buildManualVerificationResult,
+  validateCpiDfii10Window,
   verifyUsCpiVsDfii10Live,
   type MacroVerificationSnapshot,
   type ManualVerificationInput,
@@ -55,6 +56,7 @@ export interface TrackRecordItem {
   };
   status: TrackRecordVerdict;
   verification?: MacroVerificationSnapshot;
+  verificationHistory?: MacroVerificationSnapshot[];
   userReflection: {
     mistakeCategory: MistakeCategory;
     lessonLearned: string;
@@ -79,25 +81,30 @@ const BUILTIN_DEMO_RECORD: TrackRecordItem = {
   id: "tr:demo:us-cpi-dfii10",
   origin: "builtin_demo",
   chapterKey: "inflation-slowdown-real-rates",
-  title: "美国 CPI 同比放缓后，10Y 实际利率（DFII10）是否必然下行？",
-  lockedAt: "2026-11-28T09:00:00+08:00",
-  dueDate: "随时可一键拉取 FRED 最新月度 CPIAUCNS + 日度 DFII10 核验",
+  title:
+    "2026-07 美国 CPI 同比放缓（2026-08-12 发布）时，10Y 实际利率 DFII10 是否下行？",
+  lockedAt: "2026-08-11T21:00:00+08:00",
+  dueDate: "2026-08-12（2026-07 美国 CPI 官方发布日）",
   lockedStatement: {
     hypothesis:
-      "检验市场常见朴素假设：当美国 CPI 同比相对上月放缓时，10 年期 TIPS 实际利率（DFII10）在最近观测窗口内会同步下行。",
+      "锁窗检验教材 M2.1 命题：若 2026-07 美国 CPI 同比相对 2026-06 放缓，则在对应官方发布日（2026-08-12）10 年期 TIPS 实际利率 DFII10 会相对前一有效交易日下行。",
     premise:
-      "FRED 未季调指数 CPIAUCNS 复算的最新月度 CPI 同比增速低于前一个月（同比变动 < -0.02 个百分点）。",
+      "FRED 未季调指数 CPIAUCNS 复算的 2026-07 CPI 同比增速低于 2026-06（同比变动 < -0.02 个百分点）。",
     criterion:
-      "在观测窗口内，FRED 10 年期实际利率 DFII10 相对前一有效交易日下行（变动 ≤ -1 bp）。",
+      "在锁定发布日 2026-08-12，FRED 10 年期实际利率 DFII10 相对前一有效交易日下行（变动 ≤ -1 bp）。",
     falsificationRule:
-      "若 CPI 同比放缓前提成立，但 DFII10 反而上行或走平（受基数效应、预期差偏鹰、名义利率滞后或国债供给约束），则该朴素推论被证伪。",
+      "若 2026-07 CPI 同比放缓前提成立，但发布日 2026-08-12 的 DFII10 反而上行或走平（受基数效应、预期差偏鹰或发债供给制约），则该朴素推论被证伪。",
   },
   verifier: {
     kind: "fred_us_cpi_dfii10",
     expectedDirection: "down",
-    dataSourceLabel: "FRED 官方免费 CSV（CPIAUCNS 月度 + DFII10 日度）",
+    targetMonth: "2026-07",
+    eventDate: "2026-08-12",
+    dataSourceLabel:
+      "FRED 官方免费 CSV（锁窗：2026-07 CPIAUCNS ↔ 2026-08-12 DFII10）",
   },
   status: "pending",
+  verificationHistory: [],
   userReflection: {
     mistakeCategory: "",
     lessonLearned: "",
@@ -109,7 +116,19 @@ const LOCAL_FILE_PATH = path.join(process.cwd(), ".data", "track-record.json");
 
 const globalTrackRecord = globalThis as unknown as {
   __dailyDeskTrackRecord?: TrackRecordItem[];
+  __dailyDeskTrackRecordWriteChain?: Promise<void>;
 };
+
+function enqueueWrite<T>(task: () => Promise<T>): Promise<T> {
+  const base =
+    globalTrackRecord.__dailyDeskTrackRecordWriteChain ?? Promise.resolve();
+  const next = base.then(task, task);
+  globalTrackRecord.__dailyDeskTrackRecordWriteChain = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
 
 async function redisRequest(command: unknown[]): Promise<unknown> {
   const url = process.env.UPSTASH_REDIS_REST_URL!;
@@ -132,7 +151,7 @@ async function redisRequest(command: unknown[]): Promise<unknown> {
 
 async function atomicWriteJson(filePath: string, data: unknown): Promise<void> {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
   await fs.writeFile(tmpPath, JSON.stringify(data, null, 2), "utf-8");
   await fs.rename(tmpPath, filePath);
 }
@@ -178,12 +197,45 @@ async function writeStoredRecords(records: TrackRecordItem[]): Promise<void> {
   globalTrackRecord.__dailyDeskTrackRecord = records;
 }
 
+function extractMatchedFredWindow(text: string): {
+  targetMonth?: string;
+  eventDate?: string;
+} {
+  const dateMatches = text.match(/\b\d{4}-\d{2}-\d{2}\b/g) ?? [];
+  const monthMatches = text.match(/\b\d{4}-\d{2}\b/g) ?? [];
+
+  for (const m of monthMatches) {
+    for (const d of dateMatches) {
+      if (validateCpiDfii10Window(m, d).ok) {
+        return { targetMonth: m, eventDate: d };
+      }
+    }
+  }
+  return {};
+}
+
 function convertBriefingWatchItems(briefing: DailyBriefing): TrackRecordItem[] {
   return (briefing.watchList ?? []).map((w) => {
     const id = `tr:briefing:${briefing.id}:${w.id}`;
-    const isCnCpi = /中国.*CPI|国家统计局/i.test(
-      `${w.indicator} ${w.dataSource ?? ""}`
+    const combined = `${w.indicator} ${w.dataSource ?? ""} ${w.triggerCondition} ${w.dueDate}`;
+    const isCnCpi = /中国.*CPI|国家统计局/i.test(combined);
+    const mentionsFredCpiDfii =
+      /CPIAUCNS/i.test(combined) && /DFII10/i.test(combined);
+    const extractedWindow = mentionsFredCpiDfii
+      ? extractMatchedFredWindow(combined)
+      : {};
+    const isAutoFred = Boolean(
+      mentionsFredCpiDfii &&
+        extractedWindow.targetMonth &&
+        extractedWindow.eventDate
     );
+
+    const expectedDirection: "down" | "up" | undefined = isAutoFred
+      ? /上行|走高|升/.test(w.implication)
+        ? "up"
+        : "down"
+      : undefined;
+
     return {
       id,
       origin: "briefing_watch",
@@ -192,24 +244,34 @@ function convertBriefingWatchItems(briefing: DailyBriefing): TrackRecordItem[] {
       watchId: w.id,
       chapterKey: briefing.primerChapter?.chapterKey,
       title: `${briefing.editionDate} · ${w.indicator}`,
-      lockedAt: briefing.publishedAt || `${briefing.editionDate}T09:00:00+08:00`,
+      lockedAt:
+        briefing.publishedAt || `${briefing.editionDate}T09:00:00+08:00`,
       dueDate: w.dueDate,
       lockedStatement: {
-        hypothesis: `源自《${briefing.editionDate}》研报：${briefing.headline}`,
+        hypothesis: `指标「${w.indicator}」判断：${w.implication}`,
         premise: w.triggerCondition,
-        criterion: w.implication,
-        falsificationRule:
-          "按原定复查窗口核对同口径指标，若触发反方向情景或前提未发生，严格按原话修正判断而非事后改口。",
+        criterion: `${w.triggerCondition} → ${w.implication}`,
+        falsificationRule: `在「${w.dueDate}」复查窗口内按同口径实测检验，若触发反方向条件或前提未发生，严格按原话修正判断（关联期：${briefing.editionDate}）。`,
       },
       verifier: {
-        kind: isCnCpi ? "cn_nbs_cpi_manual" : "manual_rule",
+        kind: isAutoFred
+          ? "fred_us_cpi_dfii10"
+          : isCnCpi
+            ? "cn_nbs_cpi_manual"
+            : "manual_rule",
+        expectedDirection,
+        targetMonth: extractedWindow.targetMonth,
+        eventDate: extractedWindow.eventDate,
         dataSourceLabel:
           w.dataSource ||
-          (isCnCpi
-            ? "中国国家统计局月度 CPI 官方公告（结构化人工核对）"
-            : "研报指定跨市场官方/行情数据源（结构化人工核对）"),
+          (isAutoFred
+            ? `FRED 官方免费 CSV（锁窗：${extractedWindow.targetMonth} CPIAUCNS ↔ ${extractedWindow.eventDate} DFII10）`
+            : isCnCpi
+              ? "中国国家统计局月度 CPI 官方公告（结构化人工核对）"
+              : "研报指定跨市场官方/行情数据源（结构化人工核对）"),
       },
       status: w.status as TrackRecordVerdict,
+      verificationHistory: [],
       userReflection: {
         mistakeCategory: "",
         lessonLearned: w.reviewNote || "",
@@ -224,8 +286,25 @@ function mergeRecords(
 ): { merged: TrackRecordItem[]; changed: boolean } {
   const byId = new Map<string, TrackRecordItem>();
 
-  // 1. Seed existing persisted records first so verified states & user reflections are never overwritten
+  // 1. Seed existing persisted records first so verified states, history & reflections are preserved
   for (const r of stored) {
+    // Upgrade legacy builtin demo item only if it lacked a locked window & hasn't been verified yet
+    if (
+      r.id === BUILTIN_DEMO_RECORD.id &&
+      (!r.verifier.targetMonth || !r.verifier.eventDate)
+    ) {
+      byId.set(r.id, {
+        ...BUILTIN_DEMO_RECORD,
+        verificationHistory:
+          r.verificationHistory && r.verificationHistory.length > 0
+            ? r.verificationHistory
+            : r.verification
+              ? [r.verification]
+              : [],
+        userReflection: r.userReflection,
+      });
+      continue;
+    }
     byId.set(r.id, r);
   }
 
@@ -244,7 +323,6 @@ function mergeRecords(
   }
 
   const merged = Array.from(byId.values()).sort((a, b) => {
-    // Keep builtin live FRED demo at top for immediate verification, then newest lockedAt
     if (a.origin === "builtin_demo" && b.origin !== "builtin_demo") return -1;
     if (b.origin === "builtin_demo" && a.origin !== "builtin_demo") return 1;
     return b.lockedAt.localeCompare(a.lockedAt);
@@ -279,33 +357,76 @@ function computeStats(records: TrackRecordItem[]): TrackRecordDataset["stats"] {
   };
 }
 
-export async function listTrackRecords(): Promise<TrackRecordDataset> {
-  const [stored, briefings] = await Promise.all([
-    readStoredRecords(),
-    listBriefings(),
-  ]);
+function appendVerificationSnapshot(
+  current: TrackRecordItem,
+  incoming: MacroVerificationSnapshot
+): {
+  latest: MacroVerificationSnapshot;
+  history: MacroVerificationSnapshot[];
+} {
+  const existingHistory: MacroVerificationSnapshot[] =
+    current.verificationHistory && current.verificationHistory.length > 0
+      ? [...current.verificationHistory]
+      : current.verification
+        ? [current.verification]
+        : [];
 
-  const { merged, changed } = mergeRecords(stored, briefings);
-  if (changed) {
-    await writeStoredRecords(merged).catch(() => {});
+  const prevLatest = existingHistory[existingHistory.length - 1];
+  let annotatedIncoming = incoming;
+
+  if (prevLatest && prevLatest.numbers.length > 0 && incoming.numbers.length > 0) {
+    const diffs: string[] = [];
+    for (const num of incoming.numbers) {
+      const match = prevLatest.numbers.find((p) => p.label === num.label);
+      if (match && match.value !== num.value) {
+        diffs.push(`${num.label}：${match.value} → ${num.value}`);
+      }
+    }
+    if (diffs.length > 0) {
+      annotatedIncoming = {
+        ...incoming,
+        revisionNote: `${incoming.revisionNote} 【较上次核验数据修订】${diffs.join("；")}`,
+      };
+    }
   }
 
   return {
-    records: merged,
-    stats: computeStats(merged),
-    storageMode: getStorageMode(),
+    latest: annotatedIncoming,
+    history: [...existingHistory, annotatedIncoming],
   };
+}
+
+export async function listTrackRecords(): Promise<TrackRecordDataset> {
+  return enqueueWrite(async () => {
+    const [stored, briefings] = await Promise.all([
+      readStoredRecords(),
+      listBriefings(),
+    ]);
+
+    const { merged, changed } = mergeRecords(stored, briefings);
+    if (changed) {
+      await writeStoredRecords(merged).catch(() => {});
+    }
+
+    return {
+      records: merged,
+      stats: computeStats(merged),
+      storageMode: getStorageMode(),
+    };
+  });
 }
 
 export async function syncBriefingWatchItemsToTrackRecord(
   briefing: DailyBriefing
 ): Promise<void> {
   if (!briefing.watchList || briefing.watchList.length === 0) return;
-  const stored = await readStoredRecords();
-  const { merged, changed } = mergeRecords(stored, [briefing]);
-  if (changed) {
-    await writeStoredRecords(merged);
-  }
+  await enqueueWrite(async () => {
+    const stored = await readStoredRecords();
+    const { merged, changed } = mergeRecords(stored, [briefing]);
+    if (changed) {
+      await writeStoredRecords(merged);
+    }
+  });
 }
 
 export interface CreateTrackRecordInput {
@@ -326,51 +447,68 @@ export interface CreateTrackRecordInput {
 export async function createUserTrackRecord(
   input: CreateTrackRecordInput
 ): Promise<TrackRecordItem> {
-  const dataset = await listTrackRecords();
-  const nowIso = new Date().toISOString();
-  const kind: TrackRecordVerifierKind = input.verifierKind ?? "manual_rule";
+  return enqueueWrite(async () => {
+    const [stored, briefings] = await Promise.all([
+      readStoredRecords(),
+      listBriefings(),
+    ]);
+    const { merged } = mergeRecords(stored, briefings);
+    const nowIso = new Date().toISOString();
+    const kind: TrackRecordVerifierKind = input.verifierKind ?? "manual_rule";
 
-  const item: TrackRecordItem = {
-    id: `tr:user:${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    origin: "user_manual",
-    chapterKey: input.chapterKey?.trim() || undefined,
-    title: input.title.trim(),
-    lockedAt: nowIso,
-    dueDate: input.dueDate.trim() || "待定复查窗口",
-    lockedStatement: {
-      hypothesis: input.hypothesis.trim(),
-      premise: input.premise.trim(),
-      criterion: input.criterion.trim(),
-      falsificationRule:
-        input.falsificationRule?.trim() ||
-        "若实测结果偏离核心判据，按原话记录证伪原因与改进规则。",
-    },
-    verifier: {
-      kind,
-      expectedDirection:
-        kind === "fred_us_cpi_dfii10"
-          ? input.expectedDirection ?? "down"
-          : undefined,
-      targetMonth: input.targetMonth?.trim() || undefined,
-      eventDate: input.eventDate?.trim() || undefined,
-      dataSourceLabel:
-        input.dataSourceLabel?.trim() ||
-        (kind === "fred_us_cpi_dfii10"
-          ? "FRED 官方免费 CSV（CPIAUCNS + DFII10）"
-          : kind === "cn_nbs_cpi_manual"
-            ? "中国国家统计局（NBS）月度 CPI 公告"
-            : "官方统计或公开市场数据（人工核对）"),
-    },
-    status: "pending",
-    userReflection: {
-      mistakeCategory: "",
-      lessonLearned: "",
-    },
-  };
+    const targetMonth = input.targetMonth?.trim() || undefined;
+    const eventDate = input.eventDate?.trim() || undefined;
 
-  const next = [item, ...dataset.records];
-  await writeStoredRecords(next);
-  return item;
+    if (kind === "fred_us_cpi_dfii10") {
+      const check = validateCpiDfii10Window(targetMonth, eventDate);
+      if (!check.ok) {
+        throw new Error(check.reason || "FRED 自动核验必须填写合法的 CPI 月份与对应发布日");
+      }
+    }
+
+    const item: TrackRecordItem = {
+      id: `tr:user:${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      origin: "user_manual",
+      chapterKey: input.chapterKey?.trim() || undefined,
+      title: input.title.trim(),
+      lockedAt: nowIso,
+      dueDate: input.dueDate.trim() || eventDate || "待定复查窗口",
+      lockedStatement: {
+        hypothesis: input.hypothesis.trim(),
+        premise: input.premise.trim(),
+        criterion: input.criterion.trim(),
+        falsificationRule:
+          input.falsificationRule?.trim() ||
+          "若实测结果偏离核心判据，按原话记录证伪原因与改进规则。",
+      },
+      verifier: {
+        kind,
+        expectedDirection:
+          kind === "fred_us_cpi_dfii10"
+            ? input.expectedDirection ?? "down"
+            : undefined,
+        targetMonth,
+        eventDate,
+        dataSourceLabel:
+          input.dataSourceLabel?.trim() ||
+          (kind === "fred_us_cpi_dfii10"
+            ? `FRED 官方免费 CSV（锁窗：${targetMonth} CPIAUCNS ↔ ${eventDate} DFII10）`
+            : kind === "cn_nbs_cpi_manual"
+              ? "中国国家统计局（NBS）月度 CPI 公告"
+              : "官方统计或公开市场数据（人工核对）"),
+      },
+      status: "pending",
+      verificationHistory: [],
+      userReflection: {
+        mistakeCategory: "",
+        lessonLearned: "",
+      },
+    };
+
+    const next = [item, ...merged];
+    await writeStoredRecords(next);
+    return item;
+  });
 }
 
 export async function runRecordVerification(opts: {
@@ -380,54 +518,66 @@ export async function runRecordVerification(opts: {
   eventDate?: string;
   manualInput?: ManualVerificationInput;
 }): Promise<TrackRecordItem | null> {
-  const dataset = await listTrackRecords();
-  const idx = dataset.records.findIndex((r) => r.id === opts.id);
-  if (idx === -1) return null;
+  return enqueueWrite(async () => {
+    const [stored, briefings] = await Promise.all([
+      readStoredRecords(),
+      listBriefings(),
+    ]);
+    const { merged } = mergeRecords(stored, briefings);
+    const idx = merged.findIndex((r) => r.id === opts.id);
+    if (idx === -1) return null;
 
-  const target = dataset.records[idx];
-  let result;
+    const target = merged[idx];
+    let result;
 
-  if (opts.manualInput) {
-    result = buildManualVerificationResult(opts.manualInput);
-  } else if (target.verifier.kind === "fred_us_cpi_dfii10") {
-    result = await verifyUsCpiVsDfii10Live({
-      targetMonth: opts.targetMonth ?? target.verifier.targetMonth,
-      eventDate: opts.eventDate ?? target.verifier.eventDate,
-      expectedDirection: target.verifier.expectedDirection ?? "down",
-      forceRefresh: opts.forceRefresh,
-    });
-  } else {
-    result = {
-      status: "insufficient_evidence" as TrackRecordVerdict,
-      snapshot: {
-        verifiedAt: new Date().toISOString(),
-        source: target.verifier.dataSourceLabel,
-        sourceUrls: [],
-        frequencyAndUnit: "需按官方公告手工录入同口径实测值",
-        asOfDate: new Date().toISOString().slice(0, 10),
-        cacheMode: "manual" as const,
-        premiseObserved: "尚未录入官方实测读数",
-        outcomeObserved: "尚未录入资产/指标表现",
-        numbers: [],
-        verdictExplanation:
-          "该条目未绑定自动 FRED 序列（如中国国家统计局 CPI 或跨市场综合条件），请使用下方「录入官方实测核对」表单填写原件数据。",
-        revisionNote: "严禁自动估算或补全非官方直连数据。",
-        unverifiableReason: "该指标需结构化人工核对录入",
-      },
+    if (opts.manualInput) {
+      result = buildManualVerificationResult(opts.manualInput);
+    } else if (target.verifier.kind === "fred_us_cpi_dfii10") {
+      result = await verifyUsCpiVsDfii10Live({
+        targetMonth: opts.targetMonth ?? target.verifier.targetMonth,
+        eventDate: opts.eventDate ?? target.verifier.eventDate,
+        expectedDirection: target.verifier.expectedDirection ?? "down",
+        forceRefresh: opts.forceRefresh,
+      });
+    } else {
+      result = {
+        status: "insufficient_evidence" as TrackRecordVerdict,
+        snapshot: {
+          verifiedAt: new Date().toISOString(),
+          source: target.verifier.dataSourceLabel,
+          sourceUrls: [],
+          frequencyAndUnit: "需按官方公告手工录入同口径实测值",
+          asOfDate: new Date().toISOString().slice(0, 10),
+          cacheMode: "manual" as const,
+          premiseObserved: "尚未录入官方实测读数",
+          outcomeObserved: "尚未录入资产/指标表现",
+          numbers: [],
+          verdictExplanation:
+            "该条目未绑定可锁窗自动核验的 FRED 序列，请使用「官方人工核对」表单填写原件数据。",
+          revisionNote: "严禁自动估算或补全非官方直连数据。",
+          unverifiableReason: "该指标需结构化人工核对录入",
+        },
+      };
+    }
+
+    const { latest, history } = appendVerificationSnapshot(
+      target,
+      result.snapshot
+    );
+
+    // Strictly keep lockedStatement immutable & append verificationHistory!
+    const updated: TrackRecordItem = {
+      ...target,
+      status: result.status,
+      verification: latest,
+      verificationHistory: history,
     };
-  }
 
-  // Strictly keep lockedStatement immutable!
-  const updated: TrackRecordItem = {
-    ...target,
-    status: result.status,
-    verification: result.snapshot,
-  };
-
-  const next = [...dataset.records];
-  next[idx] = updated;
-  await writeStoredRecords(next);
-  return updated;
+    const next = [...merged];
+    next[idx] = updated;
+    await writeStoredRecords(next);
+    return updated;
+  });
 }
 
 export async function patchTrackRecord(opts: {
@@ -436,42 +586,65 @@ export async function patchTrackRecord(opts: {
   lessonLearned?: string;
   manualVerification?: ManualVerificationInput;
 }): Promise<TrackRecordItem | null> {
-  const dataset = await listTrackRecords();
-  const idx = dataset.records.findIndex((r) => r.id === opts.id);
-  if (idx === -1) return null;
+  return enqueueWrite(async () => {
+    const [stored, briefings] = await Promise.all([
+      readStoredRecords(),
+      listBriefings(),
+    ]);
+    const { merged } = mergeRecords(stored, briefings);
+    const idx = merged.findIndex((r) => r.id === opts.id);
+    if (idx === -1) return null;
 
-  const current = dataset.records[idx];
-  let status = current.status;
-  let verification = current.verification;
+    const current = merged[idx];
+    let status = current.status;
+    let verification = current.verification;
+    let verificationHistory = current.verificationHistory;
 
-  if (opts.manualVerification) {
-    const built = buildManualVerificationResult(opts.manualVerification);
-    status = built.status;
-    verification = built.snapshot;
-  }
+    if (opts.manualVerification) {
+      const built = buildManualVerificationResult(opts.manualVerification);
+      const appended = appendVerificationSnapshot(current, built.snapshot);
+      status = built.status;
+      verification = appended.latest;
+      verificationHistory = appended.history;
+    }
 
-  const updated: TrackRecordItem = {
-    ...current,
-    status,
-    verification,
-    userReflection: {
-      mistakeCategory:
-        opts.mistakeCategory !== undefined
-          ? opts.mistakeCategory
-          : current.userReflection.mistakeCategory,
-      lessonLearned:
-        opts.lessonLearned !== undefined
-          ? opts.lessonLearned
-          : current.userReflection.lessonLearned,
-      updatedAt:
-        opts.mistakeCategory !== undefined || opts.lessonLearned !== undefined
-          ? new Date().toISOString()
-          : current.userReflection.updatedAt,
-    },
-  };
+    const updated: TrackRecordItem = {
+      ...current,
+      status,
+      verification,
+      verificationHistory,
+      userReflection: {
+        mistakeCategory:
+          opts.mistakeCategory !== undefined
+            ? opts.mistakeCategory
+            : current.userReflection.mistakeCategory,
+        lessonLearned:
+          opts.lessonLearned !== undefined
+            ? opts.lessonLearned
+            : current.userReflection.lessonLearned,
+        updatedAt:
+          opts.mistakeCategory !== undefined || opts.lessonLearned !== undefined
+            ? new Date().toISOString()
+            : current.userReflection.updatedAt,
+      },
+    };
 
-  const next = [...dataset.records];
-  next[idx] = updated;
-  await writeStoredRecords(next);
-  return updated;
+    const next = [...merged];
+    next[idx] = updated;
+    await writeStoredRecords(next);
+    return updated;
+  });
+}
+
+export async function deleteTrackRecord(id: string): Promise<boolean> {
+  return enqueueWrite(async () => {
+    const stored = await readStoredRecords();
+    const target = stored.find((r) => r.id === id);
+    if (!target || target.origin === "builtin_demo") {
+      return false;
+    }
+    const next = stored.filter((r) => r.id !== id);
+    await writeStoredRecords(next);
+    return true;
+  });
 }

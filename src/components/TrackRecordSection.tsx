@@ -5,10 +5,13 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardCheck,
   Clock,
   ExternalLink,
   HelpCircle,
+  History,
   Lock,
   Plus,
   RefreshCw,
@@ -33,6 +36,12 @@ export interface TrackRecordSectionProps {
   briefings: DailyBriefing[];
   onJumpToTarget: (target: CrossNavigationTarget) => void;
   onNotify?: (message: string) => void;
+  onStatsChange?: (stats: {
+    total: number;
+    pending: number;
+    confirmed: number;
+    falsified: number;
+  }) => void;
 }
 
 const VERDICT_META: Record<
@@ -62,14 +71,20 @@ const MISTAKE_CATEGORIES: MistakeCategory[] = [
   "判断成立值得复用",
 ];
 
+interface ManualDraftState extends Omit<ManualVerificationInput, "status"> {
+  status: "" | TrackRecordVerdict;
+}
+
 export function TrackRecordSection({
   briefings,
   onJumpToTarget,
   onNotify,
+  onStatsChange,
 }: TrackRecordSectionProps) {
   const [dataset, setDataset] = useState<TrackRecordDataset | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [authBanner, setAuthBanner] = useState<string | null>(null);
 
   const [statusFilter, setStatusFilter] = useState<"all" | TrackRecordVerdict>(
     "all"
@@ -81,6 +96,9 @@ export function TrackRecordSection({
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [savingReflectionId, setSavingReflectionId] = useState<string | null>(
     null
+  );
+  const [historyOpenMap, setHistoryOpenMap] = useState<Record<string, boolean>>(
+    {}
   );
   const [reflectionDrafts, setReflectionDrafts] = useState<
     Record<string, { mistakeCategory: MistakeCategory; lessonLearned: string }>
@@ -101,11 +119,12 @@ export function TrackRecordSection({
   const [newTargetMonth, setNewTargetMonth] = useState("");
   const [newEventDate, setNewEventDate] = useState("");
 
-  // Structured manual verification drawer per record
+  // Structured manual verification drawer per record (status starts empty for pending!)
   const [manualOpenId, setManualOpenId] = useState<string | null>(null);
   const [manualSubmitting, setManualSubmitting] = useState(false);
-  const [manualDraft, setManualDraft] = useState<ManualVerificationInput>({
-    status: "confirmed",
+  const [manualError, setManualError] = useState<string | null>(null);
+  const [manualDraft, setManualDraft] = useState<ManualDraftState>({
+    status: "",
     sourceName: "中国国家统计局月度 CPI 公告 / 官方发布",
     sourceUrl: "",
     frequencyAndUnit: "月度同比（%）",
@@ -118,6 +137,30 @@ export function TrackRecordSection({
     revisionNote: "",
   });
 
+  const emitStats = useCallback(
+    (stats?: TrackRecordDataset["stats"]) => {
+      if (!stats || !onStatsChange) return;
+      onStatsChange({
+        total: stats.total,
+        pending: stats.pending,
+        confirmed: stats.confirmed,
+        falsified: stats.falsified,
+      });
+    },
+    [onStatsChange]
+  );
+
+  const handleAuthError = useCallback(
+    (msg?: string) => {
+      const text =
+        msg ||
+        "当前为只读模式：请先点击右上角「口令解锁」输入个人口令后，再执行核验或保存操作。";
+      setAuthBanner(text);
+      onNotify?.(text);
+    },
+    [onNotify]
+  );
+
   const fetchRecords = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -126,6 +169,7 @@ export function TrackRecordSection({
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as TrackRecordDataset;
       setDataset(data);
+      emitStats(data.stats);
       const drafts: Record<
         string,
         { mistakeCategory: MistakeCategory; lessonLearned: string }
@@ -144,7 +188,7 @@ export function TrackRecordSection({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [emitStats]);
 
   useEffect(() => {
     void fetchRecords();
@@ -167,6 +211,7 @@ export function TrackRecordSection({
     forceRefresh = false
   ) => {
     setVerifyingId(record.id);
+    setAuthBanner(null);
     try {
       const res = await fetch("/api/track-record", {
         method: "POST",
@@ -183,6 +228,10 @@ export function TrackRecordSection({
         stats?: TrackRecordDataset["stats"];
         error?: string;
       };
+      if (res.status === 401) {
+        handleAuthError(data.error);
+        return;
+      }
       if (!res.ok || !data.record) {
         throw new Error(data.error || `HTTP ${res.status}`);
       }
@@ -197,8 +246,9 @@ export function TrackRecordSection({
             }
           : prev
       );
+      if (data.stats) emitStats(data.stats);
       onNotify?.(
-        `核验完成：${VERDICT_META[data.record.status].label}（截至 ${data.record.verification?.asOfDate ?? "最新"}）`
+        `核验完成：${VERDICT_META[data.record.status].label}（事件窗 ${data.record.verification?.referenceMonth ?? ""} / ${data.record.verification?.asOfDate ?? "最新"}）`
       );
     } catch (err) {
       onNotify?.(
@@ -211,6 +261,7 @@ export function TrackRecordSection({
 
   const handleCreateRecord = async (e: React.FormEvent) => {
     e.preventDefault();
+    setAuthBanner(null);
     if (
       !newTitle.trim() ||
       !newHypothesis.trim() ||
@@ -218,6 +269,15 @@ export function TrackRecordSection({
       !newCriterion.trim()
     ) {
       onNotify?.("请填写完整的标题、核心假设、触发前提与判据");
+      return;
+    }
+    if (
+      newVerifierKind === "fred_us_cpi_dfii10" &&
+      (!newTargetMonth.trim() || !newEventDate.trim())
+    ) {
+      onNotify?.(
+        "FRED 自动核验必须填写锁定的 CPI 月份（YYYY-MM）与对应官方发布日（YYYY-MM-DD）"
+      );
       return;
     }
 
@@ -232,7 +292,7 @@ export function TrackRecordSection({
           premise: newPremise,
           criterion: newCriterion,
           falsificationRule: newFalsification,
-          dueDate: newDueDate || "下一次官方数据发布窗口",
+          dueDate: newDueDate || newEventDate || "下一次官方数据发布窗口",
           verifierKind: newVerifierKind,
           expectedDirection: newExpectedDir,
           targetMonth: newTargetMonth || undefined,
@@ -245,6 +305,10 @@ export function TrackRecordSection({
         stats?: TrackRecordDataset["stats"];
         error?: string;
       };
+      if (res.status === 401) {
+        handleAuthError(data.error);
+        return;
+      }
       if (!res.ok || !data.record) {
         throw new Error(data.error || `HTTP ${res.status}`);
       }
@@ -257,6 +321,7 @@ export function TrackRecordSection({
             }
           : prev
       );
+      if (data.stats) emitStats(data.stats);
       setReflectionDrafts((prev) => ({
         ...prev,
         [data.record!.id]: { mistakeCategory: "", lessonLearned: "" },
@@ -284,6 +349,7 @@ export function TrackRecordSection({
     const draft = reflectionDrafts[id];
     if (!draft) return;
     setSavingReflectionId(id);
+    setAuthBanner(null);
     try {
       const res = await fetch("/api/track-record", {
         method: "PATCH",
@@ -299,6 +365,10 @@ export function TrackRecordSection({
         record?: TrackRecordItem;
         error?: string;
       };
+      if (res.status === 401) {
+        handleAuthError(data.error);
+        return;
+      }
       if (!res.ok || !data.record) {
         throw new Error(data.error || `HTTP ${res.status}`);
       }
@@ -323,18 +393,49 @@ export function TrackRecordSection({
   };
 
   const handleSubmitManualVerify = async (id: string) => {
-    if (!manualDraft.premiseObserved.trim() || !manualDraft.outcomeObserved.trim()) {
-      onNotify?.("请填写前提观测结果与实际走势/读数");
+    setManualError(null);
+    setAuthBanner(null);
+    if (!manualDraft.status) {
+      setManualError("请先主动选择一项核验裁决（不得默认预选）");
       return;
     }
+    if (
+      !manualDraft.premiseObserved.trim() ||
+      !manualDraft.outcomeObserved.trim()
+    ) {
+      setManualError("请填写前提观测事实与实际市场/结果观测");
+      return;
+    }
+    if (
+      manualDraft.status === "confirmed" ||
+      manualDraft.status === "falsified"
+    ) {
+      const hasValidUrl = Boolean(
+        manualDraft.sourceUrl &&
+          /^https?:\/\/\S+/i.test(manualDraft.sourceUrl.trim())
+      );
+      const hasDetailedSummary =
+        manualDraft.verdictExplanation.trim().length >= 8;
+      if (!hasValidUrl && !hasDetailedSummary) {
+        setManualError(
+          "判定为「已证实」或「已证伪」时，必须填写有效的官方原件链接（http/https）或不少于 8 字的核对裁决摘要"
+        );
+        return;
+      }
+    }
+
     setManualSubmitting(true);
     try {
+      const payload: ManualVerificationInput = {
+        ...manualDraft,
+        status: manualDraft.status,
+      };
       const res = await fetch("/api/track-record", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id,
-          manualVerification: manualDraft,
+          manualVerification: payload,
         }),
       });
       const data = (await res.json()) as {
@@ -343,6 +444,10 @@ export function TrackRecordSection({
         stats?: TrackRecordDataset["stats"];
         error?: string;
       };
+      if (res.status === 401) {
+        handleAuthError(data.error);
+        return;
+      }
       if (!res.ok || !data.record) {
         throw new Error(data.error || `HTTP ${res.status}`);
       }
@@ -357,14 +462,13 @@ export function TrackRecordSection({
             }
           : prev
       );
+      if (data.stats) emitStats(data.stats);
       setManualOpenId(null);
       onNotify?.(
         `官方人工核对已入账：${VERDICT_META[data.record.status].label}`
       );
     } catch (err) {
-      onNotify?.(
-        `保存核对失败：${err instanceof Error ? err.message : "请求失败"}`
-      );
+      setManualError(err instanceof Error ? err.message : "保存核对失败");
     } finally {
       setManualSubmitting(false);
     }
@@ -372,13 +476,30 @@ export function TrackRecordSection({
 
   return (
     <div className="mx-auto max-w-[1000px] space-y-8">
+      {/* Read-Only / 401 Auth Prompt Banner */}
+      {authBanner && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-caution/40 bg-caution-wash px-4 py-3 text-[14px] text-caution">
+          <div className="flex items-center gap-2 font-medium">
+            <Lock className="h-4 w-4 shrink-0" />
+            <span>{authBanner}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAuthBanner(null)}
+            className="text-[12px] font-semibold underline underline-offset-4"
+          >
+            知道了
+          </button>
+        </div>
+      )}
+
       {/* Masthead */}
       <header className="border-b border-rule pb-7">
         <div className="flex flex-wrap items-center justify-between gap-3 text-[13px] text-muted">
           <div className="flex items-center gap-2">
             <ClipboardCheck className="h-4 w-4 text-brand" />
             <span className="font-medium text-brand">
-              观点到期自动核验 · 错题与复盘账本
+              观点到期锁窗核验 · 错题与复盘账本
             </span>
           </div>
           <div className="flex items-center gap-3">
@@ -408,7 +529,7 @@ export function TrackRecordSection({
           观点回访与错题账本
         </h1>
         <p className="reading-measure mt-3 text-[16px] leading-[1.78] text-muted">
-          把每日研报的观察清单与你自己的宏观判断提前<strong>原话锁死</strong>，到期用 FRED 官方免费 CSV 或官方发布原件核验，严格区分「已证实 / 已证伪 / 前提未触发 / 证据不足」，彻底杜绝事后诸葛亮。
+          把每日研报的观察清单与你自己的宏观判断提前<strong>原话锁死并绑定精确事件窗</strong>，到期用 FRED 官方免费 CSV 或官方发布原件核验，严格保留历史核验快照，彻底杜绝跨期拼接与事后诸葛亮。
         </p>
 
         {/* Stats Strip */}
@@ -470,7 +591,7 @@ export function TrackRecordSection({
               <span>新建个人锁定判断（提交后原话锁死不可篡改）</span>
             </div>
             <span className="text-[12px] text-muted">
-              支持 FRED 官方自动核验 或 中国 CPI/跨市场人工口径
+              支持 FRED 严格锁窗自动核验 或 中国 CPI/跨市场人工口径
             </span>
           </div>
 
@@ -484,7 +605,7 @@ export function TrackRecordSection({
                 required
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="例如：若美国 11 月 CPI 同比继续放缓，10Y 实际利率 DFII10 是否会回落？"
+                placeholder="例如：若美国 2026-11 CPI 同比放缓，2026-12-10 发布日 DFII10 是否回落？"
                 className="mt-1.5 min-h-[40px] w-full rounded-[6px] border border-control bg-paper px-3 text-[14px] text-ink"
               />
             </div>
@@ -501,7 +622,7 @@ export function TrackRecordSection({
                 className="mt-1.5 min-h-[40px] w-full rounded-[6px] border border-control bg-paper px-3 text-[14px] text-ink"
               >
                 <option value="fred_us_cpi_dfii10">
-                  FRED 官方自动核验（US CPIAUCNS + DFII10）
+                  FRED 锁窗自动核验（US CPIAUCNS + DFII10）
                 </option>
                 <option value="cn_nbs_cpi_manual">
                   中国国家统计局 CPI（官方原件结构化核对）
@@ -520,7 +641,7 @@ export function TrackRecordSection({
                 type="text"
                 value={newDueDate}
                 onChange={(e) => setNewDueDate(e.target.value)}
-                placeholder="例如：2026-12-12 CPI 发布日"
+                placeholder="例如：2026-12-10 CPI 发布日"
                 className="mt-1.5 min-h-[40px] w-full rounded-[6px] border border-control bg-paper px-3 text-[14px] text-ink"
               />
             </div>
@@ -544,26 +665,28 @@ export function TrackRecordSection({
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[12px] font-medium text-muted">
-                      指定 CPI 月份（可选）
+                    <label className="block text-[12px] font-medium text-ink">
+                      目标 CPI 月份（必填）*
                     </label>
                     <input
                       type="text"
+                      required
                       value={newTargetMonth}
                       onChange={(e) => setNewTargetMonth(e.target.value)}
-                      placeholder="YYYY-MM"
+                      placeholder="2026-11"
                       className="font-numeric mt-1.5 min-h-[40px] w-full rounded-[6px] border border-control bg-paper px-3 text-[13px] text-ink"
                     />
                   </div>
                   <div>
-                    <label className="block text-[12px] font-medium text-muted">
-                      指定发布日（可选）
+                    <label className="block text-[12px] font-medium text-ink">
+                      对应发布日（必填）*
                     </label>
                     <input
                       type="text"
+                      required
                       value={newEventDate}
                       onChange={(e) => setNewEventDate(e.target.value)}
-                      placeholder="YYYY-MM-DD"
+                      placeholder="2026-12-10"
                       className="font-numeric mt-1.5 min-h-[40px] w-full rounded-[6px] border border-control bg-paper px-3 text-[13px] text-ink"
                     />
                   </div>
@@ -608,7 +731,7 @@ export function TrackRecordSection({
                 rows={2}
                 value={newCriterion}
                 onChange={(e) => setNewCriterion(e.target.value)}
-                placeholder="例如：当日 DFII10 相对前交易日下行 ≥ 1 bp"
+                placeholder="例如：发布日 DFII10 相对前交易日下行 ≥ 1 bp"
                 className="mt-1.5 w-full rounded-[6px] border border-control bg-paper p-3 text-[14px] text-ink"
               />
             </div>
@@ -732,6 +855,8 @@ export function TrackRecordSection({
               lessonLearned: record.userReflection.lessonLearned ?? "",
             };
             const isManualOpen = manualOpenId === record.id;
+            const historyList = record.verificationHistory ?? [];
+            const showHistory = Boolean(historyOpenMap[record.id]);
 
             return (
               <article
@@ -765,7 +890,7 @@ export function TrackRecordSection({
 
                       <span className="rounded-[4px] bg-inset px-2 py-0.5 text-muted">
                         {record.origin === "builtin_demo"
-                          ? "首课 FRED 实测示范"
+                          ? "首课 FRED 锁窗实测示范"
                           : record.origin === "briefing_watch"
                             ? `研报观察清单 · ${record.editionDate ?? ""}`
                             : "个人原话锁定"}
@@ -804,7 +929,7 @@ export function TrackRecordSection({
                           {isVerifying
                             ? "拉取 FRED 官方 CSV 中..."
                             : record.verification
-                              ? "刷新 FRED 官方核验"
+                              ? "刷新 FRED 锁窗核验"
                               : "一键拉取 FRED 官方核验"}
                         </span>
                       </button>
@@ -813,15 +938,15 @@ export function TrackRecordSection({
                     <button
                       type="button"
                       onClick={() => {
+                        setManualError(null);
                         if (isManualOpen) {
                           setManualOpenId(null);
                         } else {
                           setManualOpenId(record.id);
                           setManualDraft({
+                            // NEVER pre-select "confirmed" for pending items!
                             status:
-                              record.status === "pending"
-                                ? "confirmed"
-                                : record.status,
+                              record.status === "pending" ? "" : record.status,
                             sourceName: record.verifier.dataSourceLabel,
                             sourceUrl:
                               record.verification?.sourceUrls[0] ?? "",
@@ -852,7 +977,7 @@ export function TrackRecordSection({
                   </div>
                 </div>
 
-                {/* Cross-links back to Briefing or Curriculum */}
+                {/* Cross-links back to Briefing or exact Standing Curriculum Chapter */}
                 {(record.briefingId || record.chapterKey) && (
                   <div className="mt-3 flex flex-wrap items-center gap-4 text-[13px]">
                     {record.briefingId && (
@@ -874,10 +999,15 @@ export function TrackRecordSection({
                     {record.chapterKey && (
                       <button
                         type="button"
-                        onClick={() => onJumpToTarget({ tab: "primer" })}
+                        onClick={() =>
+                          onJumpToTarget({
+                            tab: "primer",
+                            anchorId: `chapter:${record.chapterKey}`,
+                          })
+                        }
                         className="inline-flex items-center gap-1 font-medium text-muted hover:text-brand hover:underline underline-offset-4"
                       >
-                        <span>回看配套经济学课程章</span>
+                        <span>回看配套课程章</span>
                         <ArrowRight className="h-3 w-3" />
                       </button>
                     )}
@@ -931,7 +1061,7 @@ export function TrackRecordSection({
                     </dl>
                   </div>
 
-                  {/* Right: Real Observed Verification Result */}
+                  {/* Right: Real Observed Verification Result + Append-Only History */}
                   <div className="rounded-[10px] border border-rule bg-inset p-4.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
                       <span className="font-semibold text-brand uppercase">
@@ -939,7 +1069,7 @@ export function TrackRecordSection({
                       </span>
                       {record.verification && (
                         <span className="font-numeric text-muted">
-                          截至 {record.verification.asOfDate} ·{" "}
+                          事件日 {record.verification.asOfDate} ·{" "}
                           {record.verification.cacheMode === "live"
                             ? "实时拉取"
                             : record.verification.cacheMode === "cache"
@@ -956,15 +1086,15 @@ export function TrackRecordSection({
                         <p>尚未执行实测核验。</p>
                         {isFred ? (
                           <p>
-                            点击右上角「一键拉取 FRED 官方核验」，系统将免 Key 直连圣路易斯联储官方 CSV（
+                            点击右上角「一键拉取 FRED 官方核验」，系统将按锁定事件窗（
                             <code className="font-numeric text-ink">
-                              CPIAUCNS
+                              {record.verifier.targetMonth}
                             </code>{" "}
-                            与{" "}
+                            ↔{" "}
                             <code className="font-numeric text-ink">
-                              DFII10
+                              {record.verifier.eventDate}
                             </code>
-                            ），自动复算 CPI 同比、基数效应拆解与 10Y 实际利率变动方向。
+                            ）免 Key 直连 FRED 官方 CSV 自动复算并保留核验快照。
                           </p>
                         ) : (
                           <p>
@@ -1048,6 +1178,58 @@ export function TrackRecordSection({
                             </div>
                           )}
                         </div>
+
+                        {/* Append-Only Verification History */}
+                        {historyList.length > 1 && (
+                          <div className="border-t border-rule pt-2.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setHistoryOpenMap((prev) => ({
+                                  ...prev,
+                                  [record.id]: !prev[record.id],
+                                }))
+                              }
+                              className="inline-flex items-center gap-1.5 text-[12px] font-medium text-brand hover:underline underline-offset-4"
+                            >
+                              <History className="h-3.5 w-3.5" />
+                              <span>
+                                历史核验快照（共 {historyList.length} 次，只追加不覆盖）
+                              </span>
+                              {showHistory ? (
+                                <ChevronUp className="h-3.5 w-3.5" />
+                              ) : (
+                                <ChevronDown className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                            {showHistory && (
+                              <div className="mt-2 space-y-2">
+                                {[...historyList]
+                                  .reverse()
+                                  .map((snap, sIdx) => (
+                                    <div
+                                      key={`${snap.verifiedAt}-${sIdx}`}
+                                      className="rounded-[6px] border border-rule bg-paper px-3 py-2 text-[12px]"
+                                    >
+                                      <div className="font-numeric flex justify-between text-muted">
+                                        <span>
+                                          #{historyList.length - sIdx} ·{" "}
+                                          {snap.verifiedAt.slice(0, 19).replace("T", " ")}
+                                        </span>
+                                        <span>{snap.cacheMode}</span>
+                                      </div>
+                                      <div className="mt-1 text-ink">
+                                        {snap.outcomeObserved}
+                                      </div>
+                                      <div className="mt-0.5 text-muted">
+                                        {snap.revisionNote}
+                                      </div>
+                                    </div>
+                                  ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1059,21 +1241,29 @@ export function TrackRecordSection({
                     <div className="text-[13px] font-semibold text-brand">
                       录入官方实测核对（适用中国国家统计局 CPI 或跨市场复核）
                     </div>
+                    {manualError && (
+                      <div className="rounded-[6px] bg-danger-wash px-3 py-2 text-[13px] font-medium text-danger">
+                        {manualError}
+                      </div>
+                    )}
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                       <div>
-                        <label className="block text-[12px] text-muted">
-                          核验裁决 *
+                        <label className="block text-[12px] font-medium text-ink">
+                          核验裁决（必选）*
                         </label>
                         <select
                           value={manualDraft.status}
                           onChange={(e) =>
                             setManualDraft((p) => ({
                               ...p,
-                              status: e.target.value as TrackRecordVerdict,
+                              status: e.target.value as
+                                | ""
+                                | TrackRecordVerdict,
                             }))
                           }
                           className="mt-1 min-h-[38px] w-full rounded-[6px] border border-control bg-surface px-2.5 text-[13px] text-ink"
                         >
+                          <option value="">-- 请主动选择裁决 --</option>
                           <option value="confirmed">已证实</option>
                           <option value="falsified">已证伪</option>
                           <option value="premise_untriggered">前提未触发</option>
@@ -1145,8 +1335,8 @@ export function TrackRecordSection({
                         />
                       </div>
                       <div>
-                        <label className="block text-[12px] text-muted">
-                          官方原件链接（可选）
+                        <label className="block text-[12px] text-ink">
+                          官方原件链接（选证实/证伪时与摘要二选一必填）
                         </label>
                         <input
                           type="url"
@@ -1162,7 +1352,7 @@ export function TrackRecordSection({
                         />
                       </div>
                       <div className="sm:col-span-3">
-                        <label className="block text-[12px] text-muted">
+                        <label className="block text-[12px] text-ink">
                           前提观测事实 *
                         </label>
                         <input
@@ -1179,7 +1369,7 @@ export function TrackRecordSection({
                         />
                       </div>
                       <div className="sm:col-span-3">
-                        <label className="block text-[12px] text-muted">
+                        <label className="block text-[12px] text-ink">
                           市场/结果实测观测 *
                         </label>
                         <input
@@ -1196,8 +1386,8 @@ export function TrackRecordSection({
                         />
                       </div>
                       <div className="sm:col-span-3">
-                        <label className="block text-[12px] text-muted">
-                          裁决理由与口径备注
+                        <label className="block text-[12px] text-ink">
+                          裁决理由与口径摘要（至少 8 字或填上方官方原件链接）
                         </label>
                         <input
                           type="text"
@@ -1241,7 +1431,10 @@ export function TrackRecordSection({
                     </span>
                     {record.userReflection.updatedAt && (
                       <span className="font-numeric text-muted">
-                        上次更新 {record.userReflection.updatedAt.slice(0, 16).replace("T", " ")}
+                        上次更新{" "}
+                        {record.userReflection.updatedAt
+                          .slice(0, 16)
+                          .replace("T", " ")}
                       </span>
                     )}
                   </div>

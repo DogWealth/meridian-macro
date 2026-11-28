@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  isPersonalWriteAuthorized,
+  UNAUTHORIZED_WRITE_MESSAGE,
+} from "@/lib/personal-auth";
+import {
   createUserTrackRecord,
+  deleteTrackRecord,
   listTrackRecords,
   patchTrackRecord,
   runRecordVerification,
@@ -10,6 +15,26 @@ import {
 import type { ManualVerificationInput } from "@/lib/macro-verifier";
 
 export const dynamic = "force-dynamic";
+
+function validateManualVerificationPayload(
+  input: ManualVerificationInput
+): string | null {
+  if (!input.premiseObserved?.trim() || !input.outcomeObserved?.trim()) {
+    return "人工核对必须填写前提观测事实与实际结果观测";
+  }
+  if (input.status === "confirmed" || input.status === "falsified") {
+    const hasValidUrl = Boolean(
+      input.sourceUrl && /^https?:\/\/\S+/i.test(input.sourceUrl.trim())
+    );
+    const hasDetailedSummary = Boolean(
+      input.verdictExplanation && input.verdictExplanation.trim().length >= 8
+    );
+    if (!hasValidUrl && !hasDetailedSummary) {
+      return "选择「已证实」或「已证伪」时，必须填写有效的官方原件链接（http/https）或不少于 8 字的核对裁决摘要";
+    }
+  }
+  return null;
+}
 
 export async function GET() {
   try {
@@ -29,6 +54,13 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  if (!isPersonalWriteAuthorized(request)) {
+    return NextResponse.json(
+      { error: UNAUTHORIZED_WRITE_MESSAGE },
+      { status: 401 }
+    );
+  }
+
   try {
     const body = (await request.json()) as Record<string, unknown>;
 
@@ -37,6 +69,17 @@ export async function POST(request: NextRequest) {
       if (!id) {
         return NextResponse.json({ error: "缺少待核验条目 id" }, { status: 400 });
       }
+      const manualInput =
+        body.manualInput && typeof body.manualInput === "object"
+          ? (body.manualInput as ManualVerificationInput)
+          : undefined;
+      if (manualInput) {
+        const errMsg = validateManualVerificationPayload(manualInput);
+        if (errMsg) {
+          return NextResponse.json({ error: errMsg }, { status: 400 });
+        }
+      }
+
       const record = await runRecordVerification({
         id,
         forceRefresh: Boolean(body.forceRefresh),
@@ -44,10 +87,7 @@ export async function POST(request: NextRequest) {
           typeof body.targetMonth === "string" ? body.targetMonth : undefined,
         eventDate:
           typeof body.eventDate === "string" ? body.eventDate : undefined,
-        manualInput:
-          body.manualInput && typeof body.manualInput === "object"
-            ? (body.manualInput as ManualVerificationInput)
-            : undefined,
+        manualInput,
       });
 
       if (!record) {
@@ -110,20 +150,42 @@ export async function POST(request: NextRequest) {
       { ok: true, record: created, stats: dataset.stats },
       { status: 201 }
     );
-  } catch {
+  } catch (err) {
     return NextResponse.json(
-      { error: "请求体必须是合法 JSON" },
+      {
+        error:
+          err instanceof Error ? err.message : "请求体必须是合法 JSON",
+      },
       { status: 400 }
     );
   }
 }
 
 export async function PATCH(request: NextRequest) {
+  if (!isPersonalWriteAuthorized(request)) {
+    return NextResponse.json(
+      { error: UNAUTHORIZED_WRITE_MESSAGE },
+      { status: 401 }
+    );
+  }
+
   try {
     const body = (await request.json()) as Record<string, unknown>;
     const id = typeof body?.id === "string" ? body.id.trim() : "";
     if (!id) {
       return NextResponse.json({ error: "缺少条目 id" }, { status: 400 });
+    }
+
+    const manualVerification =
+      body.manualVerification && typeof body.manualVerification === "object"
+        ? (body.manualVerification as ManualVerificationInput)
+        : undefined;
+
+    if (manualVerification) {
+      const errMsg = validateManualVerificationPayload(manualVerification);
+      if (errMsg) {
+        return NextResponse.json({ error: errMsg }, { status: 400 });
+      }
     }
 
     const updated = await patchTrackRecord({
@@ -134,10 +196,7 @@ export async function PATCH(request: NextRequest) {
           : undefined,
       lessonLearned:
         typeof body.lessonLearned === "string" ? body.lessonLearned : undefined,
-      manualVerification:
-        body.manualVerification && typeof body.manualVerification === "object"
-          ? (body.manualVerification as ManualVerificationInput)
-          : undefined,
+      manualVerification,
     });
 
     if (!updated) {
@@ -146,10 +205,46 @@ export async function PATCH(request: NextRequest) {
 
     const dataset = await listTrackRecords();
     return NextResponse.json({ ok: true, record: updated, stats: dataset.stats });
-  } catch {
+  } catch (err) {
     return NextResponse.json(
-      { error: "请求体必须是合法 JSON" },
+      {
+        error:
+          err instanceof Error ? err.message : "请求体必须是合法 JSON",
+      },
       { status: 400 }
     );
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  if (!isPersonalWriteAuthorized(request)) {
+    return NextResponse.json(
+      { error: UNAUTHORIZED_WRITE_MESSAGE },
+      { status: 401 }
+    );
+  }
+
+  try {
+    let id = new URL(request.url).searchParams.get("id")?.trim() || "";
+    if (!id) {
+      const body = (await request.json().catch(() => ({}))) as { id?: string };
+      id = typeof body.id === "string" ? body.id.trim() : "";
+    }
+    if (!id) {
+      return NextResponse.json({ error: "缺少待删除条目 id" }, { status: 400 });
+    }
+
+    const deleted = await deleteTrackRecord(id);
+    if (!deleted) {
+      return NextResponse.json(
+        { error: "未找到对应条目或示范条目不可删除" },
+        { status: 404 }
+      );
+    }
+
+    const dataset = await listTrackRecords();
+    return NextResponse.json({ ok: true, stats: dataset.stats });
+  } catch {
+    return NextResponse.json({ error: "删除失败" }, { status: 400 });
   }
 }
