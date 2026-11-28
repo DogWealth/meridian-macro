@@ -318,8 +318,9 @@ function buildQuarterlySeries(
 function getLatestInstantValue(
   gaap: Record<string, { units?: Record<string, RawFactItem[]> }>,
   tagNames: string[]
-): { end: string; val: number } | null {
-  let best: { end: string; filed: string; val: number } | null = null;
+): { end: string; val: number; tag: string } | null {
+  let best: { end: string; filed: string; val: number; tag: string } | null =
+    null;
   for (const tag of tagNames) {
     const arr = gaap[tag]?.units?.USD;
     if (!Array.isArray(arr)) continue;
@@ -337,11 +338,16 @@ function getLatestInstantValue(
         item.end > best.end ||
         (item.end === best.end && (item.filed || "") > best.filed)
       ) {
-        best = { end: item.end, filed: item.filed || "", val: item.val };
+        best = {
+          end: item.end,
+          filed: item.filed || "",
+          val: item.val,
+          tag,
+        };
       }
     }
   }
-  return best ? { end: best.end, val: best.val } : null;
+  return best ? { end: best.end, val: best.val, tag: best.tag } : null;
 }
 
 export interface LiveSecCompanySnapshot {
@@ -350,6 +356,8 @@ export interface LiveSecCompanySnapshot {
   secUrl: string;
   quarters: EarningsQuarterMetric[];
   balanceSheet: EarningsBalanceHighlight;
+  cashTag?: string | null;
+  debtTag?: string | null;
   fetchedAt: string;
 }
 
@@ -519,10 +527,19 @@ export async function fetchSecCompanySnapshot(
       .filter((q) => q.revenue !== null || q.netIncome !== null)
       .slice(-6);
 
-    const cash = getLatestInstantValue(gaap, [
+    // Prefer pure CashAndCashEquivalentsAtCarryingValue when equally recent so callers
+    // know cleanly whether short-term investments are already bundled or separate.
+    const pureCash = getLatestInstantValue(gaap, [
       "CashAndCashEquivalentsAtCarryingValue",
+    ]);
+    const combinedCash = getLatestInstantValue(gaap, [
       "CashCashEquivalentsAndShortTermInvestments",
     ]);
+    const cash =
+      pureCash && (!combinedCash || pureCash.end >= combinedCash.end)
+        ? pureCash
+        : combinedCash;
+
     const debt = getLatestInstantValue(gaap, [
       "LongTermDebtNoncurrent",
       "LongTermDebt",
@@ -554,6 +571,8 @@ export async function fetchSecCompanySnapshot(
         inventory: inv?.val ?? null,
         stockholdersEquity: eq?.val ?? null,
       },
+      cashTag: cash?.tag ?? null,
+      debtTag: debt?.tag ?? null,
       fetchedAt: new Date().toISOString(),
     };
   } catch {
