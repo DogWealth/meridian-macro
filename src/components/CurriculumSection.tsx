@@ -56,6 +56,25 @@ export function CurriculumSection({
   const [selectedChapterKey, setSelectedChapterKey] = useState<string>(
     "inflation-slowdown-real-rates"
   );
+  const [userPickedChapter, setUserPickedChapter] = useState(false);
+
+  // Identify current/latest briefing and its companion primer chapterKey
+  const referenceBriefing = useMemo(() => {
+    if (briefings.length === 0) return null;
+    if (selectedBriefingId) {
+      const found = briefings.find((b) => b.id === selectedBriefingId);
+      if (found) return found;
+    }
+    return briefings[0] ?? null;
+  }, [briefings, selectedBriefingId]);
+
+  const isLatestBriefing =
+    Boolean(referenceBriefing) && referenceBriefing?.id === briefings[0]?.id;
+  const referenceChapterKey =
+    referenceBriefing?.primerChapter?.chapterKey ?? null;
+  const companionBadgeLabel = isLatestBriefing
+    ? "今日研报配套"
+    : "当前研报配套";
 
   // Interactive transfer question state keyed by chapterKey
   const [transferDrafts, setTransferDrafts] = useState<Record<string, string>>(
@@ -123,9 +142,26 @@ export function CurriculumSection({
 
   const visibleChapters = useMemo(() => {
     if (!dataset) return [];
-    if (selectedModuleId === "all") return dataset.chapters;
-    return dataset.chapters.filter((c) => c.moduleId === selectedModuleId);
-  }, [dataset, selectedModuleId]);
+    const base =
+      selectedModuleId === "all"
+        ? [...dataset.chapters]
+        : dataset.chapters.filter((c) => c.moduleId === selectedModuleId);
+
+    if (!referenceChapterKey) return base;
+    return base.sort((a, b) => {
+      const aMatch = a.chapterKey === referenceChapterKey ? 0 : 1;
+      const bMatch = b.chapterKey === referenceChapterKey ? 0 : 1;
+      return aMatch - bMatch;
+    });
+  }, [dataset, selectedModuleId, referenceChapterKey]);
+
+  // Default-select the companion chapter of today's/current briefing until user clicks another
+  useEffect(() => {
+    if (userPickedChapter || !dataset || !referenceChapterKey) return;
+    if (dataset.chapters.some((c) => c.chapterKey === referenceChapterKey)) {
+      setSelectedChapterKey(referenceChapterKey);
+    }
+  }, [dataset, referenceChapterKey, userPickedChapter]);
 
   const activeChapter = useMemo(() => {
     if (!dataset || dataset.chapters.length === 0) return null;
@@ -135,6 +171,34 @@ export function CurriculumSection({
       dataset.chapters[0]
     );
   }, [dataset, selectedChapterKey, visibleChapters]);
+
+  const activeChapterMatchedEdition = useMemo(() => {
+    if (!activeChapter) return null;
+    if (
+      referenceBriefing &&
+      (activeChapter.chapterKey === referenceChapterKey ||
+        activeChapter.attachedCases.some(
+          (c) => c.briefingId === referenceBriefing.id
+        ))
+    ) {
+      return {
+        briefingId: referenceBriefing.id,
+        editionDate: referenceBriefing.editionDate,
+        headline: referenceBriefing.headline,
+        isCurrentReference: true,
+      };
+    }
+    const latestAttached = activeChapter.attachedCases[0];
+    if (latestAttached) {
+      return {
+        briefingId: latestAttached.briefingId,
+        editionDate: latestAttached.editionDate,
+        headline: latestAttached.headline,
+        isCurrentReference: false,
+      };
+    }
+    return null;
+  }, [activeChapter, referenceBriefing, referenceChapterKey]);
 
   const resolvePrerequisiteLabel = (key: string) => {
     const mod = moduleMap.get(key);
@@ -294,6 +358,7 @@ export function CurriculumSection({
                         onClick={() => {
                           setSelectedModuleId(selected ? "all" : mod.id);
                           if (modChapters.length > 0) {
+                            setUserPickedChapter(true);
                             setSelectedChapterKey(modChapters[0].chapterKey);
                           }
                         }}
@@ -358,18 +423,38 @@ export function CurriculumSection({
                       {visibleChapters.map((ch) => {
                         const isActive =
                           activeChapter?.chapterKey === ch.chapterKey;
+                        const isCompanion =
+                          Boolean(referenceChapterKey) &&
+                          ch.chapterKey === referenceChapterKey;
                         const mod = moduleMap.get(ch.moduleId);
                         return (
                           <button
                             key={ch.chapterKey}
                             type="button"
-                            onClick={() => setSelectedChapterKey(ch.chapterKey)}
+                            onClick={() => {
+                              setUserPickedChapter(true);
+                              setSelectedChapterKey(ch.chapterKey);
+                            }}
                             className={`w-full rounded-[8px] border p-3.5 text-left transition ${
                               isActive
                                 ? "border-brand bg-surface ring-1 ring-brand/40"
-                                : "border-rule bg-surface/60 hover:border-brand/50"
+                                : isCompanion
+                                  ? "border-brand/50 border-l-4 border-l-brand bg-brand-wash/35 hover:border-brand"
+                                  : "border-rule bg-surface/60 hover:border-brand/50"
                             }`}
                           >
+                            {isCompanion && (
+                              <div className="mb-1.5 flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center rounded-[4px] bg-brand px-2 py-0.5 text-[11px] font-semibold text-on-brand">
+                                  {companionBadgeLabel}
+                                </span>
+                                {referenceBriefing && (
+                                  <span className="font-numeric text-[11px] text-brand">
+                                    {referenceBriefing.editionDate}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                             <div className="flex items-center justify-between gap-2 text-[11px]">
                               <span className="font-numeric font-semibold text-brand">
                                 {ch.chapterNumber} · {mod?.code ?? ""}
@@ -394,6 +479,12 @@ export function CurriculumSection({
                                 </>
                               )}
                             </div>
+                            {ch.attachedCases.length === 0 &&
+                              ch.source === "builtin" && (
+                                <div className="mt-1.5 text-[11px] leading-[1.45] text-muted/90">
+                                  常设基础骨架 · 后续 09:00 研报命中同主题将自动挂载真实案例
+                                </div>
+                              )}
                           </button>
                         );
                       })}
@@ -434,6 +525,71 @@ export function CurriculumSection({
                       <p className="reading-measure mt-2.5 text-[16px] leading-[1.75] text-muted">
                         {activeChapter.subtitle}
                       </p>
+
+                      {/* Direct Companion Briefing Action Strip */}
+                      {activeChapterMatchedEdition ? (
+                        <div className="mt-4 flex flex-col gap-3 rounded-[10px] border border-brand/40 bg-brand-wash/45 p-4 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                              <span className="rounded-[4px] bg-brand px-2 py-0.5 font-semibold text-on-brand">
+                                {activeChapterMatchedEdition.isCurrentReference
+                                  ? companionBadgeLabel
+                                  : `关联 ${activeChapterMatchedEdition.editionDate} 期研报`}
+                              </span>
+                              <span className="font-numeric text-muted">
+                                {activeChapterMatchedEdition.editionDate}
+                              </span>
+                            </div>
+                            <div className="mt-1 truncate text-[14px] font-medium text-ink">
+                              {activeChapterMatchedEdition.headline}
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onJumpToTarget({
+                                  tab: "briefing",
+                                  briefingId:
+                                    activeChapterMatchedEdition.briefingId,
+                                })
+                              }
+                              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[6px] bg-brand px-3.5 text-[13px] font-medium text-on-brand transition hover:bg-brand-hover"
+                            >
+                              <span>
+                                {activeChapterMatchedEdition.isCurrentReference &&
+                                isLatestBriefing
+                                  ? "查看今日研报正文"
+                                  : "查看对应研报正文"}
+                              </span>
+                              <ArrowRight className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSelectBriefingId?.(
+                                  activeChapterMatchedEdition.briefingId
+                                );
+                                setSubView("primer");
+                              }}
+                              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[6px] border border-brand/50 bg-surface px-3 text-[13px] font-medium text-brand transition hover:bg-brand-wash"
+                            >
+                              <BookOpen className="h-3.5 w-3.5" />
+                              <span>切换本期逐段锚点导读</span>
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        activeChapter.source === "builtin" && (
+                          <div className="mt-4 rounded-[8px] border border-rule bg-inset/70 px-4 py-2.5 text-[13px] text-muted">
+                            常设基础骨架 · 后续 09:00 研报命中同主题（
+                            <code className="font-numeric text-ink">
+                              {activeChapter.chapterKey}
+                            </code>
+                            ）将自动挂载真实案例
+                          </div>
+                        )
+                      )}
 
                       {/* Opening Puzzle + Core Thesis */}
                       <div className="mt-5 space-y-4 rounded-[10px] border-t-2 border-brand bg-inset p-5">
