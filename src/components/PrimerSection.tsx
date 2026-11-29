@@ -25,6 +25,7 @@ import type {
   PrimerTopicId,
 } from "@/lib/types";
 import { RichEditorialText } from "./RichEditorialText";
+import { FormulaMath } from "./FormulaMath";
 
 export interface CrossNavigationTarget {
   tab: NavTab;
@@ -694,15 +695,13 @@ export function PrimerSection({
                           <div className="text-[12px] font-semibold tracking-wide text-brand uppercase">
                             核心恒等式 · {sec.formulaBlock.title}
                           </div>
-                          <div className="font-editorial mt-3 border-y border-rule py-3.5 text-center text-[18px] font-semibold text-ink sm:text-[20px]">
-                            {sec.formulaBlock.formula}
-                          </div>
+                          <FormulaMath formula={sec.formulaBlock.formula} displayMode className="mt-3 border-y border-rule" />
                           {sec.formulaBlock.variableNotes.length > 0 && (
                             <dl className="mt-4 grid grid-cols-1 gap-2.5 text-[14px] leading-[1.65] sm:grid-cols-2">
                               {sec.formulaBlock.variableNotes.map((v, vi) => (
                                 <div key={vi} className="rounded-[6px] bg-inset px-3 py-2">
-                                  <dt className="font-semibold text-brand">
-                                    {v.symbol}
+                                  <dt className="overflow-x-auto text-ink">
+                                    <FormulaMath formula={v.symbol} displayMode={false} />
                                   </dt>
                                   <dd className="mt-0.5 text-ink">
                                     {v.meaning}

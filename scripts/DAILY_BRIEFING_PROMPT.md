@@ -38,6 +38,7 @@
     - `bop-fx-carry-transmission`（`M5.1` · 国际收支与汇率传导：经常账户+资本金融账户恒等式、利差与出口商结汇意愿、跨境套息平仓）
     - `valuation-discount-vs-cashflow`（`M6.1` · 资产估值与周期错配：贴现率与现金流久期、股债相关性切换与风格轮动）
   - 新主题再新编章节（`reuseMode: "original"`），标准结构含 `title`、`subtitle`、`puzzleLead`、`learningGoals`（2~3 条）、**3 个连贯小节 `sections`**（至少 1 个 `formulaBlock` + 1 个标明“课堂假设算例”的 `workedExample` 或 `comparisonTable`）、`caseStudy`、`advancedBox`、**2 道 `readingQuestions`**（`targetAnchor` 指向 `"debate"` 或 `"watch"`）与 **3~6 个 `terms`**。
+  - `formulaBlock.formula` 和 `variableNotes[].symbol` 使用标准 LaTeX 数学语法，如 `r_{\mathrm{real}} \approx i_{\mathrm{nom}} - \pi_{\mathrm{be}}`、`\frac{...}{...}`，用 `\text{...}` 包裹中文标签。将命令写入 JSON 时转义反斜杠，避免 `r_real` 或 `π _be` 这类裸下标。
 - **盘面技析初稿**：原样拷贝 `facts` 中的真实 `candles` 与 `indicators`，撰写四大流派与 `technicalSpotlight` 初稿。
 
 ### 2.2 开箱合稿 + 教材算术快审

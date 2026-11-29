@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertTriangle,
   ArrowRight,
@@ -17,14 +18,23 @@ import {
   RefreshCw,
   ShieldAlert,
   Sparkles,
+  X,
 } from "lucide-react";
-import type { DailyBriefing } from "@/lib/types";
+import { ECONOMICS_GLOSSARY } from "@/lib/economics-glossary";
+import type {
+  BriefingEvidence,
+  DailyBriefing,
+  PrimerInlineTerm,
+  PrimerSectionBlock,
+} from "@/lib/types";
 import type {
   CurriculumDataset,
   CurriculumModuleId,
   StandingCurriculumChapter,
 } from "@/lib/curriculum-store";
 import type { SpacedReviewRecord } from "@/lib/personal-learning-sync";
+import { FormulaMath } from "./FormulaMath";
+import { RichEditorialText } from "./RichEditorialText";
 import { usePersonalStorage } from "./usePersonalStorage";
 import { PrimerSection, type CrossNavigationTarget } from "./PrimerSection";
 
@@ -42,6 +52,107 @@ export interface CurriculumSectionProps {
 
 const EMPTY_DRAFTS: Record<string, string> = {};
 const EMPTY_REVIEWS: Record<string, SpacedReviewRecord> = {};
+const EMPTY_EVIDENCE = new Map<string, BriefingEvidence>();
+
+function useReaderStorage<T>(key: string, fallback: T, isValid: (value: unknown) => value is T) {
+  const [value, setValue] = useState(fallback);
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(key);
+      if (stored === null) return;
+      const parsed: unknown = JSON.parse(stored);
+      if (isValid(parsed)) setValue(parsed);
+    } catch {
+      // Storage may be unavailable or contain invalid JSON.
+    }
+  }, [key, isValid]);
+
+  const save = (next: T) => {
+    setValue(next);
+    try {
+      window.localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      // Keep the reader usable when storage is unavailable.
+    }
+  };
+
+  return [value, save] as const;
+}
+
+function isTermMastery(value: unknown): value is Record<string, boolean> {
+  return typeof value === "object" && value !== null && !Array.isArray(value) &&
+    Object.values(value).every((mastered) => typeof mastered === "boolean");
+}
+
+function isStuckSectionList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((key) => typeof key === "string");
+}
+
+function readerSectionId(chapterKey: string, sectionId: string) {
+  return `curriculum-section:${chapterKey}::${sectionId}`;
+}
+
+function SectionHelp({
+  chapterTitle,
+  section,
+  isStuck,
+  onToggleStuck,
+}: {
+  chapterTitle: string;
+  section: PrimerSectionBlock;
+  isStuck: boolean;
+  onToggleStuck: () => void;
+}) {
+  const [copyFeedback, setCopyFeedback] = useState<{ message: string; copied: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!copyFeedback) return;
+    const timeout = window.setTimeout(() => setCopyFeedback(null), 2000);
+    return () => window.clearTimeout(timeout);
+  }, [copyFeedback]);
+
+  const copyPrompt = async () => {
+    const prompt = [
+      "我是经济学初学者，下面这一节读起来有点绕。请你用平实、好懂的语言一步步带我拆解：先用大白话讲清里面的关键术语，再用一个具体的生活例子串起因果关系；如果附带了公式，也请逐个说明符号的含义，并用一组简单数字演算一次。",
+      `章节：${chapterTitle}\n小节：${section.title}`,
+      section.paragraphs.join("\n\n"),
+    ];
+    if (section.formulaBlock) prompt.push(`公式：${section.formulaBlock.formula}`);
+
+    try {
+      await navigator.clipboard.writeText(prompt.join("\n\n"));
+      setCopyFeedback({ message: "已复制，可直接去问 AI", copied: true });
+    } catch {
+      setCopyFeedback({ message: "复制失败，请重试", copied: false });
+    }
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-rule pt-2 text-[12px]">
+      <span className="text-muted">这一节有点绕？</span>
+      <button
+        type="button"
+        onClick={onToggleStuck}
+        className={`min-h-8 rounded-[5px] px-2 font-medium transition ${
+          isStuck ? "bg-caution-wash text-caution hover:underline" : "text-muted hover:bg-inset hover:text-ink"
+        }`}
+      >
+        {isStuck ? "已记为难点" : "标为难点"}
+      </button>
+      <button
+        type="button"
+        onClick={() => void copyPrompt()}
+        className="min-h-8 rounded-[5px] px-2 font-medium text-brand transition hover:bg-brand-wash"
+      >
+        复制本节去问 AI
+      </button>
+      <span role="status" className={copyFeedback?.copied ? "text-brand" : "text-caution"}>
+        {copyFeedback?.message}
+      </span>
+    </div>
+  );
+}
 
 export function CurriculumSection({
   briefings,
@@ -64,12 +175,20 @@ export function CurriculumSection({
   const [selectedModuleId, setSelectedModuleId] = useState<
     CurriculumModuleId | "all"
   >("all");
-  const [selectedChapterKey, setSelectedChapterKey] = useState<string>(() =>
+  const [selectedChapterKey, setSelectedChapterKey] = useState<string | null>(() =>
     isChapterDeepLink && highlightAnchorId
-      ? highlightAnchorId.slice(highlightAnchorId.indexOf(":") + 1)
-      : "inflation-slowdown-real-rates"
+      ? highlightAnchorId.slice(highlightAnchorId.indexOf(":") + 1).trim()
+      : null
   );
-  const [userPickedChapter, setUserPickedChapter] = useState(isChapterDeepLink);
+  const [selectedTerm, setSelectedTerm] = useState<PrimerInlineTerm | null>(null);
+  const termCardRef = useRef<HTMLElement>(null);
+  const termTriggerRef = useRef<HTMLElement>(null);
+  const [termMastery, setTermMastery] = useReaderStorage<Record<string, boolean>>(
+    "dailydesk:term-mastery:v1", {}, isTermMastery
+  );
+  const [stuckSections, setStuckSections] = useReaderStorage<string[]>(
+    "dailydesk:stuck-sections:v1", [], isStuckSectionList
+  );
 
   const [transferDrafts, setTransferDrafts] =
     usePersonalStorage("transferDrafts", EMPTY_DRAFTS);
@@ -167,7 +286,6 @@ export function CurriculumSection({
     setSubView("spine");
     setSelectedModuleId("all");
     setSelectedChapterKey(chapterKey);
-    setUserPickedChapter(true);
     setDelayedOpenMap((prev) => ({ ...prev, [chapterKey]: true }));
     window.setTimeout(() => {
       const el = document.getElementById("review:" + chapterKey);
@@ -187,7 +305,6 @@ export function CurriculumSection({
         setSubView("spine");
         setSelectedModuleId("all");
         setSelectedChapterKey(targetKey);
-        setUserPickedChapter(true);
         if (openReview) setDelayedOpenMap((prev) => ({ ...prev, [targetKey]: true }));
       }
       return;
@@ -221,13 +338,6 @@ export function CurriculumSection({
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as CurriculumDataset;
       setDataset(data);
-      if (data.chapters.length > 0) {
-        setSelectedChapterKey((prev) =>
-          data.chapters.some((c) => c.chapterKey === prev)
-            ? prev
-            : data.chapters[0].chapterKey
-        );
-      }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "暂未加载到经济学体系课"
@@ -274,22 +384,59 @@ export function CurriculumSection({
     });
   }, [dataset, selectedModuleId, referenceChapterKey]);
 
-  // Default-select the companion chapter of today's/current briefing until user clicks another
-  useEffect(() => {
-    if (userPickedChapter || !dataset || !referenceChapterKey) return;
-    if (dataset.chapters.some((c) => c.chapterKey === referenceChapterKey)) {
-      setSelectedChapterKey(referenceChapterKey);
-    }
-  }, [dataset, referenceChapterKey, userPickedChapter]);
-
   const activeChapter = useMemo(() => {
-    if (!dataset || dataset.chapters.length === 0) return null;
+    if (!dataset) return null;
+    const publishedChapters = dataset.chapters.filter((c) => c.status === "published");
     return (
       dataset.chapters.find((c) => c.chapterKey === selectedChapterKey) ??
-      visibleChapters[0] ??
-      dataset.chapters[0]
+      publishedChapters.find((c) => c.chapterKey === "financial-basics-five-pillars") ??
+      publishedChapters[0] ??
+      null
     );
-  }, [dataset, selectedChapterKey, visibleChapters]);
+  }, [dataset, selectedChapterKey]);
+
+  const chapterTerms = activeChapter?.terms;
+  const mergedTerms = useMemo<PrimerInlineTerm[]>(() => {
+    const byTerm = new Map<string, PrimerInlineTerm>();
+    for (const term of [...(chapterTerms ?? []), ...ECONOMICS_GLOSSARY]) {
+      if (!byTerm.has(term.term)) byTerm.set(term.term, term);
+    }
+    return [...byTerm.values()];
+  }, [chapterTerms]);
+
+  useEffect(() => {
+    setSelectedTerm(null);
+  }, [activeChapter?.chapterKey, subView]);
+
+  useEffect(() => {
+    if (selectedTerm) termCardRef.current?.focus({ preventScroll: true });
+  }, [selectedTerm]);
+
+  const openTermCard = (term: PrimerInlineTerm) => {
+    const trigger = document.activeElement;
+    termTriggerRef.current = trigger instanceof HTMLElement ? trigger : null;
+    setSelectedTerm(term);
+    if (selectedTerm === term) termCardRef.current?.focus({ preventScroll: true });
+  };
+
+  const closeTermCard = () => {
+    setSelectedTerm(null);
+    termTriggerRef.current?.focus({ preventScroll: true });
+  };
+
+  const termTextProps = { evidenceMap: EMPTY_EVIDENCE, terms: mergedTerms, onSelectTerm: openTermCard };
+  const selectedTermMastered = selectedTerm !== null && termMastery[selectedTerm.term] === true;
+  const stuckChapterSections = activeChapter?.sections.filter((sec) =>
+    stuckSections.includes(`${activeChapter.chapterKey}::${sec.id}`)
+  ) ?? [];
+
+  const toggleStuckSection = (chapterKey: string, sectionId: string) => {
+    const key = `${chapterKey}::${sectionId}`;
+    setStuckSections(stuckSections.includes(key)
+      ? stuckSections.filter((item) => item !== key)
+      : [...stuckSections, key]
+    );
+  };
 
   const activeChapterMatchedEdition = useMemo(() => {
     if (!activeChapter) return null;
@@ -552,7 +699,6 @@ export function CurriculumSection({
                         onClick={() => {
                           setSelectedModuleId(selected ? "all" : mod.id);
                           if (modChapters.length > 0) {
-                            setUserPickedChapter(true);
                             setSelectedChapterKey(modChapters[0].chapterKey);
                           }
                         }}
@@ -625,10 +771,7 @@ export function CurriculumSection({
                           <button
                             key={ch.chapterKey}
                             type="button"
-                            onClick={() => {
-                              setUserPickedChapter(true);
-                              setSelectedChapterKey(ch.chapterKey);
-                            }}
+                            onClick={() => setSelectedChapterKey(ch.chapterKey)}
                             className={`w-full rounded-[8px] border p-3.5 text-left transition ${
                               isActive
                                 ? "border-brand bg-surface ring-1 ring-brand/40"
@@ -726,6 +869,31 @@ export function CurriculumSection({
                       <p className="reading-measure mt-2.5 text-[16px] leading-[1.75] text-muted">
                         {activeChapter.subtitle}
                       </p>
+                      {stuckChapterSections.length > 0 && (
+                        <details className="group mt-3" key={activeChapter.chapterKey}>
+                          <summary className="inline-flex min-h-8 w-fit cursor-pointer list-none items-center gap-1.5 rounded-full bg-caution-wash px-2.5 text-[12px] font-medium text-caution hover:underline [&::-webkit-details-marker]:hidden">
+                            待重读难点 · {stuckChapterSections.length} 节
+                            <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 group-open:rotate-180" />
+                          </summary>
+                          <ul className="mt-2 flex flex-wrap gap-2">
+                            {stuckChapterSections.map((sec) => (
+                              <li key={sec.id}>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const target = document.getElementById(readerSectionId(activeChapter.chapterKey, sec.id));
+                                    target?.focus({ preventScroll: true });
+                                    target?.scrollIntoView({ block: "start" });
+                                  }}
+                                  className="rounded-[5px] border border-rule bg-paper px-2.5 py-1.5 text-[12px] text-brand hover:border-brand hover:underline"
+                                >
+                                  {sec.numberLabel} {sec.title}
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      )}
 
                       {/* Direct Companion Briefing Action Strip */}
                       {activeChapterMatchedEdition ? (
@@ -795,7 +963,7 @@ export function CurriculumSection({
                             核心谜题
                           </div>
                           <p className="reading-measure mt-1.5 text-[16px] leading-[1.8] text-ink">
-                            {activeChapter.corePuzzle}
+                            <RichEditorialText text={activeChapter.corePuzzle} {...termTextProps} />
                           </p>
                         </div>
                         <div className="border-t border-rule pt-3.5">
@@ -803,7 +971,7 @@ export function CurriculumSection({
                             一句话底层本质
                           </div>
                           <p className="reading-measure mt-1 text-[15px] font-medium leading-[1.75] text-ink">
-                            {activeChapter.coreThesis}
+                            <RichEditorialText text={activeChapter.coreThesis} {...termTextProps} />
                           </p>
                         </div>
                       </div>
@@ -831,48 +999,100 @@ export function CurriculumSection({
                       )}
                     </header>
 
+                    {Boolean(activeChapter.prerequisiteBlocks?.length) && (
+                      <details key={activeChapter.chapterKey} open className="group rounded-[10px] border border-rule bg-paper px-4 py-3 sm:px-5">
+                        <summary className="flex min-h-8 cursor-pointer list-none flex-wrap items-center justify-between gap-x-3 text-ink [&::-webkit-details-marker]:hidden">
+                          <span className="font-editorial text-[16px] font-semibold">
+                            读前 60 秒：先备齐这 {activeChapter.prerequisiteBlocks?.length} 块基础积木
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-[12px] font-medium text-muted">
+                            <span className="group-open:hidden">展开</span>
+                            <span className="hidden group-open:inline">收起</span>
+                            <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 group-open:rotate-180" />
+                          </span>
+                        </summary>
+                        <div className="mt-3 grid gap-2.5 sm:grid-cols-3">
+                          {activeChapter.prerequisiteBlocks?.map((block) => (
+                            <div key={block.title} className="min-w-0 rounded-[7px] border border-rule bg-surface p-3.5">
+                              <h3 className="font-editorial text-[15px] font-semibold text-ink">{block.title}</h3>
+                              <p className="mt-1.5 text-[13px] leading-[1.7] text-ink">{block.plainExplanation}</p>
+                              <p className="mt-2 border-t border-rule pt-2 text-[13px] leading-[1.7] text-muted">
+                                <span className="font-medium text-brand">生活例子：</span>
+                                {block.lifeExample}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </details>
+                    )}
+
                     {/* Continuous Textbook Sections */}
                     <div className="space-y-9">
                       {activeChapter.sections.map((sec) => (
-                        <section key={sec.id} className="reading-measure space-y-4">
+                        <section
+                          key={`${activeChapter.chapterKey}::${sec.id}`}
+                          id={readerSectionId(activeChapter.chapterKey, sec.id)}
+                          tabIndex={-1}
+                          className="reading-measure space-y-4"
+                        >
                           <div>
-                            <div className="flex items-baseline gap-2.5">
+                            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
                               <span className="font-numeric text-[14px] font-semibold text-brand">
                                 {sec.numberLabel}
                               </span>
                               <h3 className="font-editorial text-[21px] font-bold leading-[1.35] text-ink">
                                 {sec.title}
                               </h3>
+                              {stuckChapterSections.includes(sec) && (
+                                <span className="rounded-full bg-caution-wash px-2 py-0.5 text-[11px] font-medium text-caution">
+                                  难点
+                                </span>
+                              )}
                             </div>
                             {sec.summaryLine && (
                               <p className="mt-1 text-[14px] text-muted">
-                                {sec.summaryLine}
+                                <RichEditorialText text={sec.summaryLine} {...termTextProps} />
                               </p>
                             )}
                           </div>
 
                           <div className="space-y-3.5 text-[16px] leading-[1.85] text-ink">
                             {sec.paragraphs.map((p, idx) => (
-                              <p key={idx}>{p}</p>
+                              <p key={idx}><RichEditorialText text={p} {...termTextProps} /></p>
                             ))}
                           </div>
+
+                          {sec.plainAnalogy && (
+                            <details className="group rounded-[8px] border border-rule bg-paper px-4 py-2.5">
+                              <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-3 text-[13px] font-medium text-brand hover:underline [&::-webkit-details-marker]:hidden">
+                                觉得这段有点抽象？换个生活例子慢慢讲
+                                <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 group-open:rotate-180" />
+                              </summary>
+                              <div className="mb-1 mt-2 space-y-2 rounded-[6px] bg-inset p-3.5 text-[14px] leading-[1.75] text-ink">
+                                <h4 className="font-editorial text-[16px] font-semibold">{sec.plainAnalogy.title}</h4>
+                                <p>{sec.plainAnalogy.story}</p>
+                                <p className="border-t border-rule pt-2 text-muted">
+                                  <span className="font-semibold text-brand">回到本节概念：</span>
+                                  {sec.plainAnalogy.bridgeToFormal}
+                                </p>
+                              </div>
+                            </details>
+                          )}
 
                           {sec.formulaBlock && (
                             <div className="rounded-[8px] border border-rule bg-paper p-5">
                               <div className="text-[12px] font-semibold text-brand uppercase">
                                 核心恒等式 · {sec.formulaBlock.title}
                               </div>
-                              <div className="font-editorial mt-2.5 border-y border-rule py-3 text-center text-[18px] font-semibold text-ink">
-                                {sec.formulaBlock.formula}
-                              </div>
+                              <FormulaMath formula={sec.formulaBlock.formula} displayMode className="mt-3 border-y border-rule" />
                               <dl className="mt-3 grid grid-cols-1 gap-2.5 text-[14px] sm:grid-cols-2">
                                 {sec.formulaBlock.variableNotes.map((v, vi) => (
                                   <div
                                     key={vi}
-                                    className="rounded-[6px] bg-inset px-3 py-2"
+                                    className="min-w-0 rounded-[6px] bg-inset px-3 py-2"
                                   >
-                                    <dt className="font-semibold text-brand">
-                                      {v.symbol}
+                                    <dt className="overflow-x-auto font-semibold text-brand">
+                                      <FormulaMath formula={v.symbol} displayMode={false} />
                                     </dt>
                                     <dd className="mt-0.5 text-ink">
                                       {v.meaning}
@@ -885,7 +1105,7 @@ export function CurriculumSection({
                                   <span className="font-semibold">
                                     边界前提：
                                   </span>
-                                  {sec.formulaBlock.boundaryNote}
+                                  <RichEditorialText text={sec.formulaBlock.boundaryNote} {...termTextProps} />
                                 </p>
                               )}
                             </div>
@@ -994,9 +1214,15 @@ export function CurriculumSection({
                               <span className="font-semibold text-brand">
                                 本节记住：
                               </span>
-                              {sec.keyTakeaway}
+                              <RichEditorialText text={sec.keyTakeaway} {...termTextProps} />
                             </div>
                           )}
+                          <SectionHelp
+                            chapterTitle={activeChapter.title}
+                            section={sec}
+                            isStuck={stuckChapterSections.includes(sec)}
+                            onToggleStuck={() => toggleStuckSection(activeChapter.chapterKey, sec.id)}
+                          />
                         </section>
                       ))}
                     </div>
@@ -1016,17 +1242,17 @@ export function CurriculumSection({
                           <span className="font-semibold text-ink">
                             流行误断：
                           </span>
-                          {activeChapter.counterexample.commonClaim}
+                          <RichEditorialText text={activeChapter.counterexample.commonClaim} {...termTextProps} />
                         </p>
                         <p className="mt-2 text-[14px] leading-[1.7] text-ink">
                           <span className="font-semibold text-caution">
                             失效机制：
                           </span>
-                          {activeChapter.counterexample.whyItFails}
+                          <RichEditorialText text={activeChapter.counterexample.whyItFails} {...termTextProps} />
                         </p>
                         <p className="mt-2 border-t border-caution/20 pt-2 text-[13px] leading-[1.65] text-caution">
                           <span className="font-semibold">成立条件：</span>
-                          {activeChapter.counterexample.boundaryCondition}
+                          <RichEditorialText text={activeChapter.counterexample.boundaryCondition} {...termTextProps} />
                         </p>
                       </div>
 
@@ -1042,16 +1268,16 @@ export function CurriculumSection({
                           {activeChapter.historicalAnchor.title}
                         </h3>
                         <p className="mt-2 text-[14px] leading-[1.7] text-ink">
-                          {activeChapter.historicalAnchor.whatHappened}
+                          <RichEditorialText text={activeChapter.historicalAnchor.whatHappened} {...termTextProps} />
                         </p>
                         <p className="mt-2 text-[14px] leading-[1.7] text-muted">
                           <span className="font-semibold text-ink">
                             底层教训：
                           </span>
-                          {activeChapter.historicalAnchor.mechanismLesson}
+                          <RichEditorialText text={activeChapter.historicalAnchor.mechanismLesson} {...termTextProps} />
                         </p>
                         <p className="mt-2 border-t border-rule pt-2 text-[13px] font-medium leading-[1.65] text-brand">
-                          {activeChapter.historicalAnchor.modernTakeaway}
+                          <RichEditorialText text={activeChapter.historicalAnchor.modernTakeaway} {...termTextProps} />
                         </p>
                       </div>
                     </div>
@@ -1466,6 +1692,54 @@ export function CurriculumSection({
             </>
           )}
         </div>
+      )}
+
+      {subView === "spine" && selectedTerm && createPortal(
+        <aside
+          ref={termCardRef}
+          aria-labelledby="curriculum-term-title"
+          aria-describedby="curriculum-term-definition"
+          tabIndex={-1}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              closeTermCard();
+            }
+          }}
+          className="fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 mx-auto max-h-[45vh] max-w-xl overflow-y-auto overscroll-contain rounded-[10px] border border-rule bg-paper p-4 shadow-md sm:p-5"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h3 id="curriculum-term-title" className="font-editorial text-[18px] font-bold text-ink">{selectedTerm.term}</h3>
+              {selectedTerm.englishTerm && (
+                <p className="mt-0.5 text-[12px] text-muted">{selectedTerm.englishTerm}</p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={closeTermCard}
+              aria-label="关闭术语卡片"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-[5px] text-muted hover:bg-inset hover:text-ink"
+            >
+              <X aria-hidden="true" className="h-4 w-4" />
+            </button>
+          </div>
+          <p id="curriculum-term-definition" className="mt-2 text-[14px] leading-[1.7] text-ink">{selectedTerm.shortDefinition}</p>
+          {selectedTerm.intuitionNote && (
+            <p className="mt-2 rounded-[6px] bg-inset px-3 py-2 text-[13px] leading-[1.7] text-muted">
+              <span className="font-semibold text-brand">生活直觉：</span>
+              {selectedTerm.intuitionNote}
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={() => setTermMastery({ ...termMastery, [selectedTerm.term]: !selectedTermMastered })}
+            className="mt-3 min-h-8 rounded-[5px] border border-rule px-3 text-[13px] font-medium text-brand hover:border-brand hover:bg-brand-wash"
+          >
+            {selectedTermMastered ? "已懂 · 标回生词" : "我懂了"}
+          </button>
+        </aside>,
+        document.body
       )}
     </div>
   );

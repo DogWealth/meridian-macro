@@ -304,6 +304,7 @@ export interface PrimerSectionBlock {
   workedExample?: PrimerWorkedExample;
   comparisonTable?: PrimerComparisonTable;
   keyTakeaway?: string;
+  plainAnalogy?: { title: string; story: string; bridgeToFormal: string };
 }
 
 export interface PrimerAdvancedBox {
@@ -344,6 +345,7 @@ export interface PrimerChapter {
   readingMinutes: number;
   puzzleLead: string;
   learningGoals: string[];
+  prerequisiteBlocks?: Array<{ title: string; plainExplanation: string; lifeExample: string }>;
   sections: PrimerSectionBlock[];
   caseStudy?: {
     title: string;
