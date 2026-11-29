@@ -278,15 +278,15 @@ function buildPbocAnchorMetric(): MacroPulseMetric {
     frequency: "月频",
     asOfDate: "官方月度公报",
     methodology:
-      "中国人民银行统计口径：社会融资规模存量同比衡量广义信用总量；M1 同比减 M2 同比（剪刀差）衡量企业与居民资金活化程度。",
+      "中国人民银行统计口径：社融存量同比反映全社会借钱和融资的总规模；M1 同比减 M2 同比（剪刀差）反映企业和居民愿不愿意把定期存款转为活期，真正拿出来消费和投资。",
     macroRole:
-      "观察中国“宽信用是否真正落地为实体活期资金”的核心慢变量，避免仅看单月贷款数字误判。",
+      "用来判断银行放出来的钱，到底是真流进了实体消费和生意里，还是继续趴在定期账户里吃利息。",
     sourceName: "中国人民银行 · 调查统计司",
     sourceCode: "PBOC-TSF-M1M2",
     sourceUrl: "http://www.pbc.gov.cn/diaochatongjisi/116219/index.html",
     freshness: "fallback_reference",
     unverifiableReason:
-      "中国人民银行社融与 M1/M2 数据按月在官网发布，无稳定免鉴权机器直连接口；为严守数据诚实铁律，此处绝不编造实时数字，请点击官方入口核验最新月度统计数据报告。",
+      "人民银行每月 10–15 日在官网以公告形式发布社融与 M1/M2，暂无自动同步接口。可点击右侧官网链接查看最新月报。",
   };
 }
 
