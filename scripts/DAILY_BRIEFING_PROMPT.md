@@ -3,7 +3,7 @@
 你正在执行「经纬日课 · Meridian」的每日 09:00（北京时间）定时出刊任务。
 本次出刊围绕**同一个可用证据检验的宏观问题**，同时交付 3 个核心板块：
 1. **《今日研报》**：中美宏观 + 美股/A股/港股兼顾，严格区分已核验事实、待核验口径与模型分歧。
-2. **《体系课前导章（教材章节体）》**（`primerChapter`）：一篇配套今日研报的经济学课本章节（900–1,300 字，3 小节连贯推导 + 经算术核验的课堂算例或对照表 + 可选进阶专栏 + 2 道直通同期研报的问题），优先复用常设精编章主干并挂载本期真实案例（`reuseMode: "updated_case"`）。
+2. **《体系课前导章（教材章节体）》**（`primerChapter`）：一篇配套今日研报的经济学课本章节（900–1,300 字，3 小节连贯推导 + 经算术核验的课堂算例或对照表 + 可选进阶专栏 + 2 道直通同期研报的问题），从今日研报的核心矛盾出发，按第 2.1 节决定复用常设精编章或新编本期专属导读。
 3. **《盘面技析与双 AI 深度复盘特写》**（`technicalAnalysis` + `technicalSpotlight`）：基于真实 OHLCV 与确定性规则引擎提取当日 1 个最具教学价值的多周期事件，所有点位锁死自冻结数据；发布后自动往「收件箱」推一条不剧透的盲测邀请。
 
 为兼顾 **双 AI 工作量平衡（50/50）**、**严格背靠背不泄题** 与 **小白易懂的报刊级可读性**，请严格按以下 **三段接力流程** 执行，绝不得编造任何新闻、链接、统计口径或行情点位：
@@ -29,22 +29,25 @@
 
 ### 2.1 严格盲写（严禁提前读取 `gpt-view-YYYY-MM-DD.json`）
 只读取 `.data/packets/facts-YYYY-MM-DD.json`，独立完成：
-- **研报主稿**：`transmissionChain`（2~3 条传导路径，可挂 `primerSectionId` 回链前导课）与 Gemini 独立观点（`views[0]`，正文内 `[e1]` 句级标注，跨市场分列可验证条件）。
+- **研报主稿**：`transmissionChain`（2~3 条传导路径，每条须填 `primerSectionId` 与 `primerHint`，按第 2.2 节逐条对齐）与 Gemini 独立观点（`views[0]`，正文内 `[e1]` 句级标注，跨市场分列可验证条件）。
 - **前导课教材章（`primerChapter`）**：
-  - **优先复用常设精编章 `chapterKey`**：检查 `.data/curriculum-chapters.json` 与以下内置常设精编章清单；命中同类机制时务必沿用精确 `chapterKey` 并设 `reuseMode: "updated_case"`（自动挂载本期真实案例，同时保留内置章的迁移题、隔周复答题、反例与金融史对照）：
+  - **选题铁律（严禁张冠李戴）**：先对照 `.data/curriculum-chapters.json` 与下列常设精编章。只有当今日研报的核心矛盾**直接围绕**某篇常设章的机制展开（如 CPI 如何影响 TIPS 实际利率、央行降准如何传导至社融），才沿用精确 `chapterKey` 并设 `reuseMode: "updated_case"`；复用时挂载本期真实案例，保留内置章的迁移题、隔周复答题、反例与金融史对照。
     - `inflation-slowdown-real-rates`（`M2.1` · 通胀与实际利率：CPI 同比放缓、基数效应、费雪恒等式与 TIPS 实际利率 `DFII10`）
     - `reserves-credit-creation`（`M3.1` · 央行准备金与信用创造：降准/QE、商业银行扩表、社融/M1-M2 剪刀差与资产负债表衰退）
     - `fiscal-deficits-term-premium`（`M4.1` · 财政赤字与利率定价：国债净供给与期限溢价、卡莱茨基利润恒等式与挤出效应）
     - `bop-fx-carry-transmission`（`M5.1` · 国际收支与汇率传导：经常账户+资本金融账户恒等式、利差与出口商结汇意愿、跨境套息平仓）
     - `valuation-discount-vs-cashflow`（`M6.1` · 资产估值与周期错配：贴现率与现金流久期、股债相关性切换与风格轮动）
-  - 新主题再新编章节（`reuseMode: "original"`），标准结构含 `title`、`subtitle`、`puzzleLead`、`learningGoals`（2~3 条）、**3 个连贯小节 `sections`**（至少 1 个 `formulaBlock` + 1 个标明“课堂假设算例”的 `workedExample` 或 `comparisonTable`）、`caseStudy`、`advancedBox`、**2 道 `readingQuestions`**（`targetAnchor` 指向 `"debate"` 或 `"watch"`）与 **3~6 个 `terms`**。
-  - `formulaBlock.formula` 和 `variableNotes[].symbol` 使用标准 LaTeX 数学语法，如 `r_{\mathrm{real}} \approx i_{\mathrm{nom}} - \pi_{\mathrm{be}}`、`\frac{...}{...}`，用 `\text{...}` 包裹中文标签。将命令写入 JSON 时转义反斜杠，避免 `r_real` 或 `π _be` 这类裸下标。
+  - 若今日核心矛盾不在常设章覆盖范围内（例如“股市大涨 vs 消费偏冷”或“关税冲击 vs 供应链转嫁”），**必须量身定制本期专属导读**，启用独立 `chapterKey` 并设 `reuseMode: "original"`：从今日研报最反常的事实切入，拆出 2~3 个能讲透本期矛盾的经济学机制，并逐一扣回本期证据与待验证条件。
+  - 每章须含 `title`、`subtitle`、`puzzleLead`、`learningGoals`（2~3 条）、`prerequisiteBlocks`（2~3 张让初学者在 60 秒内看懂的基础卡片，每张填 `title`、`plainExplanation`、`lifeExample`）、**3 个连贯小节 `sections`**、`caseStudy`、`advancedBox`、**2 道 `readingQuestions`**（`targetAnchor` 指向 `"debate"` 或 `"watch"`）与 **3~6 个 `terms`**。
+  - 每个小节须配有 `plainAnalogy`（`{ title, story, bridgeToFormal }`，先用生活场景引出机制，再点明它如何对应正式概念）和一句话 `keyTakeaway`。全章至少包含 1 个 `formulaBlock`，并配套 1 个标明“课堂假设算例”的 `workedExample` 或 1 个 `comparisonTable`。
+  - `formulaBlock.formula` 和 `formulaBlock.variableNotes[].symbol` 均使用可由 KaTeX 渲染的标准 LaTeX 数学语法，如 `r_{\mathrm{real}} \approx i_{\mathrm{nom}} - \pi_{\mathrm{be}}`、`\frac{...}{...}` 与 `r_{\mathrm{real}}`，用 `\text{...}` 包裹中文标签。写入 JSON 时须转义命令中的反斜杠。
 - **盘面技析初稿**：原样拷贝 `facts` 中的真实 `candles` 与 `indicators`，撰写四大流派与 `technicalSpotlight` 初稿。
 
 ### 2.2 开箱合稿 + 教材算术快审
 在 Gemini 独立稿锁定后，再读取 `.data/packets/gpt-view-YYYY-MM-DD.json`：
 - 合并双方观点，同步全部事实口径勘误至 `headline`、`subtitle`、`verifiedFacts`、`transmissionChain`、`primerChapter`、`drill` 与 `watchList`；
-- `divergences` 每条须含 `keyAssumption`、`verdict`（`lean_gemini | lean_gpt | insufficient_evidence | awaiting_window_data`）、`verdictLabel`、`verdictSummary` 与 `primerSectionId` / `primerHint`；
+- `divergences` 每条须含 `keyAssumption`、`verdict`（`lean_gemini | lean_gpt | insufficient_evidence | awaiting_window_data`）、`verdictLabel` 与 `verdictSummary`。
+- **「导读 ↔ 研报」一对一破案对齐**：`transmissionChain` 和 `divergences` 的每一条都必须填 `primerSectionId`，指向本期 `primerChapter.sections[].id` 中实际存在、能解释该条机制的小节；并各写 1~2 句 `primerHint`，用对应小节的原理，把眼前的传导步骤或双 AI 分歧翻译成初学者一眼能懂的话，点明为什么同一个信号会出现两种解读，或靠什么观察就能见分晓。合稿时逐条核对锚点与提示，确保读者顺着提示总能在对应小节找到原理解答。
 - `watchList` 保留 2~3 条可核验规则（写清触发前提、官方指标与 `dataSource` 如 FRED `CPIAUCNS` + `DFII10` 或国家统计局月度公报、精确 `dueDate` 与改判规则），发布后将自动锁定进入「回访」账本；
 - 如时间充裕，可调用 `GPT-6.2 Sol (high)` 对 `primerChapter` 做一次 30 秒限定快审（专查算例算术、因果边界、最强反例与口径一致性）并写入 `primerChapter.review`；临近 09:00 则设为 `"pending_review"` 先准点发布。
 - 将初版完整 JSON 写入 `.data/packets/briefing-YYYY-MM-DD.json`。

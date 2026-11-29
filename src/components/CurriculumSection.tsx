@@ -1,7 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -18,13 +17,10 @@ import {
   RefreshCw,
   ShieldAlert,
   Sparkles,
-  X,
 } from "lucide-react";
-import { ECONOMICS_GLOSSARY } from "@/lib/economics-glossary";
 import type {
   BriefingEvidence,
   DailyBriefing,
-  PrimerInlineTerm,
   PrimerSectionBlock,
 } from "@/lib/types";
 import type {
@@ -36,7 +32,13 @@ import type { SpacedReviewRecord } from "@/lib/personal-learning-sync";
 import { FormulaMath } from "./FormulaMath";
 import { RichEditorialText } from "./RichEditorialText";
 import { usePersonalStorage } from "./usePersonalStorage";
-import { PrimerSection, type CrossNavigationTarget } from "./PrimerSection";
+import {
+  PrimerSection,
+  TermPopover,
+  useMergedEditorialTerms,
+  useTermPopover,
+  type CrossNavigationTarget,
+} from "./PrimerSection";
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -180,12 +182,11 @@ export function CurriculumSection({
       ? highlightAnchorId.slice(highlightAnchorId.indexOf(":") + 1).trim()
       : null
   );
-  const [selectedTerm, setSelectedTerm] = useState<PrimerInlineTerm | null>(null);
-  const termCardRef = useRef<HTMLElement>(null);
-  const termTriggerRef = useRef<HTMLElement>(null);
+  const { term: selectedTerm, setTerm, cardRef, openTerm, closeTerm } = useTermPopover();
   const [termMastery, setTermMastery] = useReaderStorage<Record<string, boolean>>(
     "dailydesk:term-mastery:v1", {}, isTermMastery
   );
+  const updateTermMastery = (patch: Record<string, boolean>) => setTermMastery({ ...termMastery, ...patch });
   const [stuckSections, setStuckSections] = useReaderStorage<string[]>(
     "dailydesk:stuck-sections:v1", [], isStuckSectionList
   );
@@ -295,7 +296,7 @@ export function CurriculumSection({
     }, 100);
   };
 
-  // Handle deep-link anchors: "chapter:<key>" stays in spine & selects that chapter; other anchors jump to primer
+  // Chapter and review links open the spine. Primer-top and section links open the companion.
   useEffect(() => {
     if (!highlightAnchorId) return;
     const openReview = highlightAnchorId.startsWith("review:");
@@ -311,6 +312,12 @@ export function CurriculumSection({
     }
     setSubView("primer");
   }, [highlightAnchorId]);
+
+  useEffect(() => {
+    if (subView !== "primer" || highlightAnchorId !== "primer-top") return;
+    const frame = window.requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "smooth" }));
+    return () => window.cancelAnimationFrame(frame);
+  }, [highlightAnchorId, subView]);
 
   // Identify current/latest briefing and its companion primer chapterKey
   const referenceBriefing = useMemo(() => {
@@ -395,36 +402,13 @@ export function CurriculumSection({
     );
   }, [dataset, selectedChapterKey]);
 
-  const chapterTerms = activeChapter?.terms;
-  const mergedTerms = useMemo<PrimerInlineTerm[]>(() => {
-    const byTerm = new Map<string, PrimerInlineTerm>();
-    for (const term of [...(chapterTerms ?? []), ...ECONOMICS_GLOSSARY]) {
-      if (!byTerm.has(term.term)) byTerm.set(term.term, term);
-    }
-    return [...byTerm.values()];
-  }, [chapterTerms]);
+  const mergedTerms = useMergedEditorialTerms(activeChapter?.terms);
 
   useEffect(() => {
-    setSelectedTerm(null);
-  }, [activeChapter?.chapterKey, subView]);
+    setTerm(null);
+  }, [activeChapter?.chapterKey, subView, setTerm]);
 
-  useEffect(() => {
-    if (selectedTerm) termCardRef.current?.focus({ preventScroll: true });
-  }, [selectedTerm]);
-
-  const openTermCard = (term: PrimerInlineTerm) => {
-    const trigger = document.activeElement;
-    termTriggerRef.current = trigger instanceof HTMLElement ? trigger : null;
-    setSelectedTerm(term);
-    if (selectedTerm === term) termCardRef.current?.focus({ preventScroll: true });
-  };
-
-  const closeTermCard = () => {
-    setSelectedTerm(null);
-    termTriggerRef.current?.focus({ preventScroll: true });
-  };
-
-  const termTextProps = { evidenceMap: EMPTY_EVIDENCE, terms: mergedTerms, onSelectTerm: openTermCard };
+  const termTextProps = { evidenceMap: EMPTY_EVIDENCE, terms: mergedTerms, onSelectTerm: openTerm };
   const selectedTermMastered = selectedTerm !== null && termMastery[selectedTerm.term] === true;
   const stuckChapterSections = activeChapter?.sections.filter((sec) =>
     stuckSections.includes(`${activeChapter.chapterKey}::${sec.id}`)
@@ -475,7 +459,11 @@ export function CurriculumSection({
   };
 
   return (
-    <div className="space-y-8">
+    <div
+      id={subView === "primer" ? "primer-top" : undefined}
+      // Keep the app's anchor scroll at the same destination as the explicit top scroll.
+      className="space-y-8 scroll-mt-[100vh]"
+    >
       {/* Top Dual-View Switcher (Curriculum Spine vs Daily Companion Primer) */}
       <div className="mx-auto flex max-w-[1040px] flex-wrap items-center justify-between gap-4 border-b border-rule pb-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -545,6 +533,8 @@ export function CurriculumSection({
           highlightAnchorId={highlightAnchorId}
           masteredLessonIds={masteredLessonIds}
           onToggleMastered={onToggleMastered}
+          termMastery={termMastery}
+          onUpdateTermMastery={updateTermMastery}
           onJumpToTarget={onJumpToTarget}
         />
       )}
@@ -1694,52 +1684,14 @@ export function CurriculumSection({
         </div>
       )}
 
-      {subView === "spine" && selectedTerm && createPortal(
-        <aside
-          ref={termCardRef}
-          aria-labelledby="curriculum-term-title"
-          aria-describedby="curriculum-term-definition"
-          tabIndex={-1}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.stopPropagation();
-              closeTermCard();
-            }
-          }}
-          className="fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 mx-auto max-h-[45vh] max-w-xl overflow-y-auto overscroll-contain rounded-[10px] border border-rule bg-paper p-4 shadow-md sm:p-5"
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <h3 id="curriculum-term-title" className="font-editorial text-[18px] font-bold text-ink">{selectedTerm.term}</h3>
-              {selectedTerm.englishTerm && (
-                <p className="mt-0.5 text-[12px] text-muted">{selectedTerm.englishTerm}</p>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={closeTermCard}
-              aria-label="关闭术语卡片"
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-[5px] text-muted hover:bg-inset hover:text-ink"
-            >
-              <X aria-hidden="true" className="h-4 w-4" />
-            </button>
-          </div>
-          <p id="curriculum-term-definition" className="mt-2 text-[14px] leading-[1.7] text-ink">{selectedTerm.shortDefinition}</p>
-          {selectedTerm.intuitionNote && (
-            <p className="mt-2 rounded-[6px] bg-inset px-3 py-2 text-[13px] leading-[1.7] text-muted">
-              <span className="font-semibold text-brand">生活直觉：</span>
-              {selectedTerm.intuitionNote}
-            </p>
-          )}
-          <button
-            type="button"
-            onClick={() => setTermMastery({ ...termMastery, [selectedTerm.term]: !selectedTermMastered })}
-            className="mt-3 min-h-8 rounded-[5px] border border-rule px-3 text-[13px] font-medium text-brand hover:border-brand hover:bg-brand-wash"
-          >
-            {selectedTermMastered ? "已懂 · 标回生词" : "我懂了"}
-          </button>
-        </aside>,
-        document.body
+      {subView === "spine" && selectedTerm && (
+        <TermPopover
+          term={selectedTerm}
+          cardRef={cardRef}
+          mastered={selectedTermMastered}
+          onToggleMastered={() => updateTermMastery({ [selectedTerm.term]: !selectedTermMastered })}
+          onClose={closeTerm}
+        />
       )}
     </div>
   );

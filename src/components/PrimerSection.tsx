@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertTriangle,
   ArrowRight,
@@ -14,7 +15,9 @@ import {
   Compass,
   Library,
   Sparkles,
+  X,
 } from "lucide-react";
+import { ECONOMICS_GLOSSARY } from "@/lib/economics-glossary";
 import type {
   DailyBriefing,
   EconomicsLesson,
@@ -40,6 +43,8 @@ interface PrimerSectionProps {
   highlightAnchorId?: string | null;
   masteredLessonIds: string[];
   onToggleMastered: (lessonId: string) => void;
+  termMastery: Record<string, boolean>;
+  onUpdateTermMastery: (patch: Record<string, boolean>) => void;
   onJumpToTarget: (target: CrossNavigationTarget) => void;
 }
 
@@ -114,6 +119,103 @@ interface LegacyAggregatedLesson extends EconomicsLesson {
   briefingHeadline: string;
 }
 
+type TermIdentity = Pick<PrimerInlineTerm, "id" | "term">;
+
+export function useMergedEditorialTerms(chapterTerms?: PrimerInlineTerm[]) {
+  return useMemo(() => {
+    const byTerm = new Map<string, PrimerInlineTerm>();
+    for (const term of [...(chapterTerms ?? []), ...ECONOMICS_GLOSSARY]) {
+      if (!byTerm.has(term.term)) byTerm.set(term.term, term);
+    }
+    return [...byTerm.values()];
+  }, [chapterTerms]);
+}
+
+export function useTermPopover() {
+  const [term, setTerm] = useState<PrimerInlineTerm | null>(null);
+  const cardRef = useRef<HTMLElement>(null);
+  const triggerRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (term) cardRef.current?.focus({ preventScroll: true });
+  }, [term]);
+
+  const openTerm = (next: PrimerInlineTerm) => {
+    const trigger = document.activeElement;
+    triggerRef.current = trigger instanceof HTMLElement ? trigger : null;
+    setTerm(next);
+    if (term === next) cardRef.current?.focus({ preventScroll: true });
+  };
+
+  const closeTerm = () => {
+    setTerm(null);
+    triggerRef.current?.focus({ preventScroll: true });
+  };
+
+  return { term, setTerm, cardRef, openTerm, closeTerm };
+}
+
+export function TermPopover({
+  term,
+  cardRef,
+  mastered,
+  onToggleMastered,
+  onClose,
+}: {
+  term: PrimerInlineTerm;
+  cardRef: React.RefObject<HTMLElement | null>;
+  mastered: boolean;
+  onToggleMastered: () => void;
+  onClose: () => void;
+}) {
+  return createPortal(
+    <aside
+      ref={cardRef}
+      aria-labelledby="reader-term-title"
+      aria-describedby="reader-term-definition"
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          onClose();
+        }
+      }}
+      className="fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 mx-auto max-h-[45vh] max-w-xl overflow-y-auto overscroll-contain rounded-[10px] border border-rule bg-paper p-4 shadow-md sm:p-5"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 id="reader-term-title" className="font-editorial text-[18px] font-bold text-ink">{term.term}</h3>
+          {term.englishTerm && <p className="mt-0.5 text-[12px] text-muted">{term.englishTerm}</p>}
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="关闭术语卡片"
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-[5px] text-muted hover:bg-inset hover:text-ink"
+        >
+          <X aria-hidden="true" className="h-4 w-4" />
+        </button>
+      </div>
+      <p id="reader-term-definition" className="mt-2 text-[14px] leading-[1.7] text-ink">{term.shortDefinition}</p>
+      {term.intuitionNote && (
+        <p className="mt-2 rounded-[6px] bg-inset px-3 py-2 text-[13px] leading-[1.7] text-muted">
+          <span className="font-semibold text-brand">生活直觉：</span>
+          {term.intuitionNote}
+        </p>
+      )}
+      <button
+        type="button"
+        aria-pressed={mastered}
+        onClick={onToggleMastered}
+        className="mt-3 min-h-8 rounded-[5px] border border-rule px-3 text-[13px] font-medium text-brand hover:border-brand hover:bg-brand-wash"
+      >
+        {mastered ? "已掌握 · 标回生词" : "我懂了"}
+      </button>
+    </aside>,
+    document.body
+  );
+}
+
 export function PrimerSection({
   briefings,
   selectedBriefingId,
@@ -121,6 +223,8 @@ export function PrimerSection({
   highlightAnchorId,
   masteredLessonIds,
   onToggleMastered,
+  termMastery,
+  onUpdateTermMastery,
   onJumpToTarget,
 }: PrimerSectionProps) {
   const [internalSelectedId, setInternalSelectedId] = useState<string | null>(
@@ -134,7 +238,7 @@ export function PrimerSection({
   const [filterStatus, setFilterStatus] = useState<
     "all" | "unmastered" | "mastered"
   >("all");
-  const [activeTerm, setActiveTerm] = useState<PrimerInlineTerm | null>(null);
+  const { term: activeTerm, setTerm, cardRef, openTerm, closeTerm } = useTermPopover();
   const [showAdvancedBox, setShowAdvancedBox] = useState(false);
   const [showReviewDetail, setShowReviewDetail] = useState(false);
   const [activeSectionId, setActiveSectionId] = useState<string>("chapter-top");
@@ -156,6 +260,7 @@ export function PrimerSection({
   }, [briefings, selectedId]);
 
   const chapter = activeBriefing?.primerChapter ?? null;
+  const mergedTerms = useMergedEditorialTerms(chapter?.terms);
 
   const evidenceMap = useMemo(() => {
     const map = new Map<string, DailyBriefing["evidence"][number]>();
@@ -166,9 +271,25 @@ export function PrimerSection({
     return map;
   }, [activeBriefing]);
 
+  const termTextProps = { evidenceMap, terms: mergedTerms, activeTermId: activeTerm?.id, onSelectTerm: openTerm };
+  const isTermMastered = useCallback(
+    ({ id, term }: TermIdentity) => {
+      const saved = termMastery[term];
+      return typeof saved === "boolean" ? saved : masteredLessonIds.includes(id);
+    },
+    [masteredLessonIds, termMastery]
+  );
+  const isGlossaryEntryMastered = useCallback(
+    (entry: GlossaryEntry) => entry.isLegacy ? masteredLessonIds.includes(entry.id) : isTermMastered(entry),
+    [isTermMastered, masteredLessonIds]
+  );
+
+  useEffect(() => {
+    setTerm(null);
+  }, [activeBriefing?.id, viewMode, setTerm]);
+
   // Reset per-chapter transient UI when switching edition
   useEffect(() => {
-    setActiveTerm(chapter?.terms[0] ?? null);
     setShowAdvancedBox(false);
     setShowReviewDetail(false);
   }, [activeBriefing?.id, chapter]);
@@ -270,12 +391,12 @@ export function PrimerSection({
 
   const filteredGlossary = useMemo(() => {
     return glossaryEntries.filter((g) => {
-      const done = masteredLessonIds.includes(g.id);
+      const done = isGlossaryEntryMastered(g);
       if (filterStatus === "mastered") return done;
       if (filterStatus === "unmastered") return !done;
       return true;
     });
-  }, [glossaryEntries, filterStatus, masteredLessonIds]);
+  }, [glossaryEntries, filterStatus, isGlossaryEntryMastered]);
 
   const legacyEditionLessons: LegacyAggregatedLesson[] = useMemo(() => {
     if (!activeBriefing?.economicsPrimer) return [];
@@ -302,9 +423,7 @@ export function PrimerSection({
     if (chapter.advancedBox) {
       items.push({ id: "chapter-advanced", label: "进阶专栏" });
     }
-    if (chapter.readingQuestions.length > 0) {
-      items.push({ id: "chapter-bridge", label: "带着问题进研报" });
-    }
+    items.push({ id: "chapter-bridge", label: "带着原理回研报" });
     return items;
   }, [chapter]);
 
@@ -329,23 +448,36 @@ export function PrimerSection({
 
   const chapterMasteredCount = useMemo(() => {
     if (!chapter) return 0;
-    return chapter.terms.filter((t) => masteredLessonIds.includes(t.id)).length;
-  }, [chapter, masteredLessonIds]);
+    return chapter.terms.filter(isTermMastered).length;
+  }, [chapter, isTermMastered]);
 
   const totalMasteredCount = useMemo(
-    () =>
-      glossaryEntries.filter((g) => masteredLessonIds.includes(g.id)).length,
-    [glossaryEntries, masteredLessonIds]
+    () => glossaryEntries.filter(isGlossaryEntryMastered).length,
+    [glossaryEntries, isGlossaryEntryMastered]
   );
 
-  const handleMarkAllChapterTerms = () => {
-    if (!chapter) return;
-    for (const t of chapter.terms) {
-      if (!masteredLessonIds.includes(t.id)) {
-        onToggleMastered(t.id);
-      }
+  const setChapterTermsMastered = (terms: TermIdentity[], mastered: boolean) => {
+    onUpdateTermMastery(Object.fromEntries(terms.map(({ term }) => [term, mastered])));
+    for (const { id } of terms) {
+      if (masteredLessonIds.includes(id) !== mastered) onToggleMastered(id);
     }
   };
+
+  const toggleActiveTermMastered = () => {
+    if (!activeTerm) return;
+    const mastered = !isTermMastered(activeTerm);
+    if (chapter?.terms.some((term) => term.id === activeTerm.id)) {
+      setChapterTermsMastered([activeTerm], mastered);
+    } else {
+      onUpdateTermMastery({ [activeTerm.term]: mastered });
+    }
+  };
+
+  const returnToBriefing = (anchorId: string) => {
+    if (activeBriefing) onJumpToTarget({ tab: "briefing", briefingId: activeBriefing.id, anchorId });
+  };
+  const hasDebate = Boolean(activeBriefing && (activeBriefing.views.length || activeBriefing.divergences.length));
+  const hasTransmission = Boolean(activeBriefing?.transmissionChain.length);
 
   return (
     <div className="relative xl:grid xl:grid-cols-[1fr_minmax(0,832px)_1fr] xl:gap-10">
@@ -572,13 +704,7 @@ export function PrimerSection({
                     本章导言 · 从今日真实新闻的一个谜题出发
                   </div>
                   <p className="mt-3 text-[17px] leading-[1.82] text-ink">
-                    <RichEditorialText
-                      text={chapter.puzzleLead}
-                      evidenceMap={evidenceMap}
-                      terms={chapter.terms}
-                      activeTermId={activeTerm?.id}
-                      onSelectTerm={setActiveTerm}
-                    />
+                    <RichEditorialText text={chapter.puzzleLead} {...termTextProps} />
                   </p>
 
                   {chapter.learningGoals.length > 0 && (
@@ -600,58 +726,46 @@ export function PrimerSection({
                   )}
                 </div>
               </div>
-
-              {/* Mobile Term Note Bar when a term is tapped */}
-              {activeTerm && (
-                <div className="mt-4 rounded-[8px] border border-brand/30 bg-surface p-4 xl:hidden">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <div>
-                      <span className="text-[12px] font-semibold text-brand">
-                        术语注 ·{" "}
-                      </span>
-                      <span className="font-semibold text-ink">
-                        {activeTerm.term}
-                      </span>
-                      {activeTerm.englishTerm && (
-                        <span className="font-numeric ml-1.5 text-[12px] text-muted">
-                          {activeTerm.englishTerm}
-                        </span>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onToggleMastered(activeTerm.id)}
-                      className={`inline-flex items-center gap-1 rounded-[4px] px-2 py-0.5 text-[12px] font-medium ${
-                        masteredLessonIds.includes(activeTerm.id)
-                          ? "bg-brand-wash text-brand"
-                          : "border border-control text-muted"
-                      }`}
-                    >
-                      <Check className="h-3 w-3" />
-                      {masteredLessonIds.includes(activeTerm.id)
-                        ? "已掌握"
-                        : "标记"}
-                    </button>
-                  </div>
-                  <p className="mt-1.5 text-[14px] leading-[1.7] text-ink">
-                    {activeTerm.shortDefinition}
-                  </p>
-                  {activeTerm.intuitionNote && (
-                    <p className="mt-1 text-[13px] leading-[1.65] text-muted">
-                      {activeTerm.intuitionNote}
-                    </p>
-                  )}
-                </div>
-              )}
             </header>
+
+            {chapter.prerequisiteBlocks && chapter.prerequisiteBlocks.length > 0 && (
+              <div key={activeBriefing.id} className="rounded-[10px] border border-rule bg-inset/70 p-4 sm:p-5">
+                <h2 className="font-editorial text-[17px] font-semibold text-ink">读前 60 秒</h2>
+                <div className="mt-3 grid items-start gap-2.5 sm:grid-cols-2">
+                  {chapter.prerequisiteBlocks.map((block) => (
+                    <details key={block.title} className="group min-w-0 rounded-[7px] border border-rule bg-surface px-3.5 py-2">
+                      <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-2 text-[14px] font-medium text-brand [&::-webkit-details-marker]:hidden">
+                        {block.title}
+                        <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 group-open:rotate-180" />
+                      </summary>
+                      <div className="space-y-2 pb-1 pt-1 text-[14px] leading-[1.7] text-ink">
+                        <p><RichEditorialText text={block.plainExplanation} {...termTextProps} /></p>
+                        <p className="border-t border-rule pt-2 text-muted">
+                          <span className="font-medium text-brand">生活例子：</span>
+                          <RichEditorialText text={block.lifeExample} {...termTextProps} />
+                        </p>
+                      </div>
+                    </details>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Continuous Textbook Sections (§1 -> §2 -> §3) */}
             <div className="space-y-12">
               {chapter.sections.map((sec) => {
                 const isHighlighted = highlightAnchorId === sec.id;
+                const caseLinks = [
+                  ...activeBriefing.transmissionChain
+                    .filter((item) => item.primerSectionId === sec.id)
+                    .map((item) => ({ anchorId: "transmission", title: item.actor, hint: item.primerHint || item.variable })),
+                  ...activeBriefing.divergences
+                    .filter((item) => item.primerSectionId === sec.id)
+                    .map((item) => ({ anchorId: "debate", title: item.dimension, hint: item.primerHint })),
+                ];
                 return (
                   <section
-                    key={sec.id}
+                    key={`${activeBriefing.id}:${sec.id}`}
                     id={sec.id}
                     className={`scroll-mt-24 transition ${
                       isHighlighted
@@ -670,7 +784,7 @@ export function PrimerSection({
                       </div>
                       {sec.summaryLine && (
                         <p className="mt-2 text-[15px] leading-[1.65] text-muted">
-                          {sec.summaryLine}
+                          <RichEditorialText text={sec.summaryLine} {...termTextProps} />
                         </p>
                       )}
 
@@ -678,16 +792,27 @@ export function PrimerSection({
                       <div className="mt-5 space-y-4 text-[17px] leading-[1.85] text-ink">
                         {sec.paragraphs.map((para, pIdx) => (
                           <p key={pIdx}>
-                            <RichEditorialText
-                              text={para}
-                              evidenceMap={evidenceMap}
-                              terms={chapter.terms}
-                              activeTermId={activeTerm?.id}
-                              onSelectTerm={setActiveTerm}
-                            />
+                            <RichEditorialText text={para} {...termTextProps} />
                           </p>
                         ))}
                       </div>
+
+                      {sec.plainAnalogy && (
+                        <details className="group mt-5 rounded-[8px] border border-rule bg-surface px-4 py-2.5">
+                          <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-3 text-[14px] font-medium text-brand hover:underline [&::-webkit-details-marker]:hidden">
+                            觉得这段有点抽象？换个生活例子慢慢讲
+                            <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 group-open:rotate-180" />
+                          </summary>
+                          <div className="mb-1 mt-2 space-y-2 rounded-[6px] bg-inset p-3.5 text-[14px] leading-[1.75] text-ink">
+                            <h3 className="font-editorial text-[16px] font-semibold">{sec.plainAnalogy.title}</h3>
+                            <p><RichEditorialText text={sec.plainAnalogy.story} {...termTextProps} /></p>
+                            <p className="border-t border-rule pt-2 text-muted">
+                              <span className="font-semibold text-brand">回到本节概念：</span>
+                              <RichEditorialText text={sec.plainAnalogy.bridgeToFormal} {...termTextProps} />
+                            </p>
+                          </div>
+                        </details>
+                      )}
 
                       {/* Optional Formula & Economic Identity Block */}
                       {sec.formulaBlock && (
@@ -815,8 +940,35 @@ export function PrimerSection({
                           <span className="font-semibold text-brand">
                             本节核心：
                           </span>
-                          {sec.keyTakeaway}
+                          <RichEditorialText text={sec.keyTakeaway} {...termTextProps} />
                         </div>
+                      )}
+
+                      {caseLinks.length > 0 && (
+                        <aside className="mt-6 rounded-[8px] border border-rule border-l-2 border-l-brand bg-inset/70 px-4 py-3.5 sm:px-5">
+                          <h3 className="font-editorial text-[16px] font-semibold text-ink">
+                            <span aria-hidden="true">🔎 </span>这一节用来解今天研报的哪一处？
+                          </h3>
+                          <ul className="mt-2 divide-y divide-rule">
+                            {caseLinks.map(({ anchorId, title, hint }, index) => (
+                              <li key={`${anchorId}:${index}`} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
+                                <div className="min-w-0 flex-[1_1_15rem]">
+                                  <p className="text-[14px] font-medium text-ink">
+                                    <span className="text-brand">{anchorId === "debate" ? "双模型交锋" : "宏观传导"}</span> · {title}
+                                  </p>
+                                  {hint && <p className="mt-1 text-[13px] leading-[1.65] text-muted">{hint}</p>}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => returnToBriefing(anchorId)}
+                                  className="min-h-9 text-[13px] font-medium text-brand hover:underline underline-offset-4"
+                                >
+                                  回研报看这一处 →
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        </aside>
                       )}
                     </div>
                   </section>
@@ -840,13 +992,7 @@ export function PrimerSection({
                   <div className="mt-4 space-y-4 text-[17px] leading-[1.85] text-ink">
                     {chapter.caseStudy.paragraphs.map((p, idx) => (
                       <p key={idx}>
-                        <RichEditorialText
-                          text={p}
-                          evidenceMap={evidenceMap}
-                          terms={chapter.terms}
-                          activeTermId={activeTerm?.id}
-                          onSelectTerm={setActiveTerm}
-                        />
+                        <RichEditorialText text={p} {...termTextProps} />
                       </p>
                     ))}
                   </div>
@@ -904,13 +1050,7 @@ export function PrimerSection({
                     <div className="reading-measure mt-5 space-y-4 border-t border-rule pt-5 text-[16px] leading-[1.82] text-ink">
                       {chapter.advancedBox.paragraphs.map((p, idx) => (
                         <p key={idx}>
-                          <RichEditorialText
-                            text={p}
-                            evidenceMap={evidenceMap}
-                            terms={chapter.terms}
-                            activeTermId={activeTerm?.id}
-                            onSelectTerm={setActiveTerm}
-                          />
+                          <RichEditorialText text={p} {...termTextProps} />
                         </p>
                       ))}
                       {chapter.advancedBox.pitfallWarning && (
@@ -954,6 +1094,38 @@ export function PrimerSection({
                 </button>
               </div>
 
+              {chapter.terms.length > 0 && (
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-4 text-[13px]">
+                  <div className="text-muted">
+                    本章收录{" "}
+                    <span className="font-numeric font-medium text-ink">{chapter.terms.length}</span>{" "}
+                    个核心术语，已掌握{" "}
+                    <span className="font-numeric font-medium text-brand">
+                      {chapterMasteredCount} / {chapter.terms.length}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {chapterMasteredCount < chapter.terms.length && (
+                      <button
+                        type="button"
+                        onClick={() => setChapterTermsMastered(chapter.terms, true)}
+                        className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] border border-control bg-surface px-3 font-medium text-ink transition hover:border-brand hover:text-brand"
+                      >
+                        <Check aria-hidden="true" className="h-3.5 w-3.5" />
+                        标记本章术语全部掌握
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setViewMode("glossary")}
+                      className="min-h-[34px] px-2 font-medium text-brand hover:underline underline-offset-4"
+                    >
+                      去术语索引复习
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {chapter.readingQuestions.length > 0 && (
                 <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
                   {chapter.readingQuestions.map((q, idx) => (
@@ -989,40 +1161,29 @@ export function PrimerSection({
                 </div>
               )}
 
-              {/* End-of-chapter quiet term mastery check */}
-              {chapter.terms.length > 0 && (
-                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-4 text-[13px]">
-                  <div className="text-muted">
-                    本章收录{" "}
-                    <span className="font-numeric font-medium text-ink">
-                      {chapter.terms.length}
-                    </span>{" "}
-                    个核心术语，已掌握{" "}
-                    <span className="font-numeric font-medium text-brand">
-                      {chapterMasteredCount} / {chapter.terms.length}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {chapterMasteredCount < chapter.terms.length && (
-                      <button
-                        type="button"
-                        onClick={handleMarkAllChapterTerms}
-                        className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] border border-control bg-surface px-3 font-medium text-ink transition hover:border-brand hover:text-brand"
-                      >
-                        <Check className="h-3.5 w-3.5" />
-                        <span>标记本章术语全部掌握</span>
-                      </button>
-                    )}
+              <div className="mt-6 rounded-[8px] border border-rule border-l-2 border-l-brand bg-surface p-4 sm:p-5">
+                <h3 className="font-editorial text-[18px] font-semibold leading-[1.45] text-ink sm:text-[20px]">
+                  这 {chapter.sections.length} 把钥匙已备齐：回今日研报拆案
+                </h3>
+                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <button
+                    type="button"
+                    onClick={() => returnToBriefing(hasDebate ? "debate" : hasTransmission ? "transmission" : "hero")}
+                    className="min-h-[42px] rounded-[6px] bg-brand px-4 text-[14px] font-medium text-on-brand transition hover:bg-brand-hover"
+                  >
+                    {hasDebate ? "回研报看双模型交锋 →" : hasTransmission ? "回研报看宏观传导 →" : "通读同期研报 →"}
+                  </button>
+                  {hasDebate && hasTransmission && (
                     <button
                       type="button"
-                      onClick={() => setViewMode("glossary")}
-                      className="inline-flex min-h-[34px] items-center gap-1 px-2 font-medium text-brand hover:underline underline-offset-4"
+                      onClick={() => returnToBriefing("transmission")}
+                      className="min-h-[42px] text-[14px] font-medium text-brand hover:underline underline-offset-4"
                     >
-                      <span>去术语索引复习</span>
+                      回看宏观传导 →
                     </button>
-                  </div>
+                  )}
                 </div>
-              )}
+              </div>
             </section>
           </article>
         )}
@@ -1358,7 +1519,7 @@ export function PrimerSection({
             ) : (
               <div className="divide-y divide-rule rounded-[10px] border border-rule bg-surface">
                 {filteredGlossary.map((g) => {
-                  const mastered = masteredLessonIds.includes(g.id);
+                  const mastered = isGlossaryEntryMastered(g);
                   return (
                     <div key={g.id} className="p-5 sm:p-6">
                       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1403,7 +1564,10 @@ export function PrimerSection({
                         <button
                           type="button"
                           aria-pressed={mastered}
-                          onClick={() => onToggleMastered(g.id)}
+                          onClick={() => {
+                            if (g.isLegacy) onToggleMastered(g.id);
+                            else setChapterTermsMastered([g], !mastered);
+                          }}
                           className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-[6px] border px-3 text-[13px] font-medium transition ${
                             mastered
                               ? "border-brand bg-brand-wash text-brand"
@@ -1469,7 +1633,7 @@ export function PrimerSection({
                       <button
                         key={t.id}
                         type="button"
-                        onClick={() => setActiveTerm(t)}
+                        onClick={() => openTerm(t)}
                         className={`rounded-[4px] px-2 py-0.5 text-[12px] transition ${
                           selected
                             ? "bg-brand text-on-brand font-medium"
@@ -1481,48 +1645,20 @@ export function PrimerSection({
                     );
                   })}
                 </div>
-
-                {activeTerm && (
-                  <div className="mt-3 rounded-[8px] border border-rule bg-surface p-3.5 text-[13px] leading-[1.65]">
-                    <div className="font-semibold text-ink">
-                      {activeTerm.term}
-                    </div>
-                    {activeTerm.englishTerm && (
-                      <div className="font-numeric mt-0.5 text-[11px] text-muted">
-                        {activeTerm.englishTerm}
-                      </div>
-                    )}
-                    <p className="mt-2 text-ink">
-                      {activeTerm.shortDefinition}
-                    </p>
-                    {activeTerm.intuitionNote && (
-                      <p className="mt-1.5 text-[12px] text-muted">
-                        {activeTerm.intuitionNote}
-                      </p>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => onToggleMastered(activeTerm.id)}
-                      className={`mt-3 inline-flex items-center gap-1 rounded-[4px] px-2 py-1 text-[12px] font-medium transition ${
-                        masteredLessonIds.includes(activeTerm.id)
-                          ? "bg-brand-wash text-brand"
-                          : "border border-control text-muted hover:text-ink"
-                      }`}
-                    >
-                      <Check className="h-3 w-3" />
-                      <span>
-                        {masteredLessonIds.includes(activeTerm.id)
-                          ? "已掌握"
-                          : "标记已掌握"}
-                      </span>
-                    </button>
-                  </div>
-                )}
               </div>
             )}
           </div>
         )}
       </aside>
+      {viewMode === "chapter" && activeTerm && (
+        <TermPopover
+          term={activeTerm}
+          cardRef={cardRef}
+          mastered={isTermMastered(activeTerm)}
+          onToggleMastered={toggleActiveTermMastered}
+          onClose={closeTerm}
+        />
+      )}
     </div>
   );
 }

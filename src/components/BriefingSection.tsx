@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   AlertTriangle,
   ArrowDown,
@@ -19,6 +20,7 @@ import type {
   DivergenceVerdict,
   DrillUserAttempt,
   ModelView,
+  PrimerSectionBlock,
   RegionTag,
   VerifiedFact,
   WatchStatus,
@@ -26,6 +28,11 @@ import type {
 import { formatRelativeTime } from "@/lib/format";
 import { RichEditorialText } from "./RichEditorialText";
 import type { CrossNavigationTarget } from "./PrimerSection";
+
+const LazyFormulaMath = dynamic(
+  () => import("./FormulaMath").then((m) => m.FormulaMath),
+  { ssr: false }
+);
 
 interface BriefingSectionProps {
   briefings: DailyBriefing[];
@@ -141,6 +148,134 @@ function extractQuantitativeMetrics(facts: VerifiedFact[]): DataStripMetric[] {
   return results;
 }
 
+function PrimerExcerpt({ section, intro }: { section: PrimerSectionBlock; intro?: string }) {
+  const { plainAnalogy, formulaBlock } = section;
+  return (
+    <div className="space-y-3 text-[14px] leading-[1.7] text-ink">
+      {intro && <p>{intro}</p>}
+      {plainAnalogy && (
+        <div>
+          <p className="font-semibold">{plainAnalogy.title}</p>
+          <p className="mt-1">{plainAnalogy.story}</p>
+          <p className="mt-1 text-muted">{plainAnalogy.bridgeToFormal}</p>
+        </div>
+      )}
+      {formulaBlock && (
+        <div className="border-t border-rule pt-2">
+          <p className="text-[13px] font-medium text-brand">{formulaBlock.title}</p>
+          <LazyFormulaMath formula={formulaBlock.formula} displayMode />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PrimerKey({
+  section,
+  number,
+  matchedLabel,
+  onRead,
+  onJumpToMatch,
+}: {
+  section: PrimerSectionBlock;
+  number: number;
+  matchedLabel?: string;
+  onRead: () => void;
+  onJumpToMatch?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const takeaway = section.keyTakeaway || section.summaryLine || section.paragraphs[0];
+
+  return (
+    <li className="rounded-[8px] border border-rule bg-inset/70">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="flex w-full items-start gap-3 rounded-[8px] px-3.5 py-3 text-left transition hover:bg-brand-wash/60 sm:px-4"
+      >
+        <span className="font-numeric shrink-0 rounded-[4px] bg-brand-wash px-2 py-0.5 text-[12px] font-semibold text-brand">
+          钥匙 {String(number).padStart(2, "0")}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="font-editorial block text-[16px] font-semibold leading-[1.4] text-ink">{section.title}</span>
+          {takeaway && (
+            <span className={`mt-1 block text-[13px] text-muted ${open ? "" : "truncate"}`}>
+              {takeaway}
+            </span>
+          )}
+          {matchedLabel && (
+            <span className={`mt-1 block text-[12px] font-medium text-brand ${open ? "" : "truncate"}`}>
+              对应今日研报：{matchedLabel}
+            </span>
+          )}
+        </span>
+        <ChevronDown aria-hidden="true" className={`mt-0.5 h-4 w-4 shrink-0 text-brand ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <div className="border-t border-rule px-3.5 pb-3 pt-3 sm:px-4">
+          <PrimerExcerpt section={section} intro={section.plainAnalogy ? undefined : section.paragraphs[0]} />
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 text-[13px] font-medium text-brand">
+            <button type="button" onClick={onRead} className="min-h-9 hover:underline underline-offset-4">
+              去导读精读这一节 →
+            </button>
+            {onJumpToMatch && (
+              <button type="button" onClick={onJumpToMatch} className="min-h-9 hover:underline underline-offset-4">
+                直达研报这一处 ↓
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function PrincipleCard({
+  section,
+  hint,
+  onRead,
+}: {
+  section?: PrimerSectionBlock;
+  hint?: string;
+  onRead: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <aside className="rounded-[6px] border-l-2 border-l-brand bg-inset/70 px-3.5 py-3 sm:px-4">
+      <p className="text-[13px] font-semibold text-brand">
+        <span aria-hidden="true">🔑 </span>原理透视
+        {section && <span className="font-medium text-muted"> · 对应导读 {section.numberLabel}《{section.title}》</span>}
+      </p>
+      <p className="mt-1 text-[14px] leading-[1.7] text-ink">
+        {hint || "这一处背后的经济学原理，已收录在本期配套导读中。"}
+      </p>
+      <div className="mt-1 flex flex-wrap items-center gap-x-4 text-[13px] font-medium text-brand">
+        {section && (
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen((value) => !value)}
+            className="inline-flex min-h-9 items-center gap-1 hover:underline underline-offset-4"
+          >
+            {open ? "收起原理卡" : "展开对应原理卡"}
+            <ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 ${open ? "rotate-180" : ""}`} />
+          </button>
+        )}
+        <button type="button" onClick={onRead} className="min-h-9 hover:underline underline-offset-4">
+          去导读精读这一节 →
+        </button>
+      </div>
+      {open && section && (
+        <div className="mt-2 rounded-[6px] border border-rule bg-surface p-3">
+          <PrimerExcerpt section={section} intro={section.keyTakeaway || section.summaryLine || section.paragraphs[0]} />
+        </div>
+      )}
+    </aside>
+  );
+}
+
 export function BriefingSection({
   briefings,
   selectedBriefingId,
@@ -231,7 +366,7 @@ export function BriefingSection({
     if (activeBriefing.transmissionChain.length > 0) {
       items.push({ id: "transmission", label: "宏观传导" });
     }
-    if (activeBriefing.views.length > 0) {
+    if (activeBriefing.views.length > 0 || activeBriefing.divergences.length > 0) {
       items.push({ id: "debate", label: "双模型交锋" });
     }
     if (activeBriefing.flashes.length > 0) {
@@ -340,6 +475,7 @@ export function BriefingSection({
   const geminiView = activeBriefing.views.find((v) => v.modelId === "gemini");
   const gptView = activeBriefing.views.find((v) => v.modelId === "gpt");
   const leadDivergence = activeBriefing.divergences[0] ?? null;
+  const hasDebate = activeBriefing.views.length > 0 || leadDivergence !== null;
   const activePath =
     activeBriefing.transmissionChain[activePathIdx] ??
     activeBriefing.transmissionChain[0] ??
@@ -348,6 +484,22 @@ export function BriefingSection({
   const hasTransmission = activeBriefing.transmissionChain.length > 0;
   const hasDraft = Boolean(attempt.userAnswer.trim());
   const chapter = activeBriefing.primerChapter ?? null;
+
+  const openPrimer = (anchorId: string) =>
+    onJumpToTarget({ tab: "primer", briefingId: activeBriefing.id, anchorId });
+
+  const renderPrincipleCard = (item: { primerSectionId?: string; primerHint?: string }, key: string) => {
+    if (!chapter || (!item.primerSectionId && !item.primerHint)) return null;
+    const matchedSec = chapter.sections.find((section) => section.id === item.primerSectionId);
+    return (
+      <PrincipleCard
+        key={`${activeBriefing.id}:${key}`}
+        section={matchedSec}
+        hint={item.primerHint}
+        onRead={() => openPrimer(matchedSec?.id ?? "primer-top")}
+      />
+    );
+  };
 
   const renderEvidenceChip = (eid: string) => {
     const ev = evidenceMap.get(eid);
@@ -657,24 +809,17 @@ export function BriefingSection({
             </div>
           )}
 
-          {/* Companion Economics Textbook Chapter Bookplate Card */}
           {chapter ? (
             <div className="mt-6 rounded-[10px] border border-rule border-l-4 border-l-brand bg-surface p-5 sm:p-6">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2 text-[12px]">
-                    <span className="inline-flex items-center gap-1 font-semibold text-brand">
-                      <BookOpen className="h-3.5 w-3.5" />
-                      配套经济学导读
-                    </span>
-                    <span className="text-muted">·</span>
-                    <span className="font-numeric text-muted">
-                      {chapter.chapterNumber || chapter.topicLabel}
-                    </span>
-                    <span className="text-muted">·</span>
-                    <span className="text-muted">
-                      约 {chapter.readingMinutes} 分钟
-                    </span>
+                  <h2 className="font-editorial text-[21px] font-bold leading-[1.35] text-ink sm:text-[24px]">
+                    读懂本期研报，先拿这 {chapter.sections.length} 把钥匙
+                  </h2>
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px] text-muted">
+                    <span className="font-medium text-ink">{chapter.title}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>约 {chapter.readingMinutes} 分钟</span>
                     {chapter.review.status === "verified" && (
                       <span className="inline-flex items-center gap-1 rounded-[4px] bg-brand-wash px-1.5 py-0.5 text-[11px] font-medium text-brand">
                         <CheckCircle2 className="h-3 w-3" />
@@ -687,65 +832,55 @@ export function BriefingSection({
                         待审校
                       </span>
                     )}
-                  </div>
-                  <h2 className="font-editorial mt-1.5 text-[19px] font-bold leading-[1.35] text-ink sm:text-[21px]">
-                    {chapter.title}
-                  </h2>
-                  {chapter.subtitle && (
-                    <p className="mt-1 text-[14px] leading-[1.6] text-muted">
-                      {chapter.subtitle}
-                    </p>
-                  )}
-
-                  {/* Quick section pills jumping directly into matching textbook section */}
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {chapter.sections.map((s) => (
-                      <button
-                        key={s.id}
-                        type="button"
-                        onClick={() =>
-                          onJumpToTarget({
-                            tab: "primer",
-                            briefingId: activeBriefing.id,
-                            anchorId: s.id,
-                          })
-                        }
-                        className="rounded-[5px] bg-inset px-2.5 py-1 text-[12px] text-ink transition hover:bg-brand-wash hover:text-brand"
-                      >
-                        <span className="font-numeric mr-1 font-semibold text-brand">
-                          {s.numberLabel}
-                        </span>
-                        {s.title}
-                      </button>
-                    ))}
+                    {chapter.review.status === "single_model" && (
+                      <span className="rounded-[4px] bg-inset px-1.5 py-0.5 text-[11px] font-medium text-muted">
+                        单模型初稿
+                      </span>
+                    )}
                   </div>
                 </div>
-
                 <button
                   type="button"
-                  onClick={() =>
-                    onJumpToTarget({
-                      tab: "primer",
-                      briefingId: activeBriefing.id,
-                    })
-                  }
-                  className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-[6px] bg-brand px-4 text-[13px] font-medium text-on-brand transition hover:bg-brand-hover"
+                  onClick={() => openPrimer("primer-top")}
+                  className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 self-start rounded-[6px] bg-brand px-4 text-[13px] font-medium text-on-brand transition hover:bg-brand-hover"
                 >
-                  <span>先读配套导读</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
+                  先读完整配套导读
+                  <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
                 </button>
               </div>
+              <ol className="mt-4 space-y-2">
+                {chapter.sections.map((section, index) => {
+                  const debateIndex = activeBriefing.divergences.findIndex((item) => item.primerSectionId === section.id);
+                  const pathIndex = activeBriefing.transmissionChain.findIndex((item) => item.primerSectionId === section.id);
+                  const matchedLabel = debateIndex >= 0
+                    ? activeBriefing.divergences[debateIndex].dimension
+                    : activeBriefing.transmissionChain[pathIndex]?.variable;
+                  const jumpToMatch = () => {
+                    if (debateIndex > 0) setShowAllDivergences(true);
+                    if (debateIndex < 0 && pathIndex >= 0) setActivePathIdx(pathIndex);
+                    window.requestAnimationFrame(() => {
+                      document.getElementById(debateIndex >= 0 ? "debate" : "transmission")
+                        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    });
+                  };
+                  return (
+                    <PrimerKey
+                      key={`${activeBriefing.id}:${section.id}`}
+                      section={section}
+                      number={index + 1}
+                      matchedLabel={matchedLabel}
+                      onRead={() => openPrimer(section.id)}
+                      onJumpToMatch={debateIndex >= 0 || pathIndex >= 0 ? jumpToMatch : undefined}
+                    />
+                  );
+                })}
+              </ol>
             </div>
           ) : (
             <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-rule pt-4 text-[14px]">
               <button
                 type="button"
-                onClick={() =>
-                  onJumpToTarget({
-                    tab: "primer",
-                    briefingId: activeBriefing.id,
-                  })
-                }
+                onClick={() => openPrimer("primer-top")}
                 className="inline-flex min-h-[38px] items-center gap-1.5 font-medium text-brand hover:underline underline-offset-4"
               >
                 <span>
@@ -1067,7 +1202,7 @@ export function BriefingSection({
               ))}
             </div>
 
-            {/* Directly Visible Condition, Weakest Link & Primer Mechanism Link */}
+            {/* Conditions and weakest link */}
             <div className="mt-4 space-y-3 rounded-[10px] bg-inset p-5 text-[15px] leading-[1.75]">
               <div>
                 <span className="font-semibold text-brand">成立前提：</span>
@@ -1079,34 +1214,15 @@ export function BriefingSection({
                   {activePath.weakestLink}
                 </div>
               )}
-              {activePath.primerSectionId && chapter && (
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-rule pt-3 text-[13px]">
-                  <span className="text-muted">
-                    {activePath.primerHint ||
-                      "这条传导背后的经济学推导，已收录在本期配套导读中"}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onJumpToTarget({
-                        tab: "primer",
-                        briefingId: activeBriefing.id,
-                        anchorId: activePath.primerSectionId,
-                      })
-                    }
-                    className="inline-flex items-center gap-1 font-medium text-brand hover:underline underline-offset-4"
-                  >
-                    <span>查看教材推导</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              )}
+            </div>
+            <div className="mt-4 empty:hidden">
+              {renderPrincipleCard(activePath, `path:${activePathIdx}`)}
             </div>
           </section>
         )}
 
         {/* ==================== GEMINI × GPT DEBATE STAGE ==================== */}
-        {activeBriefing.views.length > 0 && (
+        {hasDebate && (
           <section
             id="debate"
             className={`mt-14 scroll-mt-24 border-t border-rule pt-10 transition ${
@@ -1228,32 +1344,7 @@ export function BriefingSection({
                   </span>
                 </p>
 
-                {leadDivergence.primerHint && chapter && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] bg-brand-wash/45 px-3.5 py-2.5 text-[14px]">
-                    <span className="text-ink">
-                      <span className="font-semibold text-brand">
-                        相关原理：
-                      </span>
-                      {leadDivergence.primerHint}
-                    </span>
-                    {leadDivergence.primerSectionId && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onJumpToTarget({
-                            tab: "primer",
-                            briefingId: activeBriefing.id,
-                            anchorId: leadDivergence.primerSectionId,
-                          })
-                        }
-                        className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-brand hover:underline underline-offset-4"
-                      >
-                        <span>回看教材推导</span>
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </div>
-                )}
+                {renderPrincipleCard(leadDivergence, "lead-debate")}
               </div>
             )}
 
@@ -1427,6 +1518,7 @@ export function BriefingSection({
                           </span>
                           {d.decidingSignal}（复查：{d.checkBy}）
                         </p>
+                        {renderPrincipleCard(d, `other-debate:${idx}`)}
                       </div>
                     ))}
                   </div>
