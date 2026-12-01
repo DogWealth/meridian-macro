@@ -1,11 +1,11 @@
-# 经纬日课（Meridian）· 每日 18:30 双 AI 财报教学日课标准流程（SOP v3 · 三段接力）
+# 经纬日课（Meridian）· 每日 18:30 双 AI 财报教学日课标准流程（SOP v4 · 四段接力）
 
 你正在执行「经纬日课 · Meridian」的每日 18:30（北京时间）**《每日财报教学课》**定时出刊任务。
 目标是用一家真实上市公司的官方一手财报数据，同时交付：
 1. **新手 3 分钟财报扫盲层（`beginnerLayer`）**：围绕 1 个具体问题，用 3 个核心数字 + 三张表分工 + 2 个财务概念大白话扫盲 + 1 道互动小测验，让完全不懂会计的读者也能看懂财报语言并真正长本事；
 2. **进阶财报深挖与双 AI 多空审辩（`deepDive` + `debate` + `coreDivergence`）**：拆解商业模式、利润 vs 自由现金流质量、股权激励（SBC）稀释、资本开支与红旗排雷，并由 Gemini 与 GPT-6.2 Sol 背靠背独立审辩。
 
-为兼顾 **双 AI 50/50 负载均衡**、**严格背靠背不泄题** 与 **小白易懂的报刊级可读性**，请严格按以下 **三段接力流程** 执行，**所有财务数字必须 100% 源自官方冻结包，绝不编造任何财务数据或 AI 目标价**：
+为兼顾 **双 AI 50/50 负载均衡**、**严格背靠背不泄题** 与 **小白易懂的报刊级可读性**，请严格按以下 **四段接力流程** 执行，**所有财务数字必须 100% 源自官方冻结包，绝不编造任何财务数据或 AI 目标价**：
 
 ---
 
@@ -34,7 +34,7 @@
 ## 第二棒：Gemini 4 Neon —— 独立撰写新手扫盲层、进阶深挖与双 AI 合稿
 
 1. **严格盲写（先不读取 `earnings-gpt-*.json`）**：仅读取 `.data/packets/earnings-facts-YYYY-MM-DD-TICKER.json`，独立撰写：
-   - `headline`（18~28 字报刊风标题，直击本期财报最值得学的核心矛盾）与 `subtitle`；
+   - `headline`（15–26 字报刊风标题，直击本期财报最值得学的核心矛盾）与 `subtitle`；
    - `beginnerLayer`：`openingQuestion`、`threeNumbers`（3 个直观核心数字及生活化白话解释）、`threeStatementsMap`（利润表/资产负债表/现金流量表在本期各自讲什么故事）、`coreConcepts`（2 个本期最关键财报概念：大白话定义 + 接地气的生活/小生意类比 + 新手常见误区）、`quickQuiz`（1 道 4 选 1 判断题 + 清晰解析）；
    - `deepDive`：`businessEngine`、`profitVsCashFlow`、`sbcAndCapitalAllocation`、`guidanceAndExpectation`、`redFlags`（2~3 条实质财务风险检查，标明 `需警惕` / `中性跟踪` / `表现健康`）、`postEarningsPriceNote`；
    - Gemini 独立立场（`debate[0]`）。
@@ -58,7 +58,15 @@
    - 拆开 40 字以上的长定语，每段只推进一个财务事实或一层因果；禁止括号套括号，克制感叹号，不用密集斜杠（`/`）堆砌；中英文与数字间留规范空格。
 4. **零失真安全红线**：
    - **绝对禁止改动**任何官方财务数字、百分比、股数、日期、URL、`cik`、`quarters`、`balanceSheet`、枚举值（如 `需警惕` / `中性跟踪` / `表现健康`）或 JSON 字段键名！
-- **准点兜底**：若润色 SubAgent 超时或失败，直接发布第二棒初版 JSON，绝不延误 18:30 出刊。
+- **准点兜底**：若润色 SubAgent 超时或失败，将第二棒初版 JSON 交给第四棒。
+
+---
+
+## 第四棒：专职排版与卡片视觉质检 SubAgent（GPT-6.2 Sol）
+
+润色后、发布前调用 `delegate_task`（`role: "review"`，`target: { providerInstanceId: "codex", driverKind: "codex", model: "gpt-6.2-sol", options: { reasoningEffort: "medium" } }`），审查 `.data/packets/earnings-report-YYYY-MM-DD-TICKER.json`。确认 `headline` 为 15–26 字，`beginnerLayer.threeNumbers[].value` 用紧凑数字和必要单位（以 10 字符以内为宜），长解释移入 `plainHint`。检查表格各列的单元格长度是否均衡，并在手机、平板和桌面宽度抽查标题、数字卡、徽标与表格，确保内容不溢出卡片或页面。
+
+只调整展示文案，原样保留官方数字、财务口径、日期、引用、链接、`quarters`、`balanceSheet` 和 JSON 结构。把排版修订写回同一稿件。若临近 18:30 时无法完成委派，主控快速核对上述项目后按时发布。
 
 ---
 
@@ -68,4 +76,4 @@
 ```bash
 node scripts/publish-earnings.mjs .data/packets/earnings-report-YYYY-MM-DD-TICKER.json
 ```
-确认输出 `PUBLISHED_EARNINGS_OK HTTP=201`（或 `200`）后，简明汇报本期公司、报告期、核心财报教学问题、是否完成第三棒润色与发布结果。
+确认输出 `PUBLISHED_EARNINGS_OK HTTP=201`（或 `200`）后，简明汇报本期公司、报告期、核心财报教学问题、第三棒润色和第四棒排版质检的完成情况与发布结果。

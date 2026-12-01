@@ -1026,15 +1026,15 @@ export function CurriculumSection({
                           className="reading-measure space-y-4"
                         >
                           <div>
-                            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-                              <span className="font-numeric text-[14px] font-semibold text-brand">
+                            <div className="flex items-start gap-2.5">
+                              <span className="font-numeric mt-0.5 shrink-0 text-[14px] font-semibold text-brand">
                                 {sec.numberLabel}
                               </span>
-                              <h3 className="font-editorial text-[21px] font-bold leading-[1.35] text-ink">
+                              <h3 className="font-editorial min-w-0 text-[21px] font-bold leading-[1.35] wrap-anywhere text-ink">
                                 {sec.title}
                               </h3>
                               {stuckChapterSections.includes(sec) && (
-                                <span className="rounded-full bg-caution-wash px-2 py-0.5 text-[11px] font-medium text-caution">
+                                <span className="mt-0.5 shrink-0 whitespace-nowrap rounded-full bg-caution-wash px-2 py-0.5 text-[11px] font-medium text-caution">
                                   难点
                                 </span>
                               )}
@@ -1164,7 +1164,7 @@ export function CurriculumSection({
                                 {sec.comparisonTable.title}
                               </div>
                               <div className="mt-3 overflow-x-auto">
-                                <table className="w-full min-w-[460px] border-collapse text-left text-[13px]">
+                                <table className="w-full min-w-[460px] border-collapse text-left text-[13px] wrap-anywhere">
                                   <thead>
                                     <tr className="border-b-2 border-brand/40 text-muted">
                                       {sec.comparisonTable.columns.map(
@@ -1633,9 +1633,9 @@ export function CurriculumSection({
                                         {c.evidenceSnapshot.map((ev) => (
                                           <div
                                             key={ev.id}
-                                            className="flex flex-wrap items-baseline justify-between gap-2"
+                                            className="flex flex-col items-start gap-2 sm:flex-row sm:justify-between"
                                           >
-                                            <span className="min-w-0 flex-1 text-ink/90">
+                                            <span className="min-w-0 flex-1 wrap-anywhere text-ink/90">
                                               {ev.metric && (
                                                 <span className="font-numeric mr-1.5 font-semibold text-brand">
                                                   [{ev.metric}]
@@ -1648,12 +1648,12 @@ export function CurriculumSection({
                                                 href={ev.url}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
-                                                className="inline-flex shrink-0 items-center gap-0.5 font-medium text-brand hover:underline underline-offset-4"
+                                                className="inline-flex min-w-0 max-w-full shrink-0 items-start gap-0.5 font-medium text-brand hover:underline underline-offset-4 sm:max-w-[40%]"
                                               >
-                                                <span>
+                                                <span className="min-w-0 wrap-anywhere">
                                                   {ev.source || "官方原件"}
                                                 </span>
-                                                <ExternalLink className="h-2.5 w-2.5" />
+                                                <ExternalLink className="mt-0.5 h-2.5 w-2.5 shrink-0" />
                                               </a>
                                             )}
                                           </div>

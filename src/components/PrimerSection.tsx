@@ -480,7 +480,7 @@ export function PrimerSection({
   const hasTransmission = Boolean(activeBriefing?.transmissionChain.length);
 
   return (
-    <div className="relative xl:grid xl:grid-cols-[1fr_minmax(0,832px)_1fr] xl:gap-10">
+    <div className="relative xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(0,832px)_minmax(0,1fr)] xl:gap-6">
       {/* Left Balance Spacer */}
       <div className="hidden xl:block" aria-hidden="true" />
 
@@ -774,11 +774,11 @@ export function PrimerSection({
                     }`}
                   >
                     <div className="reading-measure">
-                      <div className="flex items-baseline gap-3">
-                        <span className="font-numeric text-[15px] font-semibold text-brand">
+                      <div className="flex items-start gap-3">
+                        <span className="font-numeric mt-1 shrink-0 text-[15px] font-semibold text-brand">
                           {sec.numberLabel}
                         </span>
-                        <h2 className="font-editorial text-[23px] font-bold leading-[1.35] text-ink sm:text-[27px]">
+                        <h2 className="font-editorial min-w-0 text-[23px] font-bold leading-[1.35] wrap-anywhere text-ink sm:text-[27px]">
                           {sec.title}
                         </h2>
                       </div>
@@ -901,7 +901,7 @@ export function PrimerSection({
                             {sec.comparisonTable.title}
                           </div>
                           <div className="mt-3.5 overflow-x-auto">
-                            <table className="w-full min-w-[480px] border-collapse text-left text-[14px]">
+                            <table className="w-full min-w-[480px] border-collapse text-left text-[14px] wrap-anywhere">
                               <thead>
                                 <tr className="border-b-2 border-brand/40 text-[12px] text-muted">
                                   {sec.comparisonTable.columns.map((col, ci) => (
@@ -1588,9 +1588,9 @@ export function PrimerSection({
       </div>
 
       {/* Right Sticky Textbook Margin Rail (>=1280px): Chapter TOC + Margin Glossary Note */}
-      <aside className="hidden xl:block">
+      <aside className="hidden min-w-0 xl:block">
         {viewMode === "chapter" && chapter && (
-          <div className="sticky top-28 space-y-8">
+          <div className="sticky top-28 space-y-8 wrap-anywhere">
             {/* Chapter Outline TOC */}
             <div>
               <div className="text-[12px] font-medium tracking-wider text-muted uppercase">
@@ -1634,7 +1634,7 @@ export function PrimerSection({
                         key={t.id}
                         type="button"
                         onClick={() => openTerm(t)}
-                        className={`rounded-[4px] px-2 py-0.5 text-[12px] transition ${
+                        className={`min-w-0 max-w-full rounded-[4px] px-2 py-0.5 text-[12px] transition ${
                           selected
                             ? "bg-brand text-on-brand font-medium"
                             : "bg-inset text-muted hover:text-ink"

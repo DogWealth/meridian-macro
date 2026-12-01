@@ -1,8 +1,8 @@
 import fs from "fs/promises";
 import path from "path";
-import type { DailyBriefing, StorageMode } from "./types";
-import { listBriefings } from "./briefings-store";
-import { getStorageMode } from "./inbox-store";
+import type { DailyBriefing, StorageMode, WatchStatus } from "./types";
+import { listBriefings, updateBriefingWatchItemStatus } from "./briefings-store";
+import { addInboxMessage, getStorageMode } from "./inbox-store";
 import {
   buildManualVerificationResult,
   validateCpiDfii10Window,
@@ -10,6 +10,7 @@ import {
   type MacroVerificationSnapshot,
   type ManualVerificationInput,
   type TrackRecordVerdict,
+  type VerificationEvidenceNumber,
 } from "./macro-verifier";
 
 export type TrackRecordOrigin =
@@ -76,6 +77,34 @@ export interface TrackRecordDataset {
     insufficientEvidence: number;
   };
   storageMode: StorageMode;
+}
+
+export type TrackRecordManualVerificationInput = ManualVerificationInput & {
+  numbers?: Array<VerificationEvidenceNumber & { date?: string }>;
+};
+
+const WATCH_STATUS: Record<TrackRecordVerdict, WatchStatus> = {
+  pending: "pending",
+  confirmed: "confirmed",
+  falsified: "falsified",
+  premise_untriggered: "insufficient_evidence",
+  insufficient_evidence: "insufficient_evidence",
+};
+
+const VERDICT_LABEL: Record<Exclude<TrackRecordVerdict, "pending">, string> = {
+  confirmed: "已证实",
+  falsified: "已证伪",
+  premise_untriggered: "前提未触发",
+  insufficient_evidence: "证据不足",
+};
+
+const SHANGHAI_DATE = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" });
+
+function truncateText(text: string, limit: number): string {
+  const characters = Array.from(text.replace(/\s+/g, " ").trim());
+  return characters.length > limit
+    ? `${characters.slice(0, limit - 1).join("").trimEnd()}…`
+    : characters.join("");
 }
 
 const BUILTIN_US_DEMO_RECORD: TrackRecordItem = {
@@ -586,7 +615,8 @@ export async function runRecordVerification(opts: {
   forceRefresh?: boolean;
   targetMonth?: string;
   eventDate?: string;
-  manualInput?: ManualVerificationInput;
+  manualInput?: TrackRecordManualVerificationInput;
+  notifyInbox?: boolean;
 }): Promise<TrackRecordItem | null> {
   return enqueueWrite(async () => {
     const [stored, briefings] = await Promise.all([
@@ -602,6 +632,13 @@ export async function runRecordVerification(opts: {
 
     if (opts.manualInput) {
       result = buildManualVerificationResult(opts.manualInput);
+      if (opts.manualInput.numbers?.length) {
+        result.snapshot.numbers = opts.manualInput.numbers.map(({ label, value, date, note }) => ({
+          label,
+          value,
+          note: [date, note].filter(Boolean).join(" · ") || undefined,
+        }));
+      }
     } else if (target.verifier.kind === "fred_us_cpi_dfii10") {
       result = await verifyUsCpiVsDfii10Live({
         targetMonth: opts.targetMonth ?? target.verifier.targetMonth,
@@ -646,6 +683,39 @@ export async function runRecordVerification(opts: {
     const next = [...merged];
     next[idx] = updated;
     await writeStoredRecords(next);
+
+    const checkedDate = SHANGHAI_DATE.format(new Date(latest.verifiedAt));
+    if (updated.briefingId && updated.watchId) {
+      const prefix = updated.status === "premise_untriggered" ? "前提未触发：" : "";
+      const reviewNote = truncateText(`[自动复查 ${checkedDate}] ${prefix}${latest.verdictExplanation}`, 200);
+      try {
+        await updateBriefingWatchItemStatus({
+          briefingId: updated.briefingId,
+          watchId: updated.watchId,
+          status: WATCH_STATUS[updated.status],
+          reviewNote,
+        });
+      } catch (err) {
+        console.warn(`回访条目 ${updated.id} 的研报状态回写失败`, err);
+      }
+    }
+
+    if (opts.notifyInbox && updated.status !== "pending") {
+      try {
+        await addInboxMessage({
+          dedupeKey: `verify:${updated.id}:${checkedDate}:${updated.status}`,
+          title: `[${VERDICT_LABEL[updated.status]}] ${updated.title}`,
+          content: truncateText(latest.verdictExplanation, 400),
+          source: "自动核验引擎",
+          tag: "回访复核",
+          priority: updated.status === "falsified" ? "important" : "normal",
+          channel: "system",
+        });
+      } catch (err) {
+        console.warn(`回访条目 ${updated.id} 的收件箱通知写入失败`, err);
+      }
+    }
+
     return updated;
   });
 }

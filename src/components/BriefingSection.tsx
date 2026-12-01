@@ -99,16 +99,23 @@ interface DataStripMetric {
   evidenceId?: string;
 }
 
+function isCompactNumericValue(value: string): boolean {
+  const token = value.trim().normalize("NFKC");
+  return token.length <= 10 && (
+    token === "待核" ||
+    /^[+\-−±]?[¥$€£]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:\s*(?:%|bp|bps|基点|个百分点|点|倍|万|亿|万亿|元|万元|亿元|万亿元|美元|亿美元|万亿美元))?$/i.test(token)
+  );
+}
+
+function dataStripPriority(item: DataStripMetric): number {
+  if (item.needsVerification || item.value.trim() === "待核") return 2;
+  return isCompactNumericValue(item.value) ? 0 : 1;
+}
+
 function extractQuantitativeMetrics(facts: VerifiedFact[]): DataStripMetric[] {
   const results: DataStripMetric[] = [];
 
-  // Prefer structured metricSpec on verified facts first
-  const ordered = [
-    ...facts.filter((f) => f.verificationStatus !== "needs_verification"),
-    ...facts.filter((f) => f.verificationStatus === "needs_verification"),
-  ];
-
-  for (const fact of ordered) {
+  for (const fact of facts) {
     if (fact.metricSpec) {
       results.push({
         id: fact.id,
@@ -120,7 +127,6 @@ function extractQuantitativeMetrics(facts: VerifiedFact[]): DataStripMetric[] {
         needsVerification: fact.verificationStatus === "needs_verification",
         evidenceId: fact.evidenceIds[0],
       });
-      if (results.length >= 3) break;
       continue;
     }
 
@@ -143,9 +149,8 @@ function extractQuantitativeMetrics(facts: VerifiedFact[]): DataStripMetric[] {
       needsVerification: fact.verificationStatus === "needs_verification",
       evidenceId: fact.evidenceIds[0],
     });
-    if (results.length >= 3) break;
   }
-  return results;
+  return results.sort((a, b) => dataStripPriority(a) - dataStripPriority(b)).slice(0, 3);
 }
 
 function PrimerExcerpt({ section, intro }: { section: PrimerSectionBlock; intro?: string }) {
@@ -511,7 +516,7 @@ export function BriefingSection({
         target="_blank"
         rel="noopener noreferrer"
         title={`${ev.source} · ${ev.title}`}
-        className="font-numeric inline-flex items-center gap-0.5 rounded-[4px] border border-rule bg-surface px-1.5 py-0.5 text-[11px] text-brand transition hover:border-brand hover:bg-brand-wash"
+        className="font-numeric inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-[4px] border border-rule bg-surface px-1.5 py-0.5 text-[11px] text-brand transition hover:border-brand hover:bg-brand-wash"
       >
         {eid}
         <ExternalLink className="h-2.5 w-2.5" />
@@ -634,7 +639,7 @@ export function BriefingSection({
   );
 
   return (
-    <div className="relative xl:grid xl:grid-cols-[1fr_minmax(0,832px)_1fr] xl:gap-10">
+    <div className="relative xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(0,832px)_minmax(0,1fr)] xl:gap-6">
       <div className="hidden xl:block" aria-hidden="true" />
 
       <article className="mx-auto w-full max-w-[832px]">
@@ -761,18 +766,24 @@ export function BriefingSection({
                 {dataStrip.map((item, idx) => (
                   <div
                     key={item.id}
-                    className={`flex flex-col justify-between gap-2 py-3.5 first:pt-0 last:pb-0 md:py-0 ${
-                      idx > 0 ? "md:pl-6" : ""
-                    } ${idx < dataStrip.length - 1 ? "md:pr-6" : ""}`}
+                    className={`flex min-w-0 flex-col gap-2.5 py-3.5 first:pt-0 last:pb-0 md:py-0 ${
+                      idx > 0 ? "md:pl-3 lg:pl-6" : ""
+                    } ${idx < dataStrip.length - 1 ? "md:pr-3 lg:pr-6" : ""}`}
                   >
-                    <div className="flex items-baseline justify-between gap-2">
-                      <div className="font-numeric text-[28px] font-semibold leading-[1.15] tracking-tight text-ink md:text-[34px]">
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div
+                        className={`min-w-0 wrap-anywhere font-semibold text-ink ${
+                          isCompactNumericValue(item.value)
+                            ? "font-numeric text-[28px] leading-[1.12] tracking-tight tabular-nums md:text-[34px]"
+                            : "font-editorial text-[17px] leading-[1.42] [text-wrap:pretty] md:text-[18px]"
+                        }`}
+                      >
                         {item.value}
                       </div>
                       {item.evidenceId && renderEvidenceChip(item.evidenceId)}
                     </div>
                     <div>
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5 wrap-anywhere">
                         <span className="text-[14px] font-semibold text-ink">
                           {item.label}
                         </span>
@@ -788,7 +799,7 @@ export function BriefingSection({
                           </span>
                         )}
                       </div>
-                      <div className="mt-1 text-[13px] leading-[1.5] text-muted">
+                      <div className="mt-1 text-[13px] leading-[1.5] wrap-anywhere text-muted">
                         {item.period ? `${item.period} · ` : ""}
                         {item.context}
                       </div>
@@ -1555,8 +1566,8 @@ export function BriefingSection({
             <div className="mt-3 divide-y divide-rule">
               {activeBriefing.flashes.map((flash, idx) => (
                 <div key={idx} className="py-4 first:pt-2">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <div className="flex flex-wrap items-baseline gap-2.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2.5 gap-y-0.5 wrap-anywhere">
                       <span className="text-[12px] font-semibold text-brand">
                         {REGION_LABEL[flash.region]} · {flash.topic}
                       </span>
@@ -1569,7 +1580,7 @@ export function BriefingSection({
                         href={flash.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[12px] font-medium text-brand hover:underline underline-offset-4"
+                        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[12px] font-medium text-brand hover:underline underline-offset-4"
                       >
                         原文
                         <ExternalLink className="h-3 w-3" />
@@ -1804,14 +1815,14 @@ export function BriefingSection({
                     id={`watch-${w.id}`}
                     className="rounded-[10px] border border-rule bg-surface p-5"
                   >
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <h3 className="text-[16px] font-semibold text-ink">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                      <h3 className="min-w-0 flex-1 text-[16px] font-semibold leading-[1.45] wrap-anywhere text-ink">
                         <span className="font-numeric mr-2 text-[13px] text-brand">
                           0{idx + 1}
                         </span>
                         {w.indicator}
                       </h3>
-                      <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                      <div className="flex shrink-0 items-center gap-2 whitespace-nowrap text-[12px]">
                         <span className="text-muted">复查：{w.dueDate}</span>
                         <span
                           className={`rounded-[4px] px-2 py-0.5 font-medium ${badge.style}`}
@@ -1887,8 +1898,8 @@ export function BriefingSection({
       </article>
 
       {/* Right Sticky Editorial TOC (>=1280px) */}
-      <aside className="hidden xl:block">
-        <div className="sticky top-28 w-[156px] space-y-6">
+      <aside className="hidden min-w-0 xl:block">
+        <div className="sticky top-28 w-full space-y-6 wrap-anywhere">
           <div>
             <div className="text-[12px] font-medium tracking-wider text-muted uppercase">
               本期目录

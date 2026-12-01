@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
-import type { DailyBriefing, PrimerChapter, StorageMode } from "./types";
+import type { DailyBriefing, PrimerChapter, StorageMode, WatchStatus } from "./types";
 import { getStorageMode } from "./inbox-store";
 
 const REDIS_KEY = "dailydesk:briefings:v1";
@@ -10,7 +10,18 @@ const MAX_BRIEFINGS = 120;
 
 const globalStore = globalThis as unknown as {
   __dailyDeskBriefings?: DailyBriefing[];
+  __dailyDeskBriefingWriteChain?: Promise<void>;
 };
+
+function enqueueWrite<T>(task: () => Promise<T>): Promise<T> {
+  const base = globalStore.__dailyDeskBriefingWriteChain ?? Promise.resolve();
+  const next = base.then(task, task);
+  globalStore.__dailyDeskBriefingWriteChain = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
 
 async function redisRequest(command: unknown[]): Promise<unknown> {
   const url = process.env.UPSTASH_REDIS_REST_URL!;
@@ -104,6 +115,30 @@ export async function getBriefingById(
 ): Promise<DailyBriefing | null> {
   const items = await readBriefings();
   return items.find((b) => b.id === id) ?? null;
+}
+
+export async function updateBriefingWatchItemStatus(input: {
+  briefingId: string;
+  watchId: string;
+  status: WatchStatus;
+  reviewNote?: string;
+}): Promise<boolean> {
+  return enqueueWrite(async () => {
+    const briefings = await readBriefings();
+    const index = briefings.findIndex((briefing) => briefing.id === input.briefingId);
+    const briefing = briefings[index];
+    const watchIndex = briefing?.watchList?.findIndex((watch) => watch.id === input.watchId) ?? -1;
+    if (watchIndex === -1) return false;
+
+    const watchList = [...briefing.watchList];
+    watchList[watchIndex] = { ...watchList[watchIndex], status: input.status };
+    if (input.reviewNote !== undefined) {
+      watchList[watchIndex].reviewNote = input.reviewNote;
+    }
+    briefings[index] = { ...briefing, watchList };
+    await writeBriefings(briefings);
+    return true;
+  });
 }
 
 export function validateBriefingPayload(
@@ -297,40 +332,44 @@ function computeBriefingDigest(b: DailyBriefing): string {
 export async function upsertBriefing(
   incoming: DailyBriefing
 ): Promise<{ briefing: DailyBriefing; action: "created" | "updated" | "unchanged" }> {
-  const existing = await readBriefings();
-  const idx = existing.findIndex((b) => b.id === incoming.id);
+  return enqueueWrite(async () => {
+    const existing = await readBriefings();
+    const idx = existing.findIndex((b) => b.id === incoming.id);
 
-  if (idx === -1) {
-    await writeBriefings([incoming, ...existing]);
-    return { briefing: incoming, action: "created" };
-  }
+    if (idx === -1) {
+      await writeBriefings([incoming, ...existing]);
+      return { briefing: incoming, action: "created" };
+    }
 
-  const current = existing[idx];
-  const currentDigest = computeBriefingDigest(current);
-  const incomingDigest = computeBriefingDigest(incoming);
+    const current = existing[idx];
+    const currentDigest = computeBriefingDigest(current);
+    const incomingDigest = computeBriefingDigest(incoming);
 
-  if (currentDigest === incomingDigest && current.revision === incoming.revision) {
-    return { briefing: current, action: "unchanged" };
-  }
+    if (currentDigest === incomingDigest && current.revision === incoming.revision) {
+      return { briefing: current, action: "unchanged" };
+    }
 
-  const nextRevision =
-    currentDigest !== incomingDigest
-      ? Math.max(incoming.revision, current.revision + 1)
-      : Math.max(incoming.revision, current.revision);
+    const nextRevision =
+      currentDigest !== incomingDigest
+        ? Math.max(incoming.revision, current.revision + 1)
+        : Math.max(incoming.revision, current.revision);
 
-  const next = [...existing];
-  next[idx] = {
-    ...incoming,
-    revision: nextRevision,
-  };
-  await writeBriefings(next);
-  return { briefing: next[idx], action: "updated" };
+    const next = [...existing];
+    next[idx] = {
+      ...incoming,
+      revision: nextRevision,
+    };
+    await writeBriefings(next);
+    return { briefing: next[idx], action: "updated" };
+  });
 }
 
 export async function deleteBriefing(id: string): Promise<boolean> {
-  const existing = await readBriefings();
-  const next = existing.filter((b) => b.id !== id);
-  if (next.length === existing.length) return false;
-  await writeBriefings(next);
-  return true;
+  return enqueueWrite(async () => {
+    const existing = await readBriefings();
+    const next = existing.filter((b) => b.id !== id);
+    if (next.length === existing.length) return false;
+    await writeBriefings(next);
+    return true;
+  });
 }

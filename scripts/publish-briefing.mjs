@@ -26,6 +26,14 @@ async function loadEnvLocal() {
   }
 }
 
+function warnOnLayoutLength(field, value, maxLength) {
+  if (typeof value !== "string") return;
+  const length = Array.from(value.trim()).length;
+  if (length > maxLength) {
+    console.warn(`LAYOUT_WARNING ${field} is ${length} characters (limit ${maxLength})`);
+  }
+}
+
 async function main() {
   await loadEnvLocal();
   const filePath = process.argv[2];
@@ -123,6 +131,18 @@ async function main() {
   const headers = { "Content-Type": "application/json; charset=utf-8" };
   if (secret) {
     headers["x-briefing-secret"] = secret;
+  }
+
+  if (Array.isArray(payload.verifiedFacts)) {
+    payload.verifiedFacts.forEach((fact, index) => {
+      warnOnLayoutLength(`verifiedFacts[${index}].metricSpec.value`, fact?.metricSpec?.value, 12);
+    });
+  }
+  warnOnLayoutLength("headline", payload.headline, 30);
+  if (Array.isArray(payload.watchList)) {
+    payload.watchList.forEach((item, index) => {
+      warnOnLayoutLength(`watchList[${index}].indicator`, item?.indicator, 42);
+    });
   }
 
   const res = await fetch(targetUrl, {

@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import {
   isPersonalWriteAuthorized,
@@ -11,16 +12,42 @@ import {
   runRecordVerification,
   type CreateTrackRecordInput,
   type MistakeCategory,
+  type TrackRecordManualVerificationInput,
 } from "@/lib/track-record-store";
 import type { ManualVerificationInput } from "@/lib/macro-verifier";
 
 export const dynamic = "force-dynamic";
 
+function isBriefingVerificationAuthorized(request: NextRequest): boolean {
+  const secret = process.env.BRIEFING_SECRET;
+  const headerSecret = request.headers.get("x-briefing-secret");
+  if (!secret || !headerSecret) return false;
+
+  const expected = Buffer.from(secret, "utf8");
+  const provided = Buffer.from(headerSecret, "utf8");
+  return (
+    expected.length === provided.length && crypto.timingSafeEqual(expected, provided)
+  );
+}
+
 function validateManualVerificationPayload(
-  input: ManualVerificationInput
+  input: TrackRecordManualVerificationInput
 ): string | null {
+  if (!["pending", "confirmed", "falsified", "premise_untriggered", "insufficient_evidence"].includes(input.status)) {
+    return "核对裁决状态无效";
+  }
   if (!input.premiseObserved?.trim() || !input.outcomeObserved?.trim()) {
     return "人工核对必须填写前提观测事实与实际结果观测";
+  }
+  if (input.numbers !== undefined && (
+    !Array.isArray(input.numbers) || input.numbers.some((number) =>
+      typeof number?.label !== "string" || !number.label.trim() ||
+      typeof number.value !== "string" || !number.value.trim() ||
+      (number.date !== undefined && typeof number.date !== "string") ||
+      (number.note !== undefined && typeof number.note !== "string")
+    )
+  )) {
+    return "实测读数必须包含名称与数值，日期和备注应为文本";
   }
   if (input.status === "confirmed" || input.status === "falsified") {
     const hasValidUrl = Boolean(
@@ -69,7 +96,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  if (!isPersonalWriteAuthorized(request)) {
+  const personalAuthorized = isPersonalWriteAuthorized(request);
+  if (!personalAuthorized && !isBriefingVerificationAuthorized(request)) {
     return NextResponse.json(
       { error: UNAUTHORIZED_WRITE_MESSAGE },
       { status: 401 }
@@ -86,7 +114,7 @@ export async function POST(request: NextRequest) {
       }
       const manualInput =
         body.manualInput && typeof body.manualInput === "object"
-          ? (body.manualInput as ManualVerificationInput)
+          ? (body.manualInput as TrackRecordManualVerificationInput)
           : undefined;
       if (manualInput) {
         const errMsg = validateManualVerificationPayload(manualInput);
@@ -98,6 +126,7 @@ export async function POST(request: NextRequest) {
       const record = await runRecordVerification({
         id,
         forceRefresh: Boolean(body.forceRefresh),
+        notifyInbox: Boolean(body.notifyInbox),
         targetMonth:
           typeof body.targetMonth === "string" ? body.targetMonth : undefined,
         eventDate:
@@ -111,6 +140,10 @@ export async function POST(request: NextRequest) {
 
       const dataset = await listTrackRecords();
       return NextResponse.json({ ok: true, record, stats: dataset.stats });
+    }
+
+    if (!personalAuthorized) {
+      return NextResponse.json({ error: UNAUTHORIZED_WRITE_MESSAGE }, { status: 401 });
     }
 
     // Create new locked user hypothesis
