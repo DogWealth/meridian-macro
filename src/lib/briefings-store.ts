@@ -1,7 +1,13 @@
 import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
-import type { DailyBriefing, PrimerChapter, StorageMode, WatchStatus } from "./types";
+import type {
+  BriefingBottomLine,
+  DailyBriefing,
+  PrimerChapter,
+  StorageMode,
+  WatchStatus,
+} from "./types";
 import { getStorageMode } from "./inbox-store";
 
 const REDIS_KEY = "dailydesk:briefings:v1";
@@ -207,6 +213,47 @@ export function validateBriefingPayload(
     primerChapter = rawPrimerChapter as unknown as PrimerChapter;
   }
 
+  let bottomLine: BriefingBottomLine | undefined;
+  if (obj.bottomLine && typeof obj.bottomLine === "object") {
+    const rawBl = obj.bottomLine as Record<string, unknown>;
+    const verdictHeadline =
+      typeof rawBl.verdictHeadline === "string" ? rawBl.verdictHeadline.trim() : "";
+    const baseCaseLabel =
+      typeof rawBl.baseCaseLabel === "string" ? rawBl.baseCaseLabel.trim() : "";
+    const hardDataProof = Array.isArray(rawBl.hardDataProof)
+      ? rawBl.hardDataProof
+          .map((item) => (typeof item === "string" ? item.trim() : ""))
+          .filter(Boolean)
+      : [];
+    const flipCondition =
+      typeof rawBl.flipCondition === "string" ? rawBl.flipCondition.trim() : "";
+    const rawPlaybook =
+      rawBl.reusablePlaybook && typeof rawBl.reusablePlaybook === "object"
+        ? (rawBl.reusablePlaybook as Record<string, unknown>)
+        : null;
+    const pbTitle =
+      rawPlaybook && typeof rawPlaybook.title === "string" ? rawPlaybook.title.trim() : "";
+    const pbRule =
+      rawPlaybook && typeof rawPlaybook.rule === "string" ? rawPlaybook.rule.trim() : "";
+    const pbNext =
+      rawPlaybook && typeof rawPlaybook.howToUseNextTime === "string"
+        ? rawPlaybook.howToUseNextTime.trim()
+        : "";
+    if (verdictHeadline && baseCaseLabel && hardDataProof.length > 0 && flipCondition && pbTitle && pbRule) {
+      bottomLine = {
+        verdictHeadline,
+        baseCaseLabel,
+        hardDataProof,
+        flipCondition,
+        reusablePlaybook: {
+          title: pbTitle,
+          rule: pbRule,
+          howToUseNextTime: pbNext,
+        },
+      };
+    }
+  }
+
   const nowIso = new Date().toISOString();
   const briefing: DailyBriefing = {
     schemaVersion: 1,
@@ -299,6 +346,7 @@ export function validateBriefingPayload(
       obj.editorialOpenQuestion.trim()
         ? obj.editorialOpenQuestion.trim()
         : undefined,
+    bottomLine,
     primerChapter,
     economicsPrimer: Array.isArray(obj.economicsPrimer)
       ? (obj.economicsPrimer as DailyBriefing["economicsPrimer"])

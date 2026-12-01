@@ -1,8 +1,8 @@
-# 经纬日课（Meridian）· 每日 09:00 双 AI 定时出刊标准流程（SOP v4 · 四段接力）
+# 经纬日课（Meridian）· 每日 09:00 双 AI 定时出刊标准流程 · SOP v5 · 四段接力（硬数据当场定性版）
 
 你正在执行「经纬日课 · Meridian」的每日 09:00（北京时间）定时出刊任务。
 本次出刊围绕**同一个可用证据检验的宏观问题**，同时交付 3 个核心板块：
-1. **《今日研报》**：中美宏观 + 美股/A股/港股兼顾，严格区分已核验事实、待核验口径与模型分歧。
+1. **《今日研报》**：兼顾中美宏观与美股、A 股、港股。用已核验的硬数据给出明确的当期判断、唯一量化翻盘线和 1 个可复用的判断招式。
 2. **《体系课前导章（教材章节体）》**（`primerChapter`）：一篇配套今日研报的经济学课本章节（900–1,300 字，3 小节连贯推导 + 经算术核验的课堂算例或对照表 + 可选进阶专栏 + 2 道直通同期研报的问题），从今日研报的核心矛盾出发，按第 2.1 节决定复用常设精编章或新编本期专属导读。
 3. **《盘面技析与双 AI 深度复盘特写》**（`technicalAnalysis` + `technicalSpotlight`）：基于真实 OHLCV 与确定性规则引擎提取当日 1 个最具教学价值的多周期事件，所有点位锁死自冻结数据；发布后自动往「收件箱」推一条不剧透的盲测邀请。
 
@@ -18,13 +18,16 @@
 0. **顺手核验往期到期「观察与验证清单」**：运行 `node scripts/verify-track-records.mjs --collect`。
    - 脚本会自动完成所有已到期 FRED 条目的确定性核验，并扫描剩余到期 `pending` 项；若输出 `DUE_FOR_AGENT=0` 则直接跳过进入第 1 步。
    - 若 `DUE_FOR_AGENT>0`，按 `scripts/DAILY_VERIFY_PROMPT.md` 严格依据冻结包 `.data/packets/due-verifications-YYYY-MM-DD.json` 中的真实行情/FRED 数据与官方公告原文给出零编造裁决，写入 `.data/packets/verdicts-YYYY-MM-DD.json` 并运行 `node scripts/verify-track-records.mjs --apply .data/packets/verdicts-YYYY-MM-DD.json`（接口会自动双向同步「回访」账本、往期研报「观察与验证清单」徽标与收件箱通知）。
-1. **采集与冻结原始包**：运行 `node scripts/collect-evidence.mjs`，生成 `.data/packets/packet-YYYY-MM-DD.json`（含新闻证据与标普/纳指/上证/恒生近 45 日真实 OHLCV 与指标）。从中精选 **4~6 条**最具代表性的真实中美宏观/金融/市场证据，重编号为 `e1`..`e6`（周末/假日结合本周数据与上期验证点做「周末复盘与验证特刊」）。
-2. **过事实口径硬闸门**：将每条待引用事实归类为 `kind`（`actual` 官方实际值 / `consensus` 一致预期 / `market_move` 盘面报道 / `policy_signal` 政策动向 / `media_observation` 媒体观察）。
-   - **铁律**：只有原始摘录（`excerpt`）明确支持的数字，才能标为 `verificationStatus: "verified"` 并进入首屏大数字（`metricSpec`）；若标题与摘录口径冲突（如标题写“加速至 X%”，摘录只写“市场预期 X%”），必须标为 `"needs_verification"` 并移出实际值大数字。
-   - 将纯事实冻结包（`editionDate`、`e1..e6`、`verifiedFacts`、`technicalSummary`、4 指数原始 `candles` 与 `indicators`）写入 **`.data/packets/facts-YYYY-MM-DD.json`**（不含任何观点结论）。
-3. **背靠背独立先锁稿**：趁 Gemini 尚未动笔，GPT 仅基于上述冻结事实包，以「定价审阅与反方质疑」角色独立撰写：主假设、最强反证、缺失同窗证据、事实口径勘误、跨市场验证条件（美股/A股/港股/利率汇率）、证伪信号与盘面反方观察，写入 **`.data/packets/gpt-view-YYYY-MM-DD.json`**。
+1. **采集与冻结原始包**。运行 `node scripts/collect-evidence.mjs`，生成 `.data/packets/packet-YYYY-MM-DD.json`。读取其中的新闻证据、四大指数近 45 日 OHLCV 与指标、`macroHardData` 和 `hardDataEvidenceCandidates`。周末与假日用最近已收盘的交易日和最新公布的宏观观察值，标出具体日期，并结合上期验证点做「周末复盘与验证特刊」。
+2. **硬数据准入门槛（消灭“满屏待核”）**。逐项检查原始包中的 `macroHardData.fred`、`macroHardData.crossMarket`、`macroHardData.instantDiagnostics` 和 `evidence[].fullTextExcerpt`。
+   - 优先从 `hardDataEvidenceCandidates` 和能支撑数字的原文精选 **4–6 条**证据，重编号为 `e1`..`e6`。优先用 FRED 的 `DFII10`、`DGS10`、`BAMLH0A0HYM2`，`RSP vs SPY` 等权广度、`XRT vs SPY` 零售相对表现、`SOXX` 和美元兑日元或在岸人民币，以及 BEA、Fed、BLS 公告或中新网引述的可追溯官方数字。逐个核对观察日期、比较区间、单位和原始链接。利率或回报的差用百分点或基点，涨跌幅用百分比。
+   - 若关键字段为空或文章抓取失败，当场重查 FRED 官方序列、Yahoo Finance 对应行情或发布机构的原文，并把查实的数字与链接写入冻结包。每条报价、FRED 观察值和官方发布值都标实际日期，官方数字另注明统计期和口径。相对回报只比较起止日期一致的交易窗口。确有数据断档时，用同期已核验的证据收窄问题，把结论落在有数字支撑的范围内。
+   - 将每条待引用事实归类为 `kind`（`actual` 官方实际值 / `consensus` 一致预期 / `market_move` 盘面报道 / `policy_signal` 政策动向 / `media_observation` 媒体观察）。只有冻结行情、FRED 记录、官方原文或符合该口径的摘录明确支持的数字，才标为 `verificationStatus: "verified"` 并用于 `metricSpec`。若标题与摘录冲突，按原文确认口径。仍待核的数字一律移出实际值大数字。
+   - **淘汰弱消息铁律**。既无官方原文数字、又无法用当日行情或 FRED 交叉核实的聚合转述和标题党观点，一律淘汰出 `verifiedFacts`，最多在次要 `flashes` 一笔带过。例如，聚合摘要转述公募唱多，或标题宣称芯片大涨却给不出样本与涨幅。每期 `verifiedFacts` 中 `verificationStatus: "needs_verification"` 最多 **1 条**，目标为 **0 条**。
+   - 将 `editionDate`、`e1..e6`、`verifiedFacts`、入选硬数据与原文摘录、成对数据的原始链接、`technicalSummary` 和四大指数原始 `candles` 与 `indicators` 写入 **`.data/packets/facts-YYYY-MM-DD.json`**。保留数值、日期和口径，观点另行锁稿。
+3. **背靠背独立先锁稿**。GPT 仅基于冻结事实包，先写清独立主假设、事实口径勘误、盘面反方观察和跨市场验证条件。给出一个由当日硬数据支撑的最强反证及唯一量化翻盘条件，注明指标、阈值和观察窗口，写入 **`.data/packets/gpt-view-YYYY-MM-DD.json`**。
 
-- **配额 / 超时兜底**：若 `codex` 临时不可用、超时或配额不足，主控（Gemini）立刻自行运行 `node scripts/collect-evidence.mjs` 完成事实冻结，降级为 `status: "single_model"` 确保 09:00 准点出刊。
+- **配额 / 超时兜底**。若 `codex` 临时不可用、超时或配额不足，主控（Gemini）立即自行运行 `node scripts/collect-evidence.mjs`，按同一准入门槛完成事实冻结，以 `status: "single_model"` 出刊，并交付有反证和翻盘线的 `bottomLine`。
 
 ---
 
@@ -32,7 +35,7 @@
 
 ### 2.1 严格盲写（严禁提前读取 `gpt-view-YYYY-MM-DD.json`）
 只读取 `.data/packets/facts-YYYY-MM-DD.json`，独立完成：
-- **研报主稿**：`transmissionChain`（2~3 条传导路径，每条须填 `primerSectionId` 与 `primerHint`，按第 2.2 节逐条对齐）与 Gemini 独立观点（`views[0]`，正文内 `[e1]` 句级标注，跨市场分列可验证条件）。
+- **研报主稿**。用当日已核实的硬数据确定一个明确的基准判断（Base Case），写入 Gemini 独立观点 `views[0]`，逐句标注 `[eN]` 并分列跨市场验证条件。撰写 `transmissionChain` 的 2–3 条传导路径，每条填 `primerSectionId` 与 `primerHint`，按第 2.2 节逐条对齐。
 - **前导课教材章（`primerChapter`）**：
   - **选题铁律（严禁张冠李戴）**：先对照 `.data/curriculum-chapters.json` 与下列常设精编章。只有当今日研报的核心矛盾**直接围绕**某篇常设章的机制展开（如 CPI 如何影响 TIPS 实际利率、央行降准如何传导至社融），才沿用精确 `chapterKey` 并设 `reuseMode: "updated_case"`；复用时挂载本期真实案例，保留内置章的迁移题、隔周复答题、反例与金融史对照。
     - `inflation-slowdown-real-rates`（`M2.1` · 通胀与实际利率：CPI 同比放缓、基数效应、费雪恒等式与 TIPS 实际利率 `DFII10`）
@@ -48,12 +51,38 @@
 
 ### 2.2 开箱合稿 + 教材算术快审
 在 Gemini 独立稿锁定后，再读取 `.data/packets/gpt-view-YYYY-MM-DD.json`：
-- 合并双方观点，同步全部事实口径勘误至 `headline`、`subtitle`、`verifiedFacts`、`transmissionChain`、`primerChapter`、`drill` 与 `watchList`；
-- `divergences` 每条须含 `keyAssumption`、`verdict`（`lean_gemini | lean_gpt | insufficient_evidence | awaiting_window_data`）、`verdictLabel` 与 `verdictSummary`。
+- 合并双方观点，同步全部事实口径勘误至 `headline`、`subtitle`、`verifiedFacts`、`transmissionChain`、`primerChapter`、`drill`、`watchList` 与 `bottomLine`。
+- **真立场交锋**。禁止用“可能 A 也可能 B”“谨慎观望、再看看”代替判断，也禁止双方用同一套话复读。Gemini 亮出有硬数字支撑的基准判断。GPT 用当期硬数据攻击这个判断最脆弱的一环，给出最强反证和唯一量化翻盘条件。若已锁定的 GPT 独立稿尚未击中这一前提，双方锁稿后再把该基准判断交给 GPT，请它补写这两项。合稿时让 `bottomLine.flipCondition` 对准这条翻盘线。
+- `divergences` 每条须含 `keyAssumption`、`verdict`（`lean_gemini | lean_gpt | insufficient_evidence | awaiting_window_data`）、`verdictLabel` 与 `verdictSummary`。双模型刊至少 **1 条**核心分歧必须定性，有两条核心分歧可由当期数据判定时两条都定性。填 `lean_gemini` 或 `lean_gpt`，在 `verdictSummary` 中写明支撑裁决的 FRED、等权广度或官方原文数字及 `[eN]` 引用。`insufficient_evidence` 和 `awaiting_window_data` 仅用于确实缺乏同窗证据的次要分歧。
 - **「导读 ↔ 研报」一对一破案对齐**：`transmissionChain` 和 `divergences` 的每一条都必须填 `primerSectionId`，指向本期 `primerChapter.sections[].id` 中实际存在、能解释该条机制的小节；并各写 1~2 句 `primerHint`，用对应小节的原理，把眼前的传导步骤或双 AI 分歧翻译成初学者一眼能懂的话，点明为什么同一个信号会出现两种解读，或靠什么观察就能见分晓。合稿时逐条核对锚点与提示，确保读者顺着提示总能在对应小节找到原理解答。
 - `watchList` 保留 2~3 条可核验规则（写清触发前提、官方指标与 `dataSource` 如 FRED `CPIAUCNS` + `DFII10` 或国家统计局月度公报、精确 `dueDate` 与改判规则），发布后将自动锁定进入「回访」账本；
 - 如时间充裕，可调用 `GPT-6.2 Sol (high)` 对 `primerChapter` 做一次 30 秒限定快审（专查算例算术、因果边界、最强反例与口径一致性）并写入 `primerChapter.review`；临近 09:00 则设为 `"pending_review"` 先准点发布。
-- 将初版完整 JSON 写入 `.data/packets/briefing-YYYY-MM-DD.json`。
+
+### 2.3 必填顶层 `bottomLine` 定性结论卡
+
+每期 JSON 都必须包含 `bottomLine`。用 20–42 字给出当期判词，以不超过 18 字的标签写明倾向。用 2–3 条已核实的硬数字当场作证，每条带 `[eN]`。翻盘条件只用一个可核验的量化信号，写清指标、阈值和观察窗口。每期只教 **1 个**招式，标题 8–18 字，两句讲清判断规则和适用边界，说明下次具体先查哪两个数、如何在 10 秒内定性。按下列结构填写本期内容。
+
+```json
+{
+  "bottomLine": {
+    "verdictHeadline": "一句话给出本期最清晰的判断，明确当前证据支持哪种解释",
+    "baseCaseLabel": "利率回落推升科技股",
+    "hardDataProof": [
+      "第一条当期硬数字及其日期[e1]",
+      "第二条当期硬数字及其日期[e2]",
+      "第三条当期硬数字及其日期[e3]"
+    ],
+    "flipCondition": "写清唯一会推翻基准判断的指标、数值阈值和观察窗口",
+    "reusablePlaybook": {
+      "title": "用等权与实际利率看涨势",
+      "rule": "用两句大白话讲清两个信号怎样合读，以及这条规则在什么情况下有效。",
+      "howToUseNextTime": "列出下次先查的两个数字，以及哪组读数支持哪种阶段判断。"
+    }
+  }
+}
+```
+
+将初版完整 JSON 写入 `.data/packets/briefing-YYYY-MM-DD.json`。
 
 ---
 
@@ -87,6 +116,7 @@
    - 不夹杂未解释的英文黑话（如 `plumbing` 译作“资金管道”，`regime` 译作“宏观环境”），中英文与数字间保持规范空格；拆开 40 字以上的长定语句，每段只推进一层因果，禁止括号套括号，克制感叹号。
 7. **零失真安全红线**：
    - **绝对禁止修改**任何数字、百分比、日期、行情点位、URL、`[e1]..[e6]` 句级引用编号、`primerSectionId`、`id`、`chapterKey`、枚举状态值或 JSON 结构字段！
+8. **润色 `bottomLine`**。`verdictHeadline` 保持 20–42 字，`baseCaseLabel` 至多 18 字，`hardDataProof` 保留 2–3 条各带 `[eN]` 的短句，`reusablePlaybook.title` 保持 8–18 字。把判断招式写到读者可以照做，保留原有事实数字、引用、基准立场和唯一翻盘阈值。
 - **准点兜底**：若润色 SubAgent 临近 09:00 超时或失败，将第二棒初版 JSON 交给第四棒。
 
 ---
@@ -100,6 +130,7 @@
 3. **观察卡**。`watchList[].indicator` 以不超过 32 字为宜。把详细条件写进 `triggerCondition`，并核对窄屏上标题、复查日期和状态徽标均完整可读。
 4. **教材卡**。`primerChapter.sections[].title` 不超过 28 字。检查 `comparisonTable` 每格长度与各列阅读负担，避免单列堆成长段。用 KaTeX 逐条试渲 `formulaBlock.formula` 和 `variableNotes[].symbol`，确认没有渲染错误。
 5. **跳转锚点**。逐条确认 `transmissionChain[]` 和 `divergences[]` 的 `primerSectionId` 指向本期 `primerChapter.sections[].id`；将发现的无效锚点交回主控核对。
+6. **结论卡 `bottomLine`**。确认字段齐全，`verdictHeadline` 为 20–42 字，`baseCaseLabel` 至多 18 字，`hardDataProof` 为 2–3 条紧凑短句且每条 `[eN]` 均指向已核验数据，`reusablePlaybook.title` 为 8–18 字。检查手机与桌面端的判词、证据和翻盘线完整可读，条件或引用有误则交回主控核对。
 
 如有本地预览，抽查手机、平板及 1280、1440、1920px 桌面宽度的首屏、观察卡与目录。把排版微调写回同一稿件并回报检查结果。若临近 09:00 时 `codex` 不可用、超时或额度不足，直接运行下节的 `node scripts/publish-briefing.mjs` 命令，由脚本记录确定性的长度告警并准时出刊。
 
@@ -107,7 +138,7 @@
 
 ## 发布与回读校验
 
-运行发布脚本校验必填字段、句级 `[eN]` 引用和 `primerSectionId` 锚点。超长数据值、标题和观察指标会在发送前输出排版告警，发布继续执行。
+主控先确认 `bottomLine` 齐全、证据引用有效、判词与唯一翻盘线一致，以及 `verifiedFacts` 符合第一棒准入门槛。运行发布脚本校验必填字段、句级 `[eN]` 引用和 `primerSectionId` 锚点。超长数据值、标题和观察指标会在发送前输出排版告警，发布继续执行。
 ```bash
 node scripts/publish-briefing.mjs .data/packets/briefing-YYYY-MM-DD.json
 ```

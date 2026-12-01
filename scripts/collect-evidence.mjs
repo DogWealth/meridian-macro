@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 /**
  * DailyDesk Evidence Packet + Live Market OHLCV Collector
- * Fetches live US & China macro/finance RSS feeds AND 4 major equity indices
- * (S&P 500, Nasdaq 100, SSE Composite, Hang Seng Index) with real indicators,
- * freezing a dated JSON packet for back-to-back Gemini + GPT analysis.
+ * Freezes live news, official releases, rates, cross-market closes, and four
+ * equity indices with OHLCV and indicators for back-to-back Gemini + GPT analysis.
  */
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -100,6 +99,25 @@ const INDICES = [
   { symbol: "^HSI", name: "恒生指数", market: "港股" },
 ];
 
+const FRED_SERIES = [
+  { id: "DFII10", label: "10年期美债实际收益率" },
+  { id: "DGS10", label: "10年期美债名义收益率" },
+  { id: "DGS2", label: "2年期美债收益率" },
+  { id: "T10YIE", label: "10年期盈亏平衡通胀预期" },
+  { id: "BAMLH0A0HYM2", label: "ICE BofA 美国高收益债信用利差" },
+];
+
+const CROSS_MARKET = [
+  { symbol: "SPY", name: "标普 500 市值加权 ETF", region: "US" },
+  { symbol: "RSP", name: "标普 500 等权 ETF", region: "US" },
+  { symbol: "XRT", name: "美国零售消费 ETF", region: "US" },
+  { symbol: "SOXX", name: "美国半导体 ETF", region: "US" },
+  { symbol: "KWEB", name: "海外中概互联 ETF", region: "CN" },
+  { symbol: "USDJPY=X", name: "美元兑日元", region: "GLOBAL" },
+  { symbol: "CNY=X", name: "美元兑在岸人民币", region: "CN" },
+  { symbol: "GC=F", name: "COMEX 黄金期货", region: "GLOBAL" },
+];
+
 const parser = new XMLParser({
   ignoreAttributes: false,
   attributeNamePrefix: "@_",
@@ -114,17 +132,22 @@ function round2(n) {
     : null;
 }
 
-function getShanghaiDate() {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Shanghai",
+function calendarDateFormat(timeZone) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).formatToParts(new Date());
-  const y = parts.find((p) => p.type === "year")?.value ?? "2026";
-  const m = parts.find((p) => p.type === "month")?.value ?? "01";
-  const d = parts.find((p) => p.type === "day")?.value ?? "01";
-  return `${y}-${m}-${d}`;
+  });
+}
+
+function formatCalendarDate(formatter, date) {
+  const parts = Object.fromEntries(formatter.formatToParts(date).map(({ type, value }) => [type, value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+function getShanghaiDate() {
+  return formatCalendarDate(calendarDateFormat("Asia/Shanghai"), new Date());
 }
 
 function cleanText(raw) {
@@ -225,6 +248,95 @@ async function fetchFeed(feed) {
   }
 }
 
+function canEnrichArticle(url) {
+  if (!URL.canParse(url)) return false;
+  const parsed = new URL(url);
+  if (!["http:", "https:"].includes(parsed.protocol)) return false;
+  const { hostname } = parsed;
+  return hostname !== "ft.com" && !hostname.endsWith(".ft.com") && hostname !== "news.google.com";
+}
+
+function extractReleaseBody(html) {
+  // Fed and BLS releases use a content ID, while BEA uses the release-body class.
+  const opening = html.match(/<div\b[^>]*\b(?:id=["'](?:article|bodytext)["']|class=["'][^"']*\brelease-body\b[^"']*["'])[^>]*>/i);
+  if (!opening) return;
+  const rest = html.slice(opening.index + opening[0].length);
+  let depth = 1;
+  for (const tag of rest.matchAll(/<\/?div\b[^>]*>/gi)) {
+    depth += tag[0].startsWith("</") ? -1 : 1;
+    if (depth === 0) return rest.slice(0, tag.index);
+  }
+}
+
+async function enrichArticle(item) {
+  try {
+    const res = await fetch(item.url, {
+      signal: AbortSignal.timeout(7000),
+      headers: {
+        "User-Agent": "Mozilla/5.0 (compatible; DailyDeskCollector/1.1)",
+        Accept: "text/html, application/xhtml+xml;q=0.9",
+      },
+    });
+    if (!res.ok || !canEnrichArticle(res.url || item.url)) return;
+    const html = (await res.text())
+      .replace(/<!--[\s\S]*?-->/g, " ")
+      .replace(/<(script|style|nav|header|footer|noscript|aside)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ");
+    const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main\s*>/i)?.[1];
+    const article = (main ?? html).match(/<article\b[^>]*>([\s\S]*?)<\/article\s*>/i)?.[1];
+    const body = html.match(/<body\b[^>]*>([\s\S]*?)<\/body\s*>/i)?.[1];
+    for (const content of [extractReleaseBody(html), article, main, body ?? html]) {
+      const cleaned = cleanText(content)
+        .replace(/&#(x[\da-f]+|\d+);/gi, (entity, code) => {
+          const value = code[0].toLowerCase() === "x" ? parseInt(code.slice(1), 16) : Number(code);
+          return value > 0 && value <= 0x10ffff ? String.fromCodePoint(value) : entity;
+        })
+        .replace(/\s+/g, " ")
+        .trim();
+      if (cleaned.length >= 180) {
+        item.fullTextExcerpt = cleaned.slice(0, 1600).trimEnd();
+        return;
+      }
+    }
+  } catch {
+    // Keep the RSS evidence even when the publisher blocks or times out on HTML.
+  }
+}
+
+function articlePriority(item) {
+  if (item.kind === "official_release") return 0;
+  if (item.sourceId === "chinanews-finance") return 1;
+  if (item.sourceId === "cnbc-markets") return 2;
+  return 3;
+}
+
+async function collectNews() {
+  const feedResults = await Promise.all(FEEDS.map(fetchFeed));
+  const seenUrls = new Set();
+  const evidence = [];
+  const sourceHealth = [];
+
+  for (const res of feedResults) {
+    sourceHealth.push({
+      feedId: res.feedId,
+      source: res.source,
+      ok: res.ok,
+      count: res.count,
+      ...(res.error ? { error: res.error } : {}),
+    });
+    for (const item of res.items) {
+      if (seenUrls.has(item.url)) continue;
+      seenUrls.add(item.url);
+      evidence.push({ id: `e${evidence.length + 1}`, ...item });
+    }
+  }
+
+  const articles = evidence.filter((item) => canEnrichArticle(item.url)).sort(
+    (a, b) => articlePriority(a) - articlePriority(b) || b.publishedAt.localeCompare(a.publishedAt)
+  );
+  await Promise.all(articles.slice(0, 6).map(enrichArticle));
+  return { evidence, sourceHealth };
+}
+
 function calcSma(closes, period) {
   return closes.map((_, idx) => {
     if (idx + 1 < period) return null;
@@ -276,18 +388,19 @@ function calcAtr14(bars) {
   return round2(r.reduce((a, b) => a + b, 0) / r.length);
 }
 
+async function fetchYahooChart(symbol, range, signal, host = "query1") {
+  const url = `https://${host}.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=1d`;
+  const res = await fetch(url, { signal, headers: { "User-Agent": "Mozilla/5.0" } });
+  if (!res.ok) return null;
+  const payload = await res.json();
+  return payload?.chart?.result?.[0] ?? null;
+}
+
 async function fetchMarketSnapshot(cfg) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 9000);
   try {
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(cfg.symbol)}?range=6mo&interval=1d`;
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: { "User-Agent": "Mozilla/5.0" },
-    });
-    if (!res.ok) return null;
-    const j = await res.json();
-    const r = j?.chart?.result?.[0];
+    const r = await fetchYahooChart(cfg.symbol, "6mo", controller.signal);
     const ts = r?.timestamp ?? [];
     const q = r?.indicators?.quote?.[0];
     if (!q || ts.length < 20) return null;
@@ -362,32 +475,244 @@ async function fetchMarketSnapshot(cfg) {
   }
 }
 
+async function fetchFredSeries(cfg) {
+  try {
+    const res = await fetch(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${cfg.id}`, {
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return null;
+    const csv = await res.text();
+    const observations = [];
+    for (const line of csv.split(/\r?\n/).slice(1)) {
+      const [date, raw] = line.trim().split(",");
+      const value = Number(raw);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !raw?.trim() || !Number.isFinite(value)) continue;
+      observations.push({ date, value });
+    }
+    observations.sort((a, b) => a.date.localeCompare(b.date));
+    const latest = observations.at(-1);
+    if (!latest) return null;
+    const prev = observations.at(-2);
+    const prev5 = observations.at(-6);
+    return {
+      observations,
+      snapshot: {
+        ...cfg,
+        unit: "%",
+        latestDate: latest.date,
+        latestValue: latest.value,
+        prevDate: prev?.date ?? null,
+        prevValue: prev?.value ?? null,
+        change1d: prev ? round2(latest.value - prev.value) : null,
+        change5d: prev5 ? round2(latest.value - prev5.value) : null,
+        change1dBps: prev ? round2((latest.value - prev.value) * 100) : null,
+        url: `https://fred.stlouisfed.org/series/${cfg.id}`,
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+function calcYieldCurve(tenYear, twoYear) {
+  if (!tenYear || !twoYear) return null;
+  const twoYearByDate = new Map(twoYear.observations.map(({ date, value }) => [date, value]));
+  const latest = tenYear.observations.findLast(({ date }) => twoYearByDate.has(date));
+  if (!latest) return null;
+  const spread = latest.value - twoYearByDate.get(latest.date);
+  return { latestDate: latest.date, spreadPp: round2(spread), spreadBps: round2(spread * 100) };
+}
+
+async function fetchDailyCloses(symbol, range, timeoutMs, cutoffMs, host) {
+  try {
+    const chart = await fetchYahooChart(symbol, range, AbortSignal.timeout(timeoutMs), host);
+    const timestamps = chart?.timestamp ?? [];
+    const closes = chart?.indicators?.quote?.[0]?.close ?? [];
+    const session = chart?.meta?.currentTradingPeriod?.regular;
+    const dateFormat = calendarDateFormat(chart?.meta?.exchangeTimezoneName || "UTC");
+    const byDate = new Map();
+    for (let i = 0; i < timestamps.length; i++) {
+      const timestamp = timestamps[i];
+      const close = closes[i];
+      if (!Number.isFinite(timestamp) || !Number.isFinite(close) || timestamp * 1000 > cutoffMs) continue;
+      // The daily chart can include an in-progress regular session, especially for FX.
+      if (session && timestamp >= session.start && cutoffMs < session.end * 1000) continue;
+      byDate.set(formatCalendarDate(dateFormat, timestamp * 1000), close);
+    }
+    return Array.from(byDate, ([date, close]) => ({ date, close })).sort((a, b) => a.date.localeCompare(b.date));
+  } catch {
+    return [];
+  }
+}
+
+function percentChange(latest, prev) {
+  return prev && prev.close !== 0 ? ((latest.close - prev.close) / prev.close) * 100 : null;
+}
+
+async function fetchCrossMarket(cfg, cutoffMs) {
+  const deadline = Date.now() + 8000;
+  let observations = await fetchDailyCloses(cfg.symbol, "1mo", 4000, cutoffMs);
+  const remaining = deadline - Date.now();
+  if (observations.length < 21 && remaining > 0) {
+    // One calendar month can have fewer than 21 closes. The alternate host also covers a failed first request.
+    const alternate = await fetchDailyCloses(cfg.symbol, "3mo", remaining, cutoffMs, "query2");
+    const firstDate = observations.at(-1)?.date ?? "";
+    const alternateDate = alternate.at(-1)?.date ?? "";
+    if (alternateDate > firstDate || (alternateDate === firstDate && alternate.length > observations.length)) {
+      observations = alternate;
+    }
+  }
+  const latest = observations.at(-1);
+  if (!latest) return null;
+  return {
+    observations,
+    snapshot: {
+      symbol: cfg.symbol,
+      name: cfg.name,
+      latestDate: latest.date,
+      close: Number(latest.close.toFixed(cfg.symbol.endsWith("=X") ? 4 : 2)),
+      pct1d: round2(percentChange(latest, observations.at(-2))),
+      pct5d: round2(percentChange(latest, observations.at(-6))),
+      pct20d: round2(percentChange(latest, observations.at(-21))),
+      url: `https://finance.yahoo.com/quote/${encodeURIComponent(cfg.symbol)}`,
+    },
+  };
+}
+
+function calcRelativeReturns(ticker, benchmark) {
+  if (!ticker || !benchmark || ticker.snapshot.latestDate !== benchmark.snapshot.latestDate) return null;
+  const latest = ticker.observations.at(-1);
+  const benchmarkLatest = benchmark.observations.at(-1);
+  const diffFor = (sessions) => {
+    const prior = ticker.observations.at(-sessions - 1);
+    const benchmarkPrior = benchmark.observations.at(-sessions - 1);
+    if (!prior || prior.date !== benchmarkPrior?.date) return null;
+    const tickerReturn = percentChange(latest, prior);
+    const benchmarkReturn = percentChange(benchmarkLatest, benchmarkPrior);
+    return tickerReturn === null || benchmarkReturn === null ? null : round2(tickerReturn - benchmarkReturn);
+  };
+  const pct1dDiff = diffFor(1);
+  const pct5dDiff = diffFor(5);
+  if (pct1dDiff === null && pct5dDiff === null) return null;
+  return { pct1dDiff, pct5dDiff, latestDate: latest.date };
+}
+
+function formatSigned(value) {
+  return value > 0 ? `+${value}` : String(value);
+}
+
+function hardDataCandidate({ sourceId, source, region, title, url, urls, date, excerpt }) {
+  return {
+    sourceId,
+    source,
+    region,
+    kind: "market_data",
+    title,
+    url,
+    ...(urls ? { urls } : {}),
+    period: date,
+    // This timestamp carries the observation date for the briefing evidence schema.
+    publishedAt: `${date}T00:00:00.000Z`,
+    excerpt,
+  };
+}
+
+async function collectHardData(cutoffMs) {
+  const [fredResults, crossResults] = await Promise.all([
+    Promise.all(FRED_SERIES.map(fetchFredSeries)),
+    Promise.all(CROSS_MARKET.map((cfg) => fetchCrossMarket(cfg, cutoffMs))),
+  ]);
+  const fred = {};
+  const crossMarket = {};
+  const instantDiagnostics = {};
+  const hardDataEvidenceCandidates = [];
+  const fredById = new Map();
+  const marketBySymbol = new Map();
+
+  for (const result of fredResults.filter(Boolean)) {
+    const { snapshot: series } = result;
+    fred[series.id] = series;
+    fredById.set(series.id, result);
+    const dayChange = series.change1dBps === null
+      ? ""
+      : `，较 ${series.prevDate} ${formatSigned(series.change1dBps)} 个基点`;
+    hardDataEvidenceCandidates.push(hardDataCandidate({
+      sourceId: "fred", source: "FRED", region: "US",
+      title: `${series.label}（${series.id}）`, url: series.url, date: series.latestDate,
+      excerpt: `${series.latestDate} ${series.label}为 ${series.latestValue}%${dayChange}。`,
+    }));
+  }
+
+  const yieldCurve = calcYieldCurve(fredById.get("DGS10"), fredById.get("DGS2"));
+  if (yieldCurve) {
+    fred.yieldCurve10s2s = yieldCurve;
+    hardDataEvidenceCandidates.push(hardDataCandidate({
+      sourceId: "fred", source: "FRED", region: "US", title: "美国 10 年期与 2 年期国债期限利差",
+      url: fred.DGS10.url, urls: [fred.DGS10.url, fred.DGS2.url], date: yieldCurve.latestDate,
+      excerpt: `${yieldCurve.latestDate} DGS10 与 DGS2 的同日利差为 ${formatSigned(yieldCurve.spreadPp)} 个百分点（${formatSigned(yieldCurve.spreadBps)} 个基点）。`,
+    }));
+  }
+
+  for (const result of crossResults.filter(Boolean)) {
+    const { snapshot } = result;
+    marketBySymbol.set(snapshot.symbol, result);
+    crossMarket[snapshot.symbol] = snapshot;
+  }
+
+  const benchmark = marketBySymbol.get("SPY");
+  const relativePairs = [
+    { symbol: "RSP", key: "rspVsSpy", label: "标普 500 等权广度", ahead: "等权跑赢，涨势更广或跌势更轻", behind: "市值加权跑赢，大市值成分股相对占优", flat: "等权与市值加权回报持平" },
+    { symbol: "XRT", key: "xrtVsSpy", label: "美国零售板块", ahead: "零售股跑赢大盘", behind: "零售股落后于大盘", flat: "零售股与大盘回报持平" },
+    { symbol: "SOXX", key: "soxxVsSpy", label: "美国半导体板块" },
+  ];
+  for (const pair of relativePairs) {
+    const ticker = marketBySymbol.get(pair.symbol);
+    const spread = calcRelativeReturns(ticker, benchmark);
+    if (!spread) continue;
+    const { pct1dDiff, pct5dDiff, latestDate } = spread;
+    const hintDiff = pct1dDiff ?? pct5dDiff;
+    if (pair.ahead) {
+      const hint = hintDiff > 0 ? pair.ahead : hintDiff < 0 ? pair.behind : pair.flat;
+      spread.interpretationHint = `${pct1dDiff === null ? "近 5 个共同交易日" : "最近共同交易日"}，${hint}。`;
+    }
+    instantDiagnostics[pair.key] = spread;
+    const windows = [];
+    if (pct1dDiff !== null) {
+      windows.push(`1 日回报 ${ticker.snapshot.pct1d}% 对 ${benchmark.snapshot.pct1d}%，相差 ${formatSigned(pct1dDiff)} 个百分点`);
+    }
+    if (pct5dDiff !== null) windows.push(`5 日回报差 ${formatSigned(pct5dDiff)} 个百分点`);
+    hardDataEvidenceCandidates.push(hardDataCandidate({
+      sourceId: "yahoo-finance", source: "Yahoo Finance", region: "US",
+      title: `${pair.label}（${pair.symbol} vs SPY）`, url: ticker.snapshot.url,
+      urls: [ticker.snapshot.url, benchmark.snapshot.url], date: latestDate,
+      excerpt: `${latestDate} 收盘，${pair.symbol} 对比 SPY 的${windows.join("，")}。`,
+    }));
+  }
+
+  for (const { symbol, region } of CROSS_MARKET) {
+    const ticker = crossMarket[symbol];
+    if (!ticker) continue;
+    const moves = [[1, ticker.pct1d], [5, ticker.pct5d], [20, ticker.pct20d]]
+      .filter(([, value]) => value !== null)
+      .map(([days, value]) => `${days} 日 ${formatSigned(value)}%`);
+    hardDataEvidenceCandidates.push(hardDataCandidate({
+      sourceId: "yahoo-finance", source: "Yahoo Finance", region,
+      title: `${ticker.name}（${symbol}）`, url: ticker.url, date: ticker.latestDate,
+      excerpt: `${ticker.latestDate} ${ticker.name}收盘为 ${ticker.close}${moves.length ? `，${moves.join("，")}` : ""}。`,
+    }));
+  }
+
+  return { macroHardData: { fred, crossMarket, instantDiagnostics }, hardDataEvidenceCandidates };
+}
+
 async function main() {
   const editionDate = process.argv[2] || getShanghaiDate();
   const cutoffAt = new Date().toISOString();
-  const [feedResults, marketResults] = await Promise.all([
-    Promise.all(FEEDS.map(fetchFeed)),
+  const [{ evidence, sourceHealth }, marketResults, hardData] = await Promise.all([
+    collectNews(),
     Promise.all(INDICES.map(fetchMarketSnapshot)),
+    collectHardData(Date.parse(cutoffAt)),
   ]);
-
-  const seenUrls = new Set();
-  const evidence = [];
-  const sourceHealth = [];
-
-  for (const res of feedResults) {
-    sourceHealth.push({
-      feedId: res.feedId,
-      source: res.source,
-      ok: res.ok,
-      count: res.count,
-      ...(res.error ? { error: res.error } : {}),
-    });
-    for (const item of res.items) {
-      if (seenUrls.has(item.url)) continue;
-      seenUrls.add(item.url);
-      evidence.push({ id: `e${evidence.length + 1}`, ...item });
-    }
-  }
 
   const marketSnapshots = marketResults.filter(Boolean);
 
@@ -399,6 +724,7 @@ async function main() {
     sourceHealth,
     evidence,
     marketSnapshots,
+    ...hardData,
   };
 
   const outDir = path.join(process.cwd(), ".data", "packets");
@@ -414,6 +740,7 @@ async function main() {
     "SOURCE_HEALTH=" +
       sourceHealth.map((s) => `${s.feedId}:${s.ok ? s.count : "ERR"}`).join(", ")
   );
+  console.log(`HARD_DATA_CANDIDATES=${hardData.hardDataEvidenceCandidates.length} FULL_TEXT_ITEMS=${evidence.filter((item) => item.fullTextExcerpt).length}`);
   console.log("\n=== MARKET SNAPSHOTS (REAL OHLCV) ===");
   for (const m of marketSnapshots) {
     const i = m.indicators;

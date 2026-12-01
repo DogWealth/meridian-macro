@@ -489,6 +489,20 @@ export function BriefingSection({
   const hasTransmission = activeBriefing.transmissionChain.length > 0;
   const hasDraft = Boolean(attempt.userAnswer.trim());
   const chapter = activeBriefing.primerChapter ?? null;
+  const { bottomLine } = activeBriefing;
+  const verifiedFacts = activeBriefing.verifiedFacts.filter(
+    (fact) => fact.verificationStatus !== "needs_verification"
+  );
+  const pendingFacts = activeBriefing.verifiedFacts.filter(
+    (fact) => fact.verificationStatus === "needs_verification"
+  );
+
+  const editorialOpenQuestion = activeBriefing.editorialOpenQuestion && (
+    <div className="mt-5 rounded-[8px] border-l-2 border-caution bg-caution-wash/60 px-4 py-3 text-[15px] leading-[1.7] text-ink">
+      <span className="font-semibold text-caution">本期核心待核验：</span>
+      {activeBriefing.editorialOpenQuestion}
+    </div>
+  );
 
   const openPrimer = (anchorId: string) =>
     onJumpToTarget({ tab: "primer", briefingId: activeBriefing.id, anchorId });
@@ -521,6 +535,52 @@ export function BriefingSection({
         {eid}
         <ExternalLink className="h-2.5 w-2.5" />
       </a>
+    );
+  };
+
+  const renderFact = (fact: VerifiedFact, index: number) => {
+    const needsVerification = fact.verificationStatus === "needs_verification";
+    return (
+      <li
+        key={fact.id}
+        className={`rounded-[8px] border px-4 py-3 text-[15px] leading-[1.75] text-ink ${
+          needsVerification
+            ? "border-caution/30 bg-caution-wash/50"
+            : "border-rule/70 bg-surface"
+        }`}
+      >
+        <div className="flex flex-wrap items-center gap-2 text-[12px]">
+          <span className="font-numeric font-semibold text-muted">
+            {String(index + 1).padStart(2, "0")}
+          </span>
+          {fact.kind && (
+            <span
+              className={`rounded-[4px] px-1.5 py-0.5 font-medium ${
+                needsVerification
+                  ? "bg-caution-wash text-caution"
+                  : "bg-inset text-muted"
+              }`}
+            >
+              {FACT_KIND_LABEL[fact.kind]}
+            </span>
+          )}
+          {needsVerification && (
+            <span className="inline-flex items-center gap-1 font-medium text-caution">
+              <AlertTriangle aria-hidden="true" className="h-3 w-3" />
+              口径待核验
+            </span>
+          )}
+          {fact.metric && (
+            <span className="font-numeric font-semibold text-brand">
+              {fact.metric}
+            </span>
+          )}
+          <span className="ml-auto inline-flex flex-wrap gap-1">
+            {fact.evidenceIds.map(renderEvidenceChip)}
+          </span>
+        </div>
+        <p className="mt-1.5">{fact.text}</p>
+      </li>
     );
   };
 
@@ -810,15 +870,68 @@ export function BriefingSection({
             </div>
           )}
 
-          {/* Biggest Open Verification Question */}
-          {activeBriefing.editorialOpenQuestion && (
-            <div className="mt-5 rounded-[8px] border-l-2 border-caution bg-caution-wash/60 px-4 py-3 text-[15px] leading-[1.7] text-ink">
-              <span className="font-semibold text-caution">
-                本期核心待核验：
-              </span>
-              {activeBriefing.editorialOpenQuestion}
-            </div>
+          {bottomLine && (
+            <section
+              key={activeBriefing.id}
+              aria-labelledby="bottom-line-heading"
+              className="mt-6 rounded-[10px] border border-brand/30 border-l-4 border-l-brand bg-surface p-5 sm:p-6"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[12px] font-bold tracking-wide text-brand uppercase">
+                  今日定性结论
+                </span>
+                <span className="rounded-[4px] bg-brand-wash px-2 py-0.5 text-[12px] font-medium text-brand">
+                  {bottomLine.baseCaseLabel}
+                </span>
+              </div>
+
+              <h2
+                id="bottom-line-heading"
+                className="font-editorial mt-2.5 text-[20px] font-bold leading-[1.38] text-ink sm:text-[22px]"
+              >
+                <RichEditorialText
+                  text={bottomLine.verdictHeadline}
+                  evidenceMap={evidenceMap}
+                />
+              </h2>
+
+              {bottomLine.hardDataProof.length > 0 && (
+                <div className="mt-4">
+                  <h3 className="text-[13px] font-semibold text-muted">硬数据当场作证</h3>
+                  <ul className="mt-1.5 list-disc space-y-1.5 pl-5 text-[14px] leading-[1.65] text-ink marker:text-brand">
+                    {bottomLine.hardDataProof.map((proof, index) => (
+                      <li key={index}>
+                        <RichEditorialText text={proof} evidenceMap={evidenceMap} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <p className="mt-4 rounded-[6px] bg-caution-wash/70 px-3.5 py-2.5 text-[14px] leading-[1.65] text-ink">
+                <span className="font-semibold text-caution">唯一翻盘线：</span>
+                <RichEditorialText
+                  text={bottomLine.flipCondition}
+                  evidenceMap={evidenceMap}
+                />
+              </p>
+
+              <div className="mt-4 border-t border-rule pt-4">
+                <h3 className="text-[13px] font-semibold text-muted">今天真正带走的 1 个招式</h3>
+                <p className="mt-1.5 text-[15px] font-semibold text-brand">
+                  {bottomLine.reusablePlaybook.title}
+                </p>
+                <p className="mt-1 text-[14px] leading-[1.7] text-ink">
+                  {bottomLine.reusablePlaybook.rule}
+                </p>
+                <p className="mt-1 text-[13px] leading-[1.65] text-muted">
+                  下次遇到同类行情怎么用：{bottomLine.reusablePlaybook.howToUseNextTime}
+                </p>
+              </div>
+            </section>
           )}
+
+          {!bottomLine && editorialOpenQuestion}
 
           {chapter ? (
             <div className="mt-6 rounded-[10px] border border-rule border-l-4 border-l-brand bg-surface p-5 sm:p-6">
@@ -917,6 +1030,8 @@ export function BriefingSection({
               </button>
             </div>
           )}
+
+          {bottomLine && editorialOpenQuestion}
 
           {/* Quick Jump & Assets Strip */}
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3 text-[13px] text-muted">
@@ -1022,54 +1137,35 @@ export function BriefingSection({
             </button>
           </div>
 
-          <ol className="reading-measure mt-5 space-y-3.5">
-            {activeBriefing.verifiedFacts.map((fact, idx) => {
-              const needsVerify =
-                fact.verificationStatus === "needs_verification";
-              return (
-                <li
-                  key={fact.id}
-                  className={`rounded-[8px] px-4 py-3 text-[15px] leading-[1.75] ${
-                    needsVerify
-                      ? "border border-caution/30 bg-caution-wash/50 text-ink"
-                      : "bg-surface border border-rule/70 text-ink"
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center gap-2 text-[12px]">
-                    <span className="font-numeric font-semibold text-muted">
-                      0{idx + 1}
-                    </span>
-                    {fact.kind && (
-                      <span
-                        className={`rounded-[4px] px-1.5 py-0.5 font-medium ${
-                          needsVerify
-                            ? "bg-caution-wash text-caution"
-                            : "bg-inset text-muted"
-                        }`}
-                      >
-                        {FACT_KIND_LABEL[fact.kind]}
-                      </span>
-                    )}
-                    {needsVerify && (
-                      <span className="inline-flex items-center gap-1 font-medium text-caution">
-                        <AlertTriangle className="h-3 w-3" />
-                        口径待核验
-                      </span>
-                    )}
-                    {fact.metric && (
-                      <span className="font-numeric font-semibold text-brand">
-                        {fact.metric}
-                      </span>
-                    )}
-                    <span className="ml-auto inline-flex flex-wrap gap-1">
-                      {fact.evidenceIds.map(renderEvidenceChip)}
-                    </span>
-                  </div>
-                  <p className="mt-1.5">{fact.text}</p>
-                </li>
-              );
-            })}
-          </ol>
+          {verifiedFacts.length > 0 && (
+            <ol className="reading-measure mt-5 space-y-3.5">
+              {verifiedFacts.map(renderFact)}
+            </ol>
+          )}
+
+          {pendingFacts.length > 0 && (
+            <details
+              key={activeBriefing.id}
+              open={verifiedFacts.length < 2 && pendingFacts.length < 3}
+              className="reading-measure group mt-4 rounded-[8px] border border-rule bg-inset"
+            >
+              <summary className="flex min-h-[40px] cursor-pointer list-none items-center justify-between gap-2 rounded-[8px] px-4 py-2 text-[13px] font-medium text-muted hover:text-ink [&::-webkit-details-marker]:hidden">
+                <span>
+                  另有 {pendingFacts.length} 条口径待核线索
+                  <span className="group-open:hidden">（点击查看）</span>
+                </span>
+                <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 group-open:rotate-180" />
+              </summary>
+              <ol
+                start={verifiedFacts.length + 1}
+                className="space-y-3.5 px-3 pb-3"
+              >
+                {pendingFacts.map((fact, index) =>
+                  renderFact(fact, verifiedFacts.length + index)
+                )}
+              </ol>
+            </details>
+          )}
 
           {showRawEvidence && (
             <div className="mt-5 rounded-[10px] bg-inset p-5 sm:p-6">

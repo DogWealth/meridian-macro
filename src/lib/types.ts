@@ -699,6 +699,18 @@ export interface DailyEarningsReport {
   };
 }
 
+export interface BriefingBottomLine {
+  verdictHeadline: string;
+  baseCaseLabel: string;
+  hardDataProof: string[];
+  flipCondition: string;
+  reusablePlaybook: {
+    title: string;
+    rule: string;
+    howToUseNextTime: string;
+  };
+}
+
 export interface DailyBriefing {
   schemaVersion: 1;
   id: string;
@@ -709,6 +721,7 @@ export interface DailyBriefing {
   status: BriefingStatus;
   headline: string;
   subtitle: string;
+  bottomLine?: BriefingBottomLine;
   topic: NewsCategory;
   regions: RegionTag[];
   assets: string[];
