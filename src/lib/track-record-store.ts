@@ -1,10 +1,12 @@
 import fs from "fs/promises";
 import path from "path";
-import type { DailyBriefing, StorageMode, WatchStatus } from "./types";
+import type { DailyBriefing, DailyEarningsReport, StorageMode, WatchStatus } from "./types";
 import { listBriefings, updateBriefingWatchItemStatus } from "./briefings-store";
+import { listEarningsReports } from "./earnings-store";
 import { addInboxMessage, getStorageMode } from "./inbox-store";
 import {
   buildManualVerificationResult,
+  isValidIsoDate,
   validateCpiDfii10Window,
   verifyUsCpiVsDfii10Live,
   type MacroVerificationSnapshot,
@@ -13,9 +15,14 @@ import {
   type VerificationEvidenceNumber,
 } from "./macro-verifier";
 
+export type TrackRecordCategory = "macro" | "technical" | "earnings";
+
 export type TrackRecordOrigin =
   | "builtin_demo"
   | "briefing_watch"
+  | "briefing_bottomline"
+  | "technical_spotlight"
+  | "earnings_check"
   | "user_manual";
 
 export type TrackRecordVerifierKind =
@@ -35,6 +42,16 @@ export type MistakeCategory =
 export interface TrackRecordItem {
   id: string;
   origin: TrackRecordOrigin;
+  category?: TrackRecordCategory;
+  sourceTab?: "briefing" | "technical" | "earnings";
+  sourceAnchorId?: string;
+  earningsReportId?: string;
+  ticker?: string;
+  stances?: {
+    question?: string;
+    gemini?: string;
+    gpt?: string;
+  };
   briefingId?: string;
   editionDate?: string;
   watchId?: string;
@@ -75,6 +92,18 @@ export interface TrackRecordDataset {
     falsified: number;
     premiseUntriggered: number;
     insufficientEvidence: number;
+    byCategory: {
+      macro: number;
+      technical: number;
+      earnings: number;
+    };
+    aiScoreboard: {
+      geminiWins: number;
+      gptWins: number;
+      bothWins: number;
+      neitherWins: number;
+      totalScored: number;
+    };
   };
   storageMode: StorageMode;
 }
@@ -110,6 +139,7 @@ function truncateText(text: string, limit: number): string {
 const BUILTIN_US_DEMO_RECORD: TrackRecordItem = {
   id: "tr:demo:us-cpi-dfii10",
   origin: "builtin_demo",
+  category: "macro",
   chapterKey: "inflation-slowdown-real-rates",
   title:
     "【美国线】2026-07 美国 CPI 同比放缓（2026-08-12 发布）时，10Y 实际利率 DFII10 是否下行？",
@@ -154,6 +184,7 @@ const BUILTIN_US_DEMO_RECORD: TrackRecordItem = {
 const BUILTIN_CN_DEMO_RECORD: TrackRecordItem = {
   id: "tr:demo:cn-cpi-m1-m2",
   origin: "builtin_demo",
+  category: "macro",
   chapterKey: "reserves-credit-creation",
   title:
     "【中国线】中国 CPI 与社融 / M1-M2 核验：银行放贷回暖后，钱真的开始流动和花出去了吗？",
@@ -325,6 +356,9 @@ function convertBriefingWatchItems(briefing: DailyBriefing): TrackRecordItem[] {
     return {
       id,
       origin: "briefing_watch",
+      category: "macro",
+      sourceTab: "briefing",
+      sourceAnchorId: `watch-${w.id}`,
       briefingId: briefing.id,
       editionDate: briefing.editionDate,
       watchId: w.id,
@@ -366,27 +400,181 @@ function convertBriefingWatchItems(briefing: DailyBriefing): TrackRecordItem[] {
   });
 }
 
+function addCalendarDays(editionDate: string, days: number): string {
+  if (!isValidIsoDate(editionDate)) return "待定复查窗口";
+  const date = new Date(`${editionDate}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function extractTechnicalDueDate(condition: string, editionDate: string): string | undefined {
+  const [editionYear, editionMonth] = editionDate.split("-").map(Number);
+  const pattern = /(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)|(?<!\d)(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*(?:[日号]?\s*[-–—－~～至到]\s*(\d{1,2})\s*[日号]|[日号])/g;
+  let lastDate: string | undefined;
+
+  for (const [, isoDate, explicitYear, month, startDay, endDay] of condition.matchAll(pattern)) {
+    // A yearless date near New Year belongs to the year closest to the edition month.
+    const monthOffset = Number(month) - editionMonth;
+    const year = explicitYear ?? String(editionYear - Number(monthOffset > 6) + Number(monthOffset < -6));
+    const date = isoDate ?? `${year}-${month.padStart(2, "0")}-${(endDay ?? startDay).padStart(2, "0")}`;
+    if (isValidIsoDate(date)) lastDate = date;
+  }
+
+  return lastDate;
+}
+
+function convertBriefingPredictions(briefing: DailyBriefing): TrackRecordItem[] {
+  const items = convertBriefingWatchItems(briefing);
+  const { id, editionDate, bottomLine, technicalSpotlight: spot } = briefing;
+  const lockedAt = briefing.publishedAt || `${editionDate}T09:00:00+08:00`;
+
+  if (bottomLine) {
+    const watchDates = items.flatMap(({ dueDate }) =>
+      (dueDate?.match(/(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/g) ?? []).filter(isValidIsoDate)
+    ).sort();
+    items.push({
+      id: `tr:bottomline:${id}`,
+      origin: "briefing_bottomline",
+      category: "macro",
+      sourceTab: "briefing",
+      sourceAnchorId: "hero",
+      briefingId: id,
+      editionDate,
+      chapterKey: briefing.primerChapter?.chapterKey,
+      title: `${editionDate} · 本期研报主判：${bottomLine.verdictHeadline}`,
+      lockedAt,
+      dueDate: watchDates[0] ?? addCalendarDays(editionDate, 4),
+      lockedStatement: {
+        hypothesis: bottomLine.verdictHeadline,
+        premise: bottomLine.hardDataProof.join("；"),
+        criterion: bottomLine.baseCaseLabel,
+        falsificationRule: bottomLine.flipCondition,
+      },
+      stances: {
+        question: briefing.headline,
+        gemini: briefing.views?.[0]?.headlineThesis,
+        gpt: briefing.views?.[1]?.headlineThesis,
+      },
+      verifier: { kind: "manual_rule", dataSourceLabel: "同源收盘行情 + FRED 官方宏观序列" },
+      status: "pending",
+      verificationHistory: [],
+      userReflection: { mistakeCategory: "", lessonLearned: "" },
+    });
+  }
+
+  if (spot?.keyDivergence && spot.geminiAnalysis) {
+    const { question, geminiSide, gptSide, decidingBarCondition } = spot.keyDivergence;
+    const locationSummary = "locationSummary" in spot && typeof spot.locationSummary === "string"
+      ? spot.locationSummary
+      : spot.geminiAnalysis.locationToTrigger;
+    items.push({
+      id: `tr:tech:${id}`,
+      origin: "technical_spotlight",
+      category: "technical",
+      sourceTab: "technical",
+      briefingId: id,
+      editionDate,
+      ticker: spot.symbol,
+      title: `${editionDate} · ${spot.name}（${spot.symbol}）关键位攻防`,
+      lockedAt,
+      dueDate: extractTechnicalDueDate(decidingBarCondition ?? "", editionDate) ?? addCalendarDays(editionDate, 5),
+      lockedStatement: {
+        hypothesis: question,
+        premise: `${spot.triggerLabel}：${spot.triggerPrice}（${locationSummary}）`,
+        criterion: decidingBarCondition,
+        falsificationRule: spot.geminiAnalysis.invalidation,
+      },
+      stances: { question, gemini: geminiSide, gpt: gptSide },
+      verifier: { kind: "manual_rule", dataSourceLabel: `Yahoo Finance ${spot.symbol} 日线 OHLCV` },
+      status: "pending",
+      verificationHistory: [],
+      userReflection: { mistakeCategory: "", lessonLearned: "" },
+    });
+  }
+
+  return items;
+}
+
+function convertEarningsPredictions(report: DailyEarningsReport): TrackRecordItem[] {
+  const { coreDivergence, debate, editionDate, companyName, ticker } = report;
+  if (!coreDivergence && !debate?.length) return [];
+  const question = coreDivergence && "question" in coreDivergence && typeof coreDivergence.question === "string"
+    ? coreDivergence.question
+    : undefined;
+  const decidingSignal = coreDivergence && "decidingSignal" in coreDivergence && typeof coreDivergence.decidingSignal === "string"
+    ? coreDivergence.decidingSignal
+    : undefined;
+
+  return [{
+    id: `tr:earnings:${report.id}`,
+    origin: "earnings_check",
+    category: "earnings",
+    sourceTab: "earnings",
+    earningsReportId: report.id,
+    editionDate,
+    ticker,
+    title: `${editionDate} · ${companyName}（${ticker}）财报分歧验证`,
+    lockedAt: report.publishedAt || `${editionDate}T09:00:00+08:00`,
+    dueDate: "下一季财报披露窗",
+    lockedStatement: {
+      hypothesis: question || report.headline,
+      premise: decidingSignal || report.subtitle,
+      criterion: debate?.map((d) => d.nextQuarterCheck).filter(Boolean).join("；") || "下一季官方财报兑现检验",
+      falsificationRule: debate?.[1]?.strongestCounterEvidence || "若下季现金流或指引背离则修正判断",
+    },
+    stances: {
+      question,
+      gemini: debate?.[0]?.mainVerdict,
+      gpt: debate?.[1]?.mainVerdict,
+    },
+    verifier: { kind: "manual_rule", dataSourceLabel: `${companyName} SEC / 官方季度财报` },
+    status: "pending",
+    verificationHistory: [],
+    userReflection: { mistakeCategory: "", lessonLearned: "" },
+  }];
+}
+
+const SOURCE_TABS: Partial<Record<TrackRecordOrigin, TrackRecordItem["sourceTab"]>> = {
+  briefing_watch: "briefing",
+  briefing_bottomline: "briefing",
+  technical_spotlight: "technical",
+  earnings_check: "earnings",
+};
+
+function normalizeStoredRecord(record: TrackRecordItem): TrackRecordItem {
+  const originTab = SOURCE_TABS[record.origin];
+  const category = originTab === "technical" || originTab === "earnings" ? originTab : "macro";
+  return {
+    ...record,
+    category: record.category ?? category,
+    sourceTab: record.sourceTab ?? originTab,
+    sourceAnchorId: record.sourceAnchorId ?? (
+      record.origin === "briefing_watch" && record.watchId ? `watch-${record.watchId}` :
+        record.origin === "briefing_bottomline" ? "hero" : undefined
+    ),
+  };
+}
+
 function mergeRecords(
   stored: TrackRecordItem[],
-  briefings: DailyBriefing[]
+  briefings: DailyBriefing[],
+  earningsReports: DailyEarningsReport[]
 ): { merged: TrackRecordItem[]; changed: boolean } {
   const byId = new Map<string, TrackRecordItem>();
 
   // 1. Seed existing persisted records first so verified states, history & reflections are preserved
-  for (const r of stored) {
-    // Upgrade legacy US demo item only if it lacked a locked window or officialLinks
+  for (const r of stored.map(normalizeStoredRecord)) {
+    // Upgrade the legacy US demo window only before any verification has been saved.
     if (
       r.id === BUILTIN_US_DEMO_RECORD.id &&
+      r.status === "pending" &&
+      !r.verification &&
+      !r.verificationHistory?.length &&
       (!r.verifier.targetMonth || !r.verifier.eventDate)
     ) {
       byId.set(r.id, {
         ...BUILTIN_US_DEMO_RECORD,
-        verificationHistory:
-          r.verificationHistory && r.verificationHistory.length > 0
-            ? r.verificationHistory
-            : r.verification
-              ? [r.verification]
-              : [],
+        category: r.category,
         userReflection: r.userReflection,
       });
       continue;
@@ -412,12 +600,14 @@ function mergeRecords(
     }
   }
 
-  // 3. Auto-collect every watchList item from briefings
-  for (const b of briefings) {
-    for (const item of convertBriefingWatchItems(b)) {
-      if (!byId.has(item.id)) {
-        byId.set(item.id, item);
-      }
+  // 3. Insert newly published predictions without overwriting saved records.
+  const predictions = [
+    ...briefings.flatMap(convertBriefingPredictions),
+    ...earningsReports.flatMap(convertEarningsPredictions),
+  ];
+  for (const item of predictions) {
+    if (!byId.has(item.id)) {
+      byId.set(item.id, item);
     }
   }
 
@@ -431,12 +621,24 @@ function mergeRecords(
   return { merged, changed };
 }
 
+async function readMergedRecords() {
+  const [stored, briefings, earningsReports] = await Promise.all([
+    readStoredRecords(),
+    listBriefings(),
+    listEarningsReports(),
+  ]);
+  return mergeRecords(stored, briefings, earningsReports);
+}
+
 function computeStats(records: TrackRecordItem[]): TrackRecordDataset["stats"] {
   let pending = 0;
   let confirmed = 0;
   let falsified = 0;
   let premiseUntriggered = 0;
   let insufficientEvidence = 0;
+  const byCategory = { macro: 0, technical: 0, earnings: 0 };
+  const wins = { gemini: 0, gpt: 0, both: 0, neither: 0 };
+  let totalScored = 0;
 
   for (const r of records) {
     if (r.status === "pending") pending++;
@@ -444,6 +646,13 @@ function computeStats(records: TrackRecordItem[]): TrackRecordDataset["stats"] {
     else if (r.status === "falsified") falsified++;
     else if (r.status === "premise_untriggered") premiseUntriggered++;
     else if (r.status === "insufficient_evidence") insufficientEvidence++;
+
+    byCategory[r.category ?? "macro"]++;
+    const winner = r.verification?.winner;
+    if (r.status !== "pending" && winner && Object.hasOwn(wins, winner)) {
+      wins[winner]++;
+      totalScored++;
+    }
   }
 
   return {
@@ -453,6 +662,14 @@ function computeStats(records: TrackRecordItem[]): TrackRecordDataset["stats"] {
     falsified,
     premiseUntriggered,
     insufficientEvidence,
+    byCategory,
+    aiScoreboard: {
+      geminiWins: wins.gemini,
+      gptWins: wins.gpt,
+      bothWins: wins.both,
+      neitherWins: wins.neither,
+      totalScored,
+    },
   };
 }
 
@@ -497,12 +714,7 @@ function appendVerificationSnapshot(
 
 export async function listTrackRecords(): Promise<TrackRecordDataset> {
   return enqueueWrite(async () => {
-    const [stored, briefings] = await Promise.all([
-      readStoredRecords(),
-      listBriefings(),
-    ]);
-
-    const { merged, changed } = mergeRecords(stored, briefings);
+    const { merged, changed } = await readMergedRecords();
     if (changed) {
       await writeStoredRecords(merged).catch(() => {});
     }
@@ -518,10 +730,10 @@ export async function listTrackRecords(): Promise<TrackRecordDataset> {
 export async function syncBriefingWatchItemsToTrackRecord(
   briefing: DailyBriefing
 ): Promise<void> {
-  if (!briefing.watchList || briefing.watchList.length === 0) return;
+  if (!briefing.watchList?.length && !briefing.bottomLine && !briefing.technicalSpotlight) return;
   await enqueueWrite(async () => {
     const stored = await readStoredRecords();
-    const { merged, changed } = mergeRecords(stored, [briefing]);
+    const { merged, changed } = mergeRecords(stored, [briefing], []);
     if (changed) {
       await writeStoredRecords(merged);
     }
@@ -547,11 +759,7 @@ export async function createUserTrackRecord(
   input: CreateTrackRecordInput
 ): Promise<TrackRecordItem> {
   return enqueueWrite(async () => {
-    const [stored, briefings] = await Promise.all([
-      readStoredRecords(),
-      listBriefings(),
-    ]);
-    const { merged } = mergeRecords(stored, briefings);
+    const { merged } = await readMergedRecords();
     const nowIso = new Date().toISOString();
     const kind: TrackRecordVerifierKind = input.verifierKind ?? "manual_rule";
 
@@ -568,6 +776,7 @@ export async function createUserTrackRecord(
     const item: TrackRecordItem = {
       id: `tr:user:${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       origin: "user_manual",
+      category: "macro",
       chapterKey: input.chapterKey?.trim() || undefined,
       title: input.title.trim(),
       lockedAt: nowIso,
@@ -619,11 +828,7 @@ export async function runRecordVerification(opts: {
   notifyInbox?: boolean;
 }): Promise<TrackRecordItem | null> {
   return enqueueWrite(async () => {
-    const [stored, briefings] = await Promise.all([
-      readStoredRecords(),
-      listBriefings(),
-    ]);
-    const { merged } = mergeRecords(stored, briefings);
+    const { merged } = await readMergedRecords();
     const idx = merged.findIndex((r) => r.id === opts.id);
     if (idx === -1) return null;
 
@@ -727,11 +932,7 @@ export async function patchTrackRecord(opts: {
   manualVerification?: ManualVerificationInput;
 }): Promise<TrackRecordItem | null> {
   return enqueueWrite(async () => {
-    const [stored, briefings] = await Promise.all([
-      readStoredRecords(),
-      listBriefings(),
-    ]);
-    const { merged } = mergeRecords(stored, briefings);
+    const { merged } = await readMergedRecords();
     const idx = merged.findIndex((r) => r.id === opts.id);
     if (idx === -1) return null;
 

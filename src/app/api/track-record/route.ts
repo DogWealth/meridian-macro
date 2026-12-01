@@ -36,6 +36,12 @@ function validateManualVerificationPayload(
   if (!["pending", "confirmed", "falsified", "premise_untriggered", "insufficient_evidence"].includes(input.status)) {
     return "核对裁决状态无效";
   }
+  if (input.winner !== undefined && !["gemini", "gpt", "both", "neither"].includes(input.winner)) {
+    return "预测胜方无效";
+  }
+  if (input.takeaway !== undefined && typeof input.takeaway !== "string") {
+    return "预测复盘要点应为文本";
+  }
   if (!input.premiseObserved?.trim() || !input.outcomeObserved?.trim()) {
     return "人工核对必须填写前提观测事实与实际结果观测";
   }

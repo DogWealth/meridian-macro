@@ -56,6 +56,7 @@ import type {
 } from "@/lib/types";
 import type { PersonalLearningState } from "@/lib/personal-state-store";
 import type { CrossNavigationTarget } from "./PrimerSection";
+import type { TrackRecordNavigationTarget } from "./TrackRecordSection";
 import { BriefingSection } from "./BriefingSection";
 import { MacroPulseStrip } from "./MacroPulseStrip";
 import { usePersonalStorage } from "./usePersonalStorage";
@@ -77,7 +78,7 @@ const CurriculumSection = dynamic(
 );
 const TrackRecordSection = dynamic(
   () => import("./TrackRecordSection").then((m) => m.TrackRecordSection),
-  { ssr: false, loading: () => <SectionLoadingCard label="观点回访与错题账本" /> }
+  { ssr: false, loading: () => <SectionLoadingCard label="预测与答案册" /> }
 );
 const EarningsSection = dynamic(
   () => import("./EarningsSection").then((m) => m.EarningsSection),
@@ -111,6 +112,7 @@ const SettingsSection = dynamic(
 type LabSubTab = "earnings" | "technical" | "allocation";
 type AllocationSubView = "household" | "world_ledger";
 type EarningsViewMode = "walkthrough" | "filing_library" | "daily_lesson" | "valuation";
+const EARNINGS_REPORT_ANCHOR = "earnings-report:";
 
 interface BriefingSummaryRow {
   schemaVersion?: number;
@@ -191,6 +193,7 @@ export function DailyDeskApp() {
   const [earningsViewMode, setEarningsViewMode] = useState<
     EarningsViewMode | undefined
   >(undefined);
+  const [earningsSourceAnchor, setEarningsSourceAnchor] = useState("");
   const [allocationSubView, setAllocationSubView] =
     useState<AllocationSubView>("household");
   const [utilityDrawerOpen, setUtilityDrawerOpen] = useState(false);
@@ -349,6 +352,7 @@ export function DailyDeskApp() {
       setSelectedBriefingId(urlEdition);
     }
     const urlHash = window.location.hash.replace(/^#/, "");
+    if (urlHash.startsWith(EARNINGS_REPORT_ANCHOR)) setEarningsSourceAnchor(urlHash);
     if (urlHash) {
       setPendingAnchorId(urlHash);
     }
@@ -402,6 +406,7 @@ export function DailyDeskApp() {
       const urlEdition = params.get("edition");
       setSelectedBriefingId(urlEdition || null);
       const urlHash = window.location.hash.replace(/^#/, "");
+      setEarningsSourceAnchor(urlHash.startsWith(EARNINGS_REPORT_ANCHOR) ? urlHash : "");
       if (urlHash) {
         setPendingAnchorId(urlHash);
       } else {
@@ -1027,6 +1032,7 @@ export function DailyDeskApp() {
     if (allocView) setAllocationSubView(allocView);
     if (sub === "earnings") {
       setEarningsViewMode(targetEarningsView);
+      setEarningsSourceAnchor("");
     }
     setMobileMenuOpen(false);
     setUtilityDrawerOpen(false);
@@ -1061,8 +1067,9 @@ export function DailyDeskApp() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const handleJumpToTarget = (target: CrossNavigationTarget) => {
+  const handleJumpToTarget = (target: TrackRecordNavigationTarget) => {
     const nextEdition = target.briefingId ?? selectedBriefingId;
+    let anchorId = target.anchorId;
     if (target.briefingId) {
       setSelectedBriefingId(target.briefingId);
       void loadFullBriefing(target.briefingId);
@@ -1075,7 +1082,16 @@ export function DailyDeskApp() {
         target.tab === "earnings" ? "earnings" : "technical";
       setActiveTab("lab");
       setLabSubTab(sub);
-      syncUrl("lab", nextEdition, target.anchorId, sub);
+      if (target.tab === "earnings" && target.earningsReportId) {
+        const reportAnchor = EARNINGS_REPORT_ANCHOR + target.earningsReportId;
+        anchorId ??= reportAnchor;
+        setEarningsSourceAnchor(reportAnchor);
+        setEarningsViewMode("daily_lesson");
+        syncUrl("lab", nextEdition, anchorId, "earnings_daily");
+      } else {
+        if (target.tab === "technical") anchorId ??= "technical-spotlight";
+        syncUrl("lab", nextEdition, anchorId, sub);
+      }
     } else {
       setActiveTab(target.tab);
       syncUrl(
@@ -1086,8 +1102,8 @@ export function DailyDeskApp() {
       );
     }
 
-    if (target.anchorId) {
-      setPendingAnchorId(target.anchorId);
+    if (anchorId) {
+      setPendingAnchorId(anchorId);
     } else {
       setPendingAnchorId(null);
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1406,6 +1422,9 @@ export function DailyDeskApp() {
   );
   const pendingWatchCount =
     trackRecordPending !== null ? trackRecordPending : fallbackBriefingPending;
+  const earningsSourceReport = earningsSourceAnchor
+    ? earningsReports.find((report) => report.id === earningsSourceAnchor.slice(EARNINGS_REPORT_ANCHOR.length))
+    : undefined;
   const activeBriefingForTech =
     (selectedBriefingId
       ? briefings.find((b) => b.id === selectedBriefingId)
@@ -1450,7 +1469,7 @@ export function DailyDeskApp() {
       };
     } else if (dueRecord) {
       focus = {
-        label: "回访待核验观点",
+        label: "核对到期预测",
         detail: dueRecord.title,
         target: { tab: "track-record", anchorId: "track-record:" + dueRecord.id },
       };
@@ -1472,7 +1491,7 @@ export function DailyDeskApp() {
     { id: "lab", label: "实验室" },
     {
       id: "track-record",
-      label: "回访",
+      label: "答案册",
       badge: pendingWatchCount > 0 ? pendingWatchCount : undefined,
     },
   ];
@@ -1748,7 +1767,7 @@ export function DailyDeskApp() {
               }
               className="inline-flex h-11 items-center rounded-[6px] px-2.5 text-[14px] font-medium text-muted"
             >
-              {activeTab === "lab" ? "回访" : "实验室"}
+              {activeTab === "lab" ? "答案册" : "实验室"}
             </button>
             <button
               onClick={() => setMobileMenuOpen((v) => !v)}
@@ -1792,8 +1811,8 @@ export function DailyDeskApp() {
                   [
                     "track-record",
                     pendingWatchCount > 0
-                      ? `回访 · 观点核验（${pendingWatchCount} 项待验）`
-                      : "回访 · 观点核验与错题账本",
+                      ? `答案册 · ${pendingWatchCount} 题待揭晓`
+                      : "答案册 · 预测核验与错题本",
                   ],
                   ["news", "财经新闻资料库"],
                   ["tools", "复盘笔记与清单"],
@@ -1893,7 +1912,7 @@ export function DailyDeskApp() {
                   </button>
                   <button type="button" onClick={() => navigateTo("track-record")} className="inline-flex items-center gap-1.5 text-muted hover:text-brand">
                     <ClipboardCheck className="h-3.5 w-3.5" />
-                    回访账本{pendingWatchCount > 0 && `（${pendingWatchCount} 待验）`}
+                    答案册{pendingWatchCount > 0 && `（${pendingWatchCount} 题待揭晓）`}
                   </button>
                   <button type="button" onClick={() => handleJumpToTarget({ tab: "briefing", briefingId: latestBriefing.id, anchorId: "daily-reflection" })} className="text-muted hover:text-brand">
                     本期复盘
@@ -1979,9 +1998,12 @@ export function DailyDeskApp() {
             </div>
 
             {labSubTab === "earnings" && (
-              <div className="mx-auto max-w-[1120px]">
+              <div id={earningsSourceAnchor || undefined} className="mx-auto max-w-[1120px] scroll-mt-24">
                 <EarningsSection
-                  reports={earningsReports}
+                  key={earningsSourceAnchor}
+                  reports={earningsSourceReport
+                    ? [earningsSourceReport, ...earningsReports.filter((report) => report.id !== earningsSourceReport.id)]
+                    : earningsReports}
                   loading={earningsLoading}
                   onRefresh={() => void fetchEarnings(false)}
                   initialViewMode={earningsViewMode}
@@ -1990,7 +2012,7 @@ export function DailyDeskApp() {
             )}
 
             {labSubTab === "technical" && (
-              <div className="mx-auto max-w-[1160px]">
+              <div id="technical-spotlight" className="mx-auto max-w-[1160px] scroll-mt-24">
                 <TechnicalSection
                   briefing={activeBriefingForTech}
                   mtfStudies={mtfStudies}
@@ -2009,7 +2031,7 @@ export function DailyDeskApp() {
           </div>
         )}
 
-        {/* Pillar 4: Automated Track Record & Mistake Ledger */}
+        {/* Pillar 4: Prediction and Answer Book */}
         {activeTab === "track-record" && (
           <div className="mx-auto max-w-[1080px]">
             <TrackRecordSection
@@ -2212,7 +2234,7 @@ export function DailyDeskApp() {
             ) : (
               <form onSubmit={handleUnlockSubmit} className="mt-4 space-y-4">
                 <p className="text-[13px] leading-[1.65] text-muted">
-                  为保护个人回访账本与学习档案不被误改，保存记录前需验证口令。解锁后，本设备 30 天内保持登录，并自动跨设备同步。
+                  手动批卷与保存笔记前需验证口令；你的站队记录会先存在本机，解锁后自动跨设备同步，30 天内无需重复输入。
                 </p>
 
                 <div>

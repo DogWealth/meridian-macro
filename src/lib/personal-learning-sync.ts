@@ -3,6 +3,13 @@ import { readLocalStorage, writeLocalStorage } from "./format";
 export const REBALANCE_LOGS_STORAGE_KEY = "dailydesk:rebalance-logs:v1";
 export const SPACED_REVIEWS_STORAGE_KEY = "dailydesk:spaced-reviews:v1";
 export const SAVED_VALUATIONS_STORAGE_KEY = "dailydesk:saved-valuations:v1";
+export const PREDICTION_PICKS_STORAGE_KEY = "dailydesk:prediction-picks:v1";
+
+export interface PredictionPickRecord {
+  recordId: string;
+  choice: "gemini" | "gpt" | "trigger" | "not_trigger";
+  pickedAt: string;
+}
 
 export interface SpacedReviewRecord {
   chapterKey: string;
@@ -24,6 +31,7 @@ interface PersonalStorageState {
   spacedReviews?: Record<string, SpacedReviewRecord>;
   savedValuations?: unknown[];
   rebalanceLogs?: unknown[];
+  predictionPicks?: Record<string, PredictionPickRecord>;
   allocationCharter?: SavedCharterRecord | null;
 }
 
@@ -32,12 +40,15 @@ const KEYS = {
   spacedReviews: SPACED_REVIEWS_STORAGE_KEY,
   savedValuations: SAVED_VALUATIONS_STORAGE_KEY,
   rebalanceLogs: REBALANCE_LOGS_STORAGE_KEY,
+  predictionPicks: PREDICTION_PICKS_STORAGE_KEY,
   allocationCharter: "dailydesk:allocation-charter:v1",
 } as const;
 
 export type PersonalStorageField = keyof typeof KEYS;
 type CollectionField = Exclude<PersonalStorageField, "allocationCharter">;
-const COLLECTIONS: CollectionField[] = ["transferDrafts", "spacedReviews", "savedValuations", "rebalanceLogs"];
+const COLLECTIONS: CollectionField[] = [
+  "transferDrafts", "spacedReviews", "savedValuations", "rebalanceLogs", "predictionPicks",
+];
 const FIELDS: PersonalStorageField[] = [...COLLECTIONS, "allocationCharter"];
 const QUEUE_KEY = "dailydesk:pending-personal-storage:v3";
 const IMPORTED_KEY = "dailydesk:imported-personal-storage:v3";
@@ -95,6 +106,17 @@ export function applyPersonalStorageChanges<T extends PersonalStorageState>(
             !Number.isFinite(Date.parse(review.firstCompletedAt ?? "")) ||
             !Number.isFinite(Date.parse(review.dueAt ?? ""))) continue;
         entries.set(id, mergeReview(entries.get(id) as SpacedReviewRecord | undefined, review as SpacedReviewRecord));
+      } else if (field === "predictionPicks") {
+        const pick = value as Partial<PredictionPickRecord> | undefined;
+        if (pick?.recordId !== id || !pick.choice ||
+            !["gemini", "gpt", "trigger", "not_trigger"].includes(pick.choice) ||
+            typeof pick.pickedAt !== "string") continue;
+        const pickedAt = Date.parse(pick.pickedAt);
+        const previous = entries.get(id) as PredictionPickRecord | undefined;
+        const previousAt = Date.parse(previous?.pickedAt ?? "");
+        if (Number.isFinite(pickedAt) && (!Number.isFinite(previousAt) || pickedAt >= previousAt)) {
+          entries.set(id, { recordId: id, choice: pick.choice, pickedAt: pick.pickedAt } satisfies PredictionPickRecord);
+        }
       } else if (field === "savedValuations" || field === "rebalanceLogs") {
         if ((value as { id?: unknown })?.id === id) entries.set(id, value);
       }
@@ -104,6 +126,8 @@ export function applyPersonalStorageChanges<T extends PersonalStorageState>(
       next.transferDrafts = Object.fromEntries(entries) as Record<string, string>;
     } else if (field === "spacedReviews") {
       next.spacedReviews = Object.fromEntries(entries) as Record<string, SpacedReviewRecord>;
+    } else if (field === "predictionPicks") {
+      next.predictionPicks = Object.fromEntries(entries) as Record<string, PredictionPickRecord>;
     } else {
       const timestamp = field === "savedValuations" ? "savedAt" : "recordedAt";
       const dateOf = (entry: unknown) => String((entry as Record<string, unknown>)?.[timestamp] ?? "");

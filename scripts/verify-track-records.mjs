@@ -7,6 +7,7 @@ const SHANGHAI_DATE = new Intl.DateTimeFormat("sv-SE", { timeZone: TIME_ZONE });
 const MARKET_SYMBOLS = ["^NDX", "SPY", "RSP", "XRT", "000001.SS", "^HSI", "^GSPC", "USDJPY=X", "CNY=X", "3033.HK"];
 const FRED_SERIES = ["DFII10", "BAMLH0A0HYM2", "DGS2", "CPIAUCNS"];
 const VERDICTS = ["confirmed", "falsified", "premise_untriggered", "insufficient_evidence"];
+const WINNERS = ["gemini", "gpt", "both", "neither"];
 const AUTO_VERIFIER = "fred_us_cpi_dfii10";
 const DATA_TIMEOUT_MS = 10_000;
 const API_TIMEOUT_MS = 60_000;
@@ -119,14 +120,14 @@ function fetchYahooSeries(symbol, collectedAt) {
     const body = await response.json();
     const series = body.chart?.result?.[0];
     const timestamps = series?.timestamp ?? [];
-    const closes = series?.indicators?.quote?.[0]?.close ?? [];
+    const quote = series?.indicators?.quote?.[0];
     const marketTimeZone = series?.meta?.exchangeTimezoneName;
     const session = series?.meta?.currentTradingPeriod?.regular;
     const formatter = new Intl.DateTimeFormat("sv-SE", { timeZone: marketTimeZone || "UTC" });
     const latestMarketDate = formatter.format(collectedAt);
 
     return timestamps.flatMap((timestamp, index) => {
-      const close = closes[index];
+      const close = quote?.close?.[index];
       if (!Number.isFinite(timestamp) || !Number.isFinite(close)) return [];
       const date = formatter.format(timestamp * 1000);
       if (date > latestMarketDate) return [];
@@ -134,7 +135,15 @@ function fetchYahooSeries(symbol, collectedAt) {
       const sessionComplete = date < latestMarketDate
         ? true
         : hasSessionEnd ? collectedAt.getTime() >= session.end * 1000 : null;
-      return [{ date, close, sessionComplete }];
+      return [{
+        date,
+        open: quote?.open?.[index] ?? null,
+        high: quote?.high?.[index] ?? null,
+        low: quote?.low?.[index] ?? null,
+        close,
+        volume: quote?.volume?.[index] ?? null,
+        sessionComplete,
+      }];
     });
   });
 }
@@ -188,7 +197,8 @@ async function collect(url, secret, collectedAt, autoOnly) {
   const pending = records.filter((record) => record.status === "pending");
   const due = pending.flatMap((record) => {
     const dueDate = getDueDate(record, today);
-    return dueDate && dueDate <= today ? [{ record, dueDate }] : [];
+    const needsReleaseCheck = !dueDate && record.category === "earnings" && record.dueDate === "下一季财报披露窗";
+    return (dueDate && dueDate <= today) || needsReleaseCheck ? [{ record, dueDate }] : [];
   });
 
   let autoVerified = 0;
@@ -210,13 +220,17 @@ async function collect(url, secret, collectedAt, autoOnly) {
 
   const recordsForAgent = due.flatMap(({ record, dueDate }) => {
     if (record.verifier?.kind === AUTO_VERIFIER) return [];
-    const { id, origin, title, lockedAt, lockedStatement, verifier } = record;
+    const { id, origin, category, editionDate, earningsReportId, title, lockedAt, lockedStatement, stances, verifier } = record;
+    const ticker = trimmedString(record.ticker);
     const text = [title, ...Object.values(lockedStatement ?? {}), verifier?.dataSourceLabel].join(" ");
+    const marketSymbols = dueDate ? mentionedCodes(text, MARKET_SYMBOLS) : [];
+    if (dueDate && ticker && !marketSymbols.includes(ticker)) marketSymbols.push(ticker);
     return [{
-      id, origin, title, lockedAt, lockedStatement, verifier,
+      id, origin, category, editionDate, earningsReportId, title, lockedAt, lockedStatement, stances, verifier,
+      ticker: ticker || undefined,
       dueDate: record.dueDate,
       scheduledDueDate: dueDate,
-      marketSymbols: mentionedCodes(text, MARKET_SYMBOLS),
+      marketSymbols,
       fredSeries: mentionedCodes(text, FRED_SERIES),
     }];
   });
@@ -260,6 +274,14 @@ function parseVerdict(entry, today) {
   if (!id || !VERDICTS.includes(status) || !premiseObserved || !outcomeObserved || !verdictExplanation) {
     throw new Error("Expected id, valid status, premiseObserved, outcomeObserved, and verdictExplanation");
   }
+  const { winner } = entry;
+  if (winner !== undefined && !WINNERS.includes(winner)) {
+    throw new Error("winner must be gemini, gpt, both, or neither");
+  }
+  const takeaway = trimmedString(entry.takeaway);
+  if (entry.takeaway !== undefined && !takeaway) {
+    throw new Error("takeaway must be a non-empty one-sentence lesson");
+  }
 
   const sourceUrl = trimmedString(entry.sourceUrl);
   const validSourceUrl = isHttpUrl(sourceUrl);
@@ -287,6 +309,8 @@ function parseVerdict(entry, today) {
       premiseObserved,
       outcomeObserved,
       verdictExplanation,
+      winner,
+      takeaway: takeaway || undefined,
       revisionNote: trimmedString(entry.revisionNote) || undefined,
       numbers,
     },

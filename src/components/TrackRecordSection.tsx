@@ -1,40 +1,22 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  AlertTriangle,
-  ArrowRight,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  ClipboardCheck,
-  Clock,
-  ExternalLink,
-  HelpCircle,
-  History,
-  Lock,
-  Plus,
-  RefreshCw,
-  Save,
-  ShieldCheck,
-  XCircle,
-} from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
+import { ArrowRight, Clock, ExternalLink, Lock, Plus, RefreshCw } from "lucide-react";
+import type { ManualVerificationInput, TrackRecordVerdict } from "@/lib/macro-verifier";
+import type { PredictionPickRecord } from "@/lib/personal-learning-sync";
+import type { MistakeCategory, TrackRecordDataset, TrackRecordItem, TrackRecordVerifierKind } from "@/lib/track-record-store";
 import type { DailyBriefing } from "@/lib/types";
-import type {
-  ManualVerificationInput,
-  TrackRecordVerdict,
-} from "@/lib/macro-verifier";
-import type {
-  MistakeCategory,
-  TrackRecordDataset,
-  TrackRecordItem,
-  TrackRecordVerifierKind,
-} from "@/lib/track-record-store";
 import type { CrossNavigationTarget } from "./PrimerSection";
+import { usePersonalStorage } from "./usePersonalStorage";
+
+export interface TrackRecordNavigationTarget extends CrossNavigationTarget {
+  earningsReportId?: string;
+}
 
 export interface TrackRecordSectionProps {
   briefings: DailyBriefing[];
-  onJumpToTarget: (target: CrossNavigationTarget) => void;
+  onJumpToTarget: (target: TrackRecordNavigationTarget) => void;
   onNotify?: (message: string) => void;
   onStatsChange?: (stats: {
     total: number;
@@ -44,1522 +26,835 @@ export interface TrackRecordSectionProps {
   }) => void;
 }
 
-const VERDICT_META: Record<
-  TrackRecordVerdict,
-  { label: string; style: string }
-> = {
-  pending: { label: "待验证", style: "bg-caution-wash text-caution" },
-  confirmed: { label: "已证实", style: "bg-brand-wash text-brand" },
-  falsified: { label: "已证伪", style: "bg-danger-wash text-danger" },
-  premise_untriggered: {
-    label: "前提未触发",
-    style: "bg-gemini-wash text-gemini",
-  },
-  insufficient_evidence: {
-    label: "证据不足",
-    style: "bg-inset text-muted",
-  },
+type Winner = "gemini" | "gpt" | "both" | "neither";
+type Category = "macro" | "technical" | "earnings";
+type Scoreboard = {
+  geminiWins: number;
+  gptWins: number;
+  bothWins: number;
+  neitherWins: number;
+  totalScored: number;
 };
+// Accept the optional answer-book metadata while older records and API types are still in use.
+type Verification = NonNullable<TrackRecordItem["verification"]> & {
+  winner?: Winner;
+  takeaway?: string;
+};
+type AnswerRecord = Omit<TrackRecordItem, "verification"> & {
+  category?: Category;
+  sourceTab?: "briefing" | "technical" | "earnings";
+  sourceAnchorId?: string;
+  earningsReportId?: string;
+  stances?: { question?: string; gemini?: string; gpt?: string };
+  verification?: Verification;
+};
+type AnswerDataset = Omit<TrackRecordDataset, "records" | "stats"> & {
+  records: AnswerRecord[];
+  stats: TrackRecordDataset["stats"] & { aiScoreboard?: Scoreboard };
+};
+type ManualInput = ManualVerificationInput & {
+  winner?: Winner;
+  takeaway?: string;
+};
+type ReflectionDraft = Pick<TrackRecordItem["userReflection"], "mistakeCategory" | "lessonLearned">;
 
+const EMPTY_PICKS: Record<string, PredictionPickRecord> = {};
+const EMPTY_RECORDS: AnswerRecord[] = [];
+const EMPTY_SCORE: Scoreboard = { geminiWins: 0, gptWins: 0, bothWins: 0, neitherWins: 0, totalScored: 0 };
+const BOOK_VIEWS = [
+  ["all", "全部题目"],
+  ["settled", "已揭晓 · 对答案"],
+  ["pending", "待揭晓 · 先站队"],
+  ["mistakes", "错题本"],
+] as const;
+const SOURCE_FILTERS = [
+  ["all", "全部来源"],
+  ["macro", "宏观研报"],
+  ["technical", "盘面读图"],
+  ["earnings", "财报分析"],
+] as const;
+const CATEGORY_META = {
+  macro: { label: "宏观", style: "bg-brand-wash text-brand" },
+  technical: { label: "盘面", style: "bg-gemini-wash text-gemini" },
+  earnings: { label: "财报", style: "bg-gpt-wash text-gpt" },
+} satisfies Record<Category, { label: string; style: string }>;
+const VERDICT_META = {
+  pending: { label: "待揭晓", stamp: "待揭晓", style: "bg-caution-wash text-caution" },
+  confirmed: { label: "已证实", stamp: "✓ 已证实", style: "bg-brand-wash text-brand" },
+  falsified: { label: "已证伪", stamp: "✕ 已证伪", style: "bg-danger-wash text-danger" },
+  premise_untriggered: { label: "前提未触发", stamp: "前提未触发", style: "bg-gemini-wash text-gemini" },
+  insufficient_evidence: { label: "证据不足", stamp: "证据不足", style: "bg-inset text-muted" },
+} satisfies Record<TrackRecordVerdict, { label: string; stamp: string; style: string }>;
+const WINNER_META = {
+  gemini: { label: "Gemini 看准", style: "bg-gemini-wash text-gemini" },
+  gpt: { label: "GPT 看准", style: "bg-gpt-wash text-gpt" },
+  both: { label: "双方均看准", style: "bg-brand-wash text-brand" },
+  neither: { label: "均未看准", style: "bg-inset text-muted" },
+} satisfies Record<Winner, { label: string; style: string }>;
 const MISTAKE_CATEGORIES: MistakeCategory[] = [
-  "",
-  "基数效应误判",
-  "忽略预期差",
-  "混淆名义与实际利率",
-  "忽略政策反应函数",
-  "口径或周期错配",
-  "判断成立值得复用",
+  "基数效应误判", "忽略预期差", "混淆名义与实际利率", "忽略政策反应函数", "口径或周期错配", "判断成立值得复用",
 ];
+const SHANGHAI_DATE = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" });
+const FIELD = "min-h-10 w-full rounded-[6px] border border-control bg-surface px-3 py-2 text-sm text-ink";
+const BUTTON = "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[6px] px-3 text-sm font-medium transition disabled:opacity-50";
+const QUIET_BUTTON = BUTTON + " border border-rule text-ink hover:bg-inset";
+const BRAND_BUTTON = BUTTON + " bg-brand text-on-brand hover:bg-brand-hover";
+const FOOTER_BUTTON = "inline-flex min-h-10 items-center gap-1 px-1 text-sm font-medium text-muted hover:text-brand disabled:opacity-50";
+const PILL = "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold";
+const DRAWER = "mt-2 rounded-[8px] border border-rule bg-inset/50 p-4";
 
-interface ManualDraftState extends Omit<ManualVerificationInput, "status"> {
-  status: "" | TrackRecordVerdict;
+function dueLabel(dueDate: string, today: string) {
+  const date = dueDate.match(/(?:^|[^\d])(\d{4}-\d{2}-\d{2})(?!\d)/)?.[1];
+  if (date) {
+    const due = Date.parse(date);
+    if (Number.isFinite(due) && new Date(due).toISOString().slice(0, 10) === date) {
+      const days = (due - Date.parse(today)) / 86_400_000;
+      if (days === 0) return "今日揭晓";
+      if (days === 1) return "明日揭晓";
+      if (days > 1) return `${days} 天后揭晓`;
+      return "已到期 · 待批卷";
+    }
+  }
+  return dueDate ? `复查：${dueDate}` : "待揭晓";
 }
 
-export function TrackRecordSection({
-  briefings,
-  onJumpToTarget,
-  onNotify,
-  onStatsChange,
-}: TrackRecordSectionProps) {
-  const [dataset, setDataset] = useState<TrackRecordDataset | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [authBanner, setAuthBanner] = useState<string | null>(null);
+function grade(record: AnswerRecord, pick?: PredictionPickRecord) {
+  if (!pick || record.status === "pending") return undefined;
+  const winner = record.verification?.winner;
+  switch (pick.choice) {
+    case "gemini":
+    case "gpt":
+      return winner === pick.choice || winner === "both";
+    case "trigger":
+      return record.status === "confirmed";
+    case "not_trigger":
+      return record.status === "falsified" || record.status === "premise_untriggered";
+  }
+}
 
-  const [statusFilter, setStatusFilter] = useState<"all" | TrackRecordVerdict>(
-    "all"
-  );
-  const [originFilter, setOriginFilter] = useState<
-    "all" | "fred" | "briefing_watch" | "user_manual"
-  >("all");
+function isMistake(record: AnswerRecord, pick?: PredictionPickRecord) {
+  if (record.status === "pending") return false;
+  const category = record.userReflection.mistakeCategory;
+  return record.status === "falsified" || grade(record, pick) === false ||
+    Boolean(category && category !== "判断成立值得复用");
+}
 
-  const [verifyingId, setVerifyingId] = useState<string | null>(null);
-  const [savingReflectionId, setSavingReflectionId] = useState<string | null>(
-    null
-  );
-  const [historyOpenMap, setHistoryOpenMap] = useState<Record<string, boolean>>(
-    {}
-  );
-  const [reflectionDrafts, setReflectionDrafts] = useState<
-    Record<string, { mistakeCategory: MistakeCategory; lessonLearned: string }>
-  >({});
+function fallbackAiScore(records: AnswerRecord[]): Scoreboard {
+  const score = { ...EMPTY_SCORE };
+  for (const record of records) {
+    const winner = record.verification?.winner;
+    if (record.status === "pending" || !winner) continue;
+    score.totalScored++;
+    if (winner === "gemini") score.geminiWins++;
+    if (winner === "gpt") score.gptWins++;
+    if (winner === "both") score.bothWins++;
+    if (winner === "neither") score.neitherWins++;
+  }
+  return score;
+}
 
-  // New locked hypothesis form
-  const [showCreateForm, setShowCreateForm] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [newTitle, setNewTitle] = useState("");
-  const [newHypothesis, setNewHypothesis] = useState("");
-  const [newPremise, setNewPremise] = useState("");
-  const [newCriterion, setNewCriterion] = useState("");
-  const [newFalsification, setNewFalsification] = useState("");
-  const [newDueDate, setNewDueDate] = useState("");
-  const [newVerifierKind, setNewVerifierKind] =
-    useState<TrackRecordVerifierKind>("fred_us_cpi_dfii10");
-  const [newExpectedDir, setNewExpectedDir] = useState<"down" | "up">("down");
-  const [newTargetMonth, setNewTargetMonth] = useState("");
-  const [newEventDate, setNewEventDate] = useState("");
+function scoreText(wins: number, total: number) {
+  return total ? `${wins} / ${total}` : "待计分";
+}
 
-  // Structured manual verification drawer per record (status starts empty for pending!)
-  const [manualOpenId, setManualOpenId] = useState<string | null>(null);
-  const [manualSubmitting, setManualSubmitting] = useState(false);
-  const [manualError, setManualError] = useState<string | null>(null);
-  const [manualDraft, setManualDraft] = useState<ManualDraftState>({
-    status: "",
-    sourceName: "中国国家统计局月度 CPI 公告 / 官方发布",
-    sourceUrl: "",
-    frequencyAndUnit: "月度同比（%）",
-    asOfDate: new Date().toISOString().slice(0, 10),
-    premiseObserved: "",
-    outcomeObserved: "",
-    observedMetricLabel: "",
-    observedMetricValue: "",
-    verdictExplanation: "",
-    revisionNote: "",
+interface MutationResult {
+  record: AnswerRecord;
+  stats?: AnswerDataset["stats"];
+}
+
+async function mutateRecord(
+  method: "POST" | "PATCH",
+  body: object,
+  onAuthError: (message?: string) => void
+): Promise<MutationResult | null> {
+  const response = await fetch("/api/track-record", {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
   });
+  const data = await response.json() as Partial<MutationResult> & { error?: string };
+  if (response.status === 401) {
+    onAuthError(data.error);
+    return null;
+  }
+  if (!response.ok || !data.record) throw new Error(data.error || `HTTP ${response.status}`);
+  return { record: data.record, stats: data.stats };
+}
 
-  const emitStats = useCallback(
-    (stats?: TrackRecordDataset["stats"]) => {
-      if (!stats || !onStatsChange) return;
-      onStatsChange({
-        total: stats.total,
-        pending: stats.pending,
-        confirmed: stats.confirmed,
-        falsified: stats.falsified,
-      });
-    },
-    [onStatsChange]
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="block min-w-0 space-y-1 text-[13px] font-medium text-ink">
+      <span>{label}</span>
+      {children}
+    </label>
   );
+}
 
-  const handleAuthError = useCallback(
-    (msg?: string) => {
-      const text =
-        msg ||
-        "当前为只读模式。请先点击右上角「口令解锁」输入口令，再进行核验或保存。";
-      setAuthBanner(text);
-      onNotify?.(text);
-    },
-    [onNotify]
-  );
+function CreatePredictionForm({
+  saving, onCancel, onSubmit,
+}: {
+  saving: boolean;
+  onCancel: () => void;
+  onSubmit: (input: object) => Promise<void>;
+}) {
+  const [verifierKind, setVerifierKind] = useState<TrackRecordVerifierKind>("fred_us_cpi_dfii10");
 
-  const fetchRecords = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/track-record", { cache: "no-store" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as TrackRecordDataset;
-      setDataset(data);
-      emitStats(data.stats);
-      const drafts: Record<
-        string,
-        { mistakeCategory: MistakeCategory; lessonLearned: string }
-      > = {};
-      for (const r of data.records) {
-        drafts[r.id] = {
-          mistakeCategory: r.userReflection.mistakeCategory ?? "",
-          lessonLearned: r.userReflection.lessonLearned ?? "",
-        };
-      }
-      setReflectionDrafts(drafts);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "暂未加载到回访账本"
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [emitStats]);
-
-  useEffect(() => {
-    void fetchRecords();
-  }, [fetchRecords, briefings.length]);
-
-  const filteredRecords = useMemo(() => {
-    if (!dataset) return [];
-    return dataset.records.filter((r) => {
-      if (statusFilter !== "all" && r.status !== statusFilter) return false;
-      if (originFilter === "fred") {
-        return r.verifier.kind === "fred_us_cpi_dfii10";
-      }
-      if (originFilter !== "all" && r.origin !== originFilter) return false;
-      return true;
-    });
-  }, [dataset, statusFilter, originFilter]);
-
-  const handleRunLiveVerify = async (
-    record: TrackRecordItem,
-    forceRefresh = false
-  ) => {
-    setVerifyingId(record.id);
-    setAuthBanner(null);
-    try {
-      const res = await fetch("/api/track-record", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "verify",
-          id: record.id,
-          forceRefresh,
-        }),
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        record?: TrackRecordItem;
-        stats?: TrackRecordDataset["stats"];
-        error?: string;
-      };
-      if (res.status === 401) {
-        handleAuthError(data.error);
-        return;
-      }
-      if (!res.ok || !data.record) {
-        throw new Error(data.error || `HTTP ${res.status}`);
-      }
-      setDataset((prev) =>
-        prev
-          ? {
-              ...prev,
-              stats: data.stats ?? prev.stats,
-              records: prev.records.map((item) =>
-                item.id === data.record!.id ? data.record! : item
-              ),
-            }
-          : prev
-      );
-      if (data.stats) emitStats(data.stats);
-      onNotify?.(
-        `核验完成：${VERDICT_META[data.record.status].label}（截至 ${data.record.verification?.asOfDate ?? "最新"}）`
-      );
-    } catch (err) {
-      onNotify?.(
-        `核验失败：${err instanceof Error ? err.message : "网络或服务异常"}`
-      );
-    } finally {
-      setVerifyingId(null);
-    }
-  };
-
-  const handleCreateRecord = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthBanner(null);
-    if (
-      !newTitle.trim() ||
-      !newHypothesis.trim() ||
-      !newPremise.trim() ||
-      !newCriterion.trim()
-    ) {
-      onNotify?.("请填写完整的标题、核心假设、触发前提与判据");
-      return;
-    }
-    if (
-      newVerifierKind === "fred_us_cpi_dfii10" &&
-      (!newTargetMonth.trim() || !newEventDate.trim())
-    ) {
-      onNotify?.(
-        "使用 FRED 自动核验时，需填写目标 CPI 月份（如 2026-11）和官方发布日（如 2026-12-10）"
-      );
-      return;
-    }
-
-    setCreating(true);
-    try {
-      const res = await fetch("/api/track-record", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: newTitle,
-          hypothesis: newHypothesis,
-          premise: newPremise,
-          criterion: newCriterion,
-          falsificationRule: newFalsification,
-          dueDate: newDueDate || newEventDate || "下一次官方数据发布窗口",
-          verifierKind: newVerifierKind,
-          expectedDirection: newExpectedDir,
-          targetMonth: newTargetMonth || undefined,
-          eventDate: newEventDate || undefined,
-        }),
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        record?: TrackRecordItem;
-        stats?: TrackRecordDataset["stats"];
-        error?: string;
-      };
-      if (res.status === 401) {
-        handleAuthError(data.error);
-        return;
-      }
-      if (!res.ok || !data.record) {
-        throw new Error(data.error || `HTTP ${res.status}`);
-      }
-      setDataset((prev) =>
-        prev
-          ? {
-              ...prev,
-              stats: data.stats ?? prev.stats,
-              records: [data.record!, ...prev.records],
-            }
-          : prev
-      );
-      if (data.stats) emitStats(data.stats);
-      setReflectionDrafts((prev) => ({
-        ...prev,
-        [data.record!.id]: { mistakeCategory: "", lessonLearned: "" },
-      }));
-      setNewTitle("");
-      setNewHypothesis("");
-      setNewPremise("");
-      setNewCriterion("");
-      setNewFalsification("");
-      setNewDueDate("");
-      setNewTargetMonth("");
-      setNewEventDate("");
-      setShowCreateForm(false);
-      onNotify?.("判断已锁定并写入回访账本");
-    } catch (err) {
-      onNotify?.(
-        `创建失败：${err instanceof Error ? err.message : "请求失败"}`
-      );
-    } finally {
-      setCreating(false);
-    }
-  };
-
-  const handleSaveReflection = async (id: string) => {
-    const draft = reflectionDrafts[id];
-    if (!draft) return;
-    setSavingReflectionId(id);
-    setAuthBanner(null);
-    try {
-      const res = await fetch("/api/track-record", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id,
-          mistakeCategory: draft.mistakeCategory,
-          lessonLearned: draft.lessonLearned,
-        }),
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        record?: TrackRecordItem;
-        error?: string;
-      };
-      if (res.status === 401) {
-        handleAuthError(data.error);
-        return;
-      }
-      if (!res.ok || !data.record) {
-        throw new Error(data.error || `HTTP ${res.status}`);
-      }
-      setDataset((prev) =>
-        prev
-          ? {
-              ...prev,
-              records: prev.records.map((r) =>
-                r.id === data.record!.id ? data.record! : r
-              ),
-            }
-          : prev
-      );
-      onNotify?.("复盘笔记已保存");
-    } catch (err) {
-      onNotify?.(
-        `保存反思失败：${err instanceof Error ? err.message : "请求失败"}`
-      );
-    } finally {
-      setSavingReflectionId(null);
-    }
-  };
-
-  const handleSubmitManualVerify = async (id: string) => {
-    setManualError(null);
-    setAuthBanner(null);
-    if (!manualDraft.status) {
-      setManualError("请先选择本次核验结论");
-      return;
-    }
-    if (
-      !manualDraft.premiseObserved.trim() ||
-      !manualDraft.outcomeObserved.trim()
-    ) {
-      setManualError("请补全前提事实与实际结果记录");
-      return;
-    }
-    if (
-      manualDraft.status === "confirmed" ||
-      manualDraft.status === "falsified"
-    ) {
-      const hasValidUrl = Boolean(
-        manualDraft.sourceUrl &&
-          /^https?:\/\/\S+/i.test(manualDraft.sourceUrl.trim())
-      );
-      const hasDetailedSummary =
-        manualDraft.verdictExplanation.trim().length >= 8;
-      if (!hasValidUrl && !hasDetailedSummary) {
-        setManualError(
-          "选择「已证实」或「已证伪」时，请附上官方原文链接，或写明不少于 8 字的核对说明"
-        );
-        return;
-      }
-    }
-
-    setManualSubmitting(true);
-    try {
-      const payload: ManualVerificationInput = {
-        ...manualDraft,
-        status: manualDraft.status,
-      };
-      const res = await fetch("/api/track-record", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id,
-          manualVerification: payload,
-        }),
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        record?: TrackRecordItem;
-        stats?: TrackRecordDataset["stats"];
-        error?: string;
-      };
-      if (res.status === 401) {
-        handleAuthError(data.error);
-        return;
-      }
-      if (!res.ok || !data.record) {
-        throw new Error(data.error || `HTTP ${res.status}`);
-      }
-      setDataset((prev) =>
-        prev
-          ? {
-              ...prev,
-              stats: data.stats ?? prev.stats,
-              records: prev.records.map((r) =>
-                r.id === data.record!.id ? data.record! : r
-              ),
-            }
-          : prev
-      );
-      if (data.stats) emitStats(data.stats);
-      setManualOpenId(null);
-      onNotify?.(
-        `核对结果已记录：${VERDICT_META[data.record.status].label}`
-      );
-    } catch (err) {
-      setManualError(err instanceof Error ? err.message : "保存核对失败");
-    } finally {
-      setManualSubmitting(false);
-    }
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    const fields = Object.fromEntries(values.entries());
+    const dueDate = String(fields.dueDate || fields.eventDate || "下一次官方数据发布窗口");
+    void onSubmit({ ...fields, dueDate, verifierKind });
   };
 
   return (
-    <div className="mx-auto max-w-[1000px] space-y-8">
-      {/* Read-Only / 401 Auth Prompt Banner */}
-      {authBanner && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-caution/40 bg-caution-wash px-4 py-3 text-[14px] text-caution">
-          <div className="flex items-center gap-2 font-medium">
-            <Lock className="h-4 w-4 shrink-0" />
-            <span>{authBanner}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setAuthBanner(null)}
-            className="text-[12px] font-semibold underline underline-offset-4"
-          >
-            知道了
-          </button>
+    <form onSubmit={submit} className="space-y-4 rounded-[10px] border border-brand/25 bg-surface p-4 sm:p-5">
+      <h2 className="flex items-center gap-2 font-semibold text-ink">
+        <Lock aria-hidden="true" className="size-4 text-brand" />
+        写下你的预测
+      </h2>
+      <Field label="预测题目"><input required name="title" className={FIELD} /></Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="核验方式">
+          <select className={FIELD} value={verifierKind} onChange={(e) => setVerifierKind(e.target.value as TrackRecordVerifierKind)}>
+            <option value="fred_us_cpi_dfii10">FRED 自动核验 · 美国 CPI 与实际利率</option>
+            <option value="cn_nbs_cpi_manual">中国国家统计局 CPI · 手动核对</option>
+            <option value="manual_rule">其他官方指标 · 手动核对</option>
+          </select>
+        </Field>
+        <Field label="预期复查日"><input name="dueDate" placeholder="例如 2026-12-10" className={FIELD} /></Field>
+      </div>
+      {verifierKind === "fred_us_cpi_dfii10" && (
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="预期 10 年期实际利率">
+            <select name="expectedDirection" className={FIELD}>
+              <option value="down">下行（≤ −1 bp）</option>
+              <option value="up">上行（≥ +1 bp）</option>
+            </select>
+          </Field>
+          <Field label="目标 CPI 月份"><input type="month" required name="targetMonth" className={FIELD} /></Field>
+          <Field label="官方发布日"><input type="date" required name="eventDate" className={FIELD} /></Field>
         </div>
       )}
+      <Field label="核心假设"><textarea required name="hypothesis" rows={2} className={FIELD} /></Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="触发前提"><textarea required name="premise" rows={2} className={FIELD} /></Field>
+        <Field label="胜负线"><textarea required name="criterion" rows={2} className={FIELD} /></Field>
+      </div>
+      <Field label="证伪条件（选填）"><input name="falsificationRule" className={FIELD} /></Field>
+      <div className="flex justify-end gap-2">
+        <button type="button" className={QUIET_BUTTON} onClick={onCancel}>取消</button>
+        <button type="submit" className={BRAND_BUTTON} disabled={saving}>{saving ? "保存中…" : "写进答案册"}</button>
+      </div>
+    </form>
+  );
+}
 
-      {/* Masthead */}
-      <header className="border-b border-rule pb-7">
-        <div className="flex flex-wrap items-center justify-between gap-3 text-[13px] text-muted">
-          <div className="flex items-center gap-2">
-            <ClipboardCheck className="h-4 w-4 text-brand" />
-            <span className="font-medium text-brand">
-              观点到期核验与复盘账本
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => void fetchRecords()}
-              disabled={loading}
-              className="inline-flex min-h-[36px] items-center gap-1.5 font-medium text-brand hover:underline underline-offset-4 disabled:opacity-50"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
-              />
-              <span>刷新账本</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowCreateForm((v) => !v)}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[6px] bg-brand px-3.5 text-[13px] font-medium text-on-brand transition hover:bg-brand-hover"
-            >
-              <Plus className="h-4 w-4" />
-              <span>{showCreateForm ? "收起表单" : "锁定个人判断"}</span>
-            </button>
-          </div>
-        </div>
+interface RecordMutation {
+  label: string;
+  method: "POST" | "PATCH";
+  body: object;
+}
 
-        <h1 className="font-editorial mt-3 text-[28px] font-bold leading-[1.22] text-ink sm:text-[38px]">
-          观点回访与错题账本
-        </h1>
-        <p className="reading-measure mt-3 text-[16px] leading-[1.78] text-muted">
-          把每日研报的观察清单与你的个人判断提前<strong>锁死原话并写明复查窗口</strong>。到期后对照 FRED 或官方发布原件逐项核验，留存每次历史记录，避免事后改口。
-        </p>
+function ManualVerificationForm({
+  record, saving, onSubmit, onCancel,
+}: {
+  record: AnswerRecord;
+  saving: boolean;
+  onSubmit: (input: ManualInput) => Promise<string | undefined>;
+  onCancel: () => void;
+}) {
+  const verification = record.verification;
+  const [error, setError] = useState<string>();
 
-        {/* Stats Strip */}
-        {dataset && (
-          <div className="mt-6 grid grid-cols-2 gap-3 border-t-2 border-brand pt-5 sm:grid-cols-6">
-            {[
-              { label: "全部锁定", val: dataset.stats.total, cls: "text-ink" },
-              {
-                label: "待验证",
-                val: dataset.stats.pending,
-                cls: "text-caution",
-              },
-              {
-                label: "已证实",
-                val: dataset.stats.confirmed,
-                cls: "text-brand",
-              },
-              {
-                label: "已证伪",
-                val: dataset.stats.falsified,
-                cls: "text-danger",
-              },
-              {
-                label: "前提未触发",
-                val: dataset.stats.premiseUntriggered,
-                cls: "text-gemini",
-              },
-              {
-                label: "证据不足",
-                val: dataset.stats.insufficientEvidence,
-                cls: "text-muted",
-              },
-            ].map((s) => (
-              <div
-                key={s.label}
-                className="rounded-[8px] border border-rule bg-surface px-3.5 py-3"
-              >
-                <div className="text-[12px] text-muted">{s.label}</div>
-                <div
-                  className={`font-numeric mt-0.5 text-[24px] font-semibold ${s.cls}`}
-                >
-                  {s.val}
-                </div>
-              </div>
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const read = (name: string) => String(fields.get(name) ?? "").trim();
+    const status = read("status") as "" | Exclude<TrackRecordVerdict, "pending">;
+    if (!status) { setError("请先选择本题结论"); return; }
+    const premiseObserved = read("premiseObserved");
+    const outcomeObserved = read("outcomeObserved");
+    if (!premiseObserved || !outcomeObserved) { setError("请填好前提是否触发及真实结果"); return; }
+    const sourceUrl = read("sourceUrl");
+    const verdictExplanation = read("verdictExplanation");
+    if ((status === "confirmed" || status === "falsified") &&
+        !/^https?:\/\/\S+$/i.test(sourceUrl) && verdictExplanation.length < 8) {
+      setError("请附上官方原文链接，或写明不少于 8 字的判定依据");
+      return;
+    }
+
+    setError(undefined);
+    setError(await onSubmit({
+      status,
+      sourceName: read("sourceName"),
+      sourceUrl,
+      frequencyAndUnit: read("frequencyAndUnit"),
+      asOfDate: read("asOfDate"),
+      premiseObserved,
+      outcomeObserved,
+      observedMetricLabel: read("observedMetricLabel"),
+      observedMetricValue: read("observedMetricValue"),
+      verdictExplanation,
+      revisionNote: read("revisionNote"),
+      winner: (read("winner") || undefined) as Winner | undefined,
+      takeaway: read("takeaway") || undefined,
+    }));
+  };
+
+  return (
+    <form onSubmit={(event) => void submit(event)} className={DRAWER + " space-y-4"}>
+      <h3 className="font-semibold text-ink">手动批卷</h3>
+      <fieldset disabled={saving} className="grid gap-3 sm:grid-cols-2">
+        <Field label="本题结论">
+          <select name="status" required className={FIELD} defaultValue={record.status === "pending" ? "" : record.status}>
+            <option value="" disabled>请选择结论</option>
+            {Object.entries(VERDICT_META).filter(([status]) => status !== "pending").map(([status, meta]) => (
+              <option key={status} value={status}>{meta.label}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="数据截至日期">
+          <input required type="date" name="asOfDate" className={FIELD} defaultValue={verification?.asOfDate || SHANGHAI_DATE.format(new Date())} />
+        </Field>
+        <Field label="官方来源">
+          <input required name="sourceName" className={FIELD} defaultValue={verification?.source || record.verifier.dataSourceLabel} />
+        </Field>
+        <Field label="官方原文链接">
+          <input type="url" name="sourceUrl" className={FIELD} defaultValue={verification?.sourceUrls[0] ?? record.verifier.officialLinks?.[0]?.url} />
+        </Field>
+        <Field label="统计口径与单位">
+          <input name="frequencyAndUnit" className={FIELD} defaultValue={verification?.frequencyAndUnit} />
+        </Field>
+        <Field label="修订说明">
+          <input name="revisionNote" className={FIELD} defaultValue={verification?.revisionNote} />
+        </Field>
+        <Field label="前提触发了吗？">
+          <textarea required name="premiseObserved" rows={2} className={FIELD} defaultValue={verification?.premiseObserved} />
+        </Field>
+        <Field label="真实结果">
+          <textarea required name="outcomeObserved" rows={2} className={FIELD} defaultValue={verification?.outcomeObserved} />
+        </Field>
+        <Field label="核验指标">
+          <input name="observedMetricLabel" className={FIELD} defaultValue={verification?.numbers[0]?.label} />
+        </Field>
+        <Field label="实际数值">
+          <input name="observedMetricValue" className={FIELD} defaultValue={verification?.numbers[0]?.value} />
+        </Field>
+        <Field label="判定依据">
+          <textarea name="verdictExplanation" rows={2} className={FIELD} defaultValue={verification?.verdictExplanation} />
+        </Field>
+        <Field label="本题启示（选填）">
+          <textarea name="takeaway" rows={2} className={FIELD} defaultValue={verification?.takeaway} />
+        </Field>
+        <fieldset className="sm:col-span-2">
+          <legend className="text-[13px] font-medium text-ink">谁看准了？（选填）</legend>
+          <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+            <label className="inline-flex min-h-9 items-center gap-1.5 text-sm text-muted">
+              <input type="radio" name="winner" value="" defaultChecked={!verification?.winner} className="accent-brand" />
+              暂不评定
+            </label>
+            {Object.entries(WINNER_META).map(([winner, meta]) => (
+              <label key={winner} className="inline-flex min-h-9 items-center gap-1.5 text-sm text-ink">
+                <input type="radio" name="winner" value={winner} defaultChecked={verification?.winner === winner} className="accent-brand" />
+                {meta.label}
+              </label>
             ))}
           </div>
+        </fieldset>
+      </fieldset>
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+      <div className="flex justify-end gap-2">
+        <button type="button" className={QUIET_BUTTON} onClick={onCancel}>取消</button>
+        <button type="submit" className={BRAND_BUTTON} disabled={saving}>{saving ? "保存中…" : "保存批卷"}</button>
+      </div>
+    </form>
+  );
+}
+
+function ReflectionForm({
+  reflection, saving, onSubmit,
+}: {
+  reflection: ReflectionDraft;
+  saving: boolean;
+  onSubmit: (draft: ReflectionDraft) => void;
+}) {
+  return (
+    <form
+      className={DRAWER + " grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]"}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        onSubmit({
+          mistakeCategory: String(data.get("mistakeCategory")) as MistakeCategory,
+          lessonLearned: String(data.get("lessonLearned") ?? "").trim(),
+        });
+      }}
+    >
+      <Field label="复盘归因">
+        <select name="mistakeCategory" className={FIELD} defaultValue={reflection.mistakeCategory}>
+          <option value="">选择归因（选填）</option>
+          {MISTAKE_CATEGORIES.map((category) => <option key={category} value={category}>{category}</option>)}
+        </select>
+      </Field>
+      <Field label="一句话复盘">
+        <input name="lessonLearned" className={FIELD} defaultValue={reflection.lessonLearned} placeholder="下次遇到类似题目，你会留意什么？" />
+      </Field>
+      <button type="submit" className={BRAND_BUTTON} disabled={saving}>{saving ? "保存中…" : "保存笔记"}</button>
+    </form>
+  );
+}
+
+function AnswerRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="py-2.5 first:pt-0 last:pb-0 sm:grid sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-2">
+      <dt className="font-semibold text-brand">{label}</dt>
+      <dd className="mt-0.5 min-w-0 break-words text-ink sm:mt-0">{children}</dd>
+    </div>
+  );
+}
+
+function AnswerSheet({ record }: { record: AnswerRecord }) {
+  const verification = record.verification;
+  const links = new Map<string, string>();
+  for (const url of verification?.sourceUrls ?? []) links.set(url, verification?.source || "官方原文");
+  for (const { url, label } of record.verifier.officialLinks ?? []) links.set(url, label);
+  const officialLinks = [...links].filter(([url]) => /^https?:\/\/\S+$/i.test(url));
+  const history = record.verificationHistory ?? [];
+  return (
+    <section aria-label="本题答案" className="rounded-[8px] border border-brand/25 bg-inset/70 p-4">
+      <dl className="divide-y divide-rule text-sm leading-relaxed">
+        <AnswerRow label="前提是否触发">{verification?.premiseObserved || "暂未记录前提触发情况"}</AnswerRow>
+        <AnswerRow label="真实结果">
+          <p>{verification?.outcomeObserved || "暂未记录真实结果"}</p>
+          {Boolean(verification?.numbers.length) && (
+            <ul className="mt-2 flex flex-wrap gap-1.5">
+              {verification?.numbers.map((number, index) => (
+                <li key={number.label + index} title={number.note} className="font-numeric rounded-[4px] border border-rule bg-surface px-2 py-0.5 text-xs">
+                  {number.label} <strong>{number.value}</strong>
+                </li>
+              ))}
+            </ul>
+          )}
+          {officialLinks.length > 0 && (
+            <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs font-medium text-brand">
+              {officialLinks.map(([url, label]) => (
+                <li key={url}>
+                  <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline decoration-brand/40 underline-offset-2 hover:decoration-brand">
+                    {label} <ExternalLink aria-hidden="true" className="size-3 shrink-0" />
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+        </AnswerRow>
+        <AnswerRow label="答案解析">{verification?.verdictExplanation || VERDICT_META[record.status].label}</AnswerRow>
+        <AnswerRow label="本题启示">
+          {verification?.takeaway || record.userReflection.lessonLearned || "点下方「复盘笔记」，记下你的一句话心得"}
+        </AnswerRow>
+      </dl>
+      {(verification?.revisionNote || history.length > 1) && (
+        <details className="mt-3 border-t border-rule pt-2 text-xs leading-relaxed text-muted">
+          <summary className="w-fit cursor-pointer font-medium hover:text-brand">核验来源与记录</summary>
+          {verification?.revisionNote && <p className="mt-2">{verification.revisionNote}</p>}
+          {history.length > 1 && (
+            <ul className="mt-2 space-y-1">
+              {history.map((entry, index) => (
+                <li key={entry.verifiedAt + index}>
+                  <time dateTime={entry.verifiedAt} className="font-numeric">{entry.verifiedAt.slice(0, 10)}</time>
+                  {" · "}{entry.source} · {entry.verdictExplanation}
+                </li>
+              ))}
+            </ul>
+          )}
+        </details>
+      )}
+    </section>
+  );
+}
+
+const MODEL_CHOICES = [
+  { choice: "gemini", label: "我站 Gemini", selected: "border-gemini bg-gemini-wash text-gemini" },
+  { choice: "gpt", label: "我站 GPT", selected: "border-gpt bg-gpt-wash text-gpt" },
+] as const;
+const TRIGGER_CHOICES = [
+  { choice: "trigger", label: "我选会触发", selected: "border-brand bg-brand-wash text-brand" },
+  { choice: "not_trigger", label: "我选不会触发", selected: "border-brand bg-brand-wash text-brand" },
+] as const;
+
+function PromptAndPicks({
+  record, picked, onPick, result,
+}: {
+  record: AnswerRecord;
+  picked?: PredictionPickRecord;
+  onPick: (choice: PredictionPickRecord["choice"]) => void;
+  result?: boolean;
+}) {
+  const { hypothesis, premise, criterion, falsificationRule } = record.lockedStatement;
+  const { gemini, gpt, question } = record.stances ?? {};
+  const choices = gemini && gpt ? MODEL_CHOICES : TRIGGER_CHOICES;
+  return (
+    <div className="space-y-4">
+      <div className="space-y-2 text-sm leading-relaxed text-ink">
+        {question && question !== record.title && question !== hypothesis && <p className="font-semibold">{question}</p>}
+        <p>{hypothesis}</p>
+        {premise && premise !== hypothesis && <p className="text-muted"><strong className="text-ink">触发前提：</strong>{premise}</p>}
+        <p className="text-muted"><strong className="text-brand">胜负线：</strong>{criterion}</p>
+        {falsificationRule && falsificationRule !== criterion && (
+          <details className="text-xs text-muted">
+            <summary className="w-fit cursor-pointer font-medium hover:text-brand">证伪条件</summary>
+            <p className="mt-1">{falsificationRule}</p>
+          </details>
         )}
+      </div>
+      {(gemini || gpt) && (
+        <div className="grid gap-2 sm:grid-cols-2">
+          <div className="rounded-[8px] bg-gemini-wash/75 p-3 text-sm leading-relaxed text-ink">
+            <h3 className="mb-1 text-xs font-semibold text-gemini">Gemini 立场</h3>
+            <p>{gemini || "本题未作表态"}</p>
+          </div>
+          <div className="rounded-[8px] bg-gpt-wash/75 p-3 text-sm leading-relaxed text-ink">
+            <h3 className="mb-1 text-xs font-semibold text-gpt">GPT 立场</h3>
+            <p>{gpt || "本题未作表态"}</p>
+          </div>
+        </div>
+      )}
+      <div role="group" aria-label="你的判断" className="flex flex-wrap items-center gap-2">
+        <span className="mr-1 text-sm font-semibold text-ink">你的判断</span>
+        {choices.map(({ choice, label, selected }) => (
+          <button
+            key={choice}
+            type="button"
+            aria-pressed={picked?.choice === choice}
+            onClick={() => onPick(choice)}
+            className={`min-h-10 rounded-full border px-3.5 text-sm font-semibold transition ${picked?.choice === choice ? selected : "border-control text-ink hover:bg-inset"}`}
+          >
+            {label}
+          </button>
+        ))}
+        <output aria-live="polite" className={result === undefined ? "sr-only" : PILL + (result ? " bg-brand-wash text-brand" : " bg-danger-wash text-danger")}>
+          {result === undefined ? picked && "已记下你的判断" : result ? "✓ 你看准了" : "这题看走眼了 · 已收进错题本"}
+        </output>
+      </div>
+    </div>
+  );
+}
+
+type OpenDrawer = { id: string; kind: "manual" | "reflection" } | null;
+
+export function TrackRecordSection({
+  briefings, onJumpToTarget, onNotify, onStatsChange,
+}: TrackRecordSectionProps) {
+  const [dataset, setDataset] = useState<AnswerDataset | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [authBanner, setAuthBanner] = useState("");
+  const [view, setView] = useState<(typeof BOOK_VIEWS)[number][0]>("all");
+  const [source, setSource] = useState<(typeof SOURCE_FILTERS)[number][0]>("all");
+  const [selfTest, setSelfTest] = useState(false);
+  const [revealed, setRevealed] = useState<Set<string>>(() => new Set());
+  const [showCreate, setShowCreate] = useState(false);
+  const [drawer, setDrawer] = useState<OpenDrawer>(null);
+  const [pendingAction, setPendingAction] = useState<string | null>(null);
+  const [predictionPicks, setPredictionPicks] = usePersonalStorage("predictionPicks", EMPTY_PICKS);
+
+  const fetchRecords = useCallback(async (signal?: AbortSignal) => {
+    setLoading(true);
+    setLoadError("");
+    try {
+      const response = await fetch("/api/track-record", { cache: "no-store", signal });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json() as AnswerDataset;
+      if (!signal?.aborted) setDataset(data);
+    } catch (error) {
+      if (!signal?.aborted) setLoadError(error instanceof Error ? error.message : "答案册暂时无法加载");
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchRecords(controller.signal);
+    return () => controller.abort();
+  }, [fetchRecords, briefings.length]);
+
+  const stats = dataset?.stats;
+  useEffect(() => {
+    if (stats) onStatsChange?.(stats);
+  }, [stats, onStatsChange]);
+
+  const records = dataset?.records ?? EMPTY_RECORDS;
+  const aiScore = stats?.aiScoreboard ?? fallbackAiScore(records);
+  const userScore = useMemo(() => {
+    let correct = 0;
+    let total = 0;
+    for (const record of records) {
+      const result = grade(record, predictionPicks[record.id]);
+      if (result === undefined) continue;
+      total++;
+      if (result) correct++;
+    }
+    return { correct, total };
+  }, [predictionPicks, records]);
+
+  const visibleRecords = records.filter((record) => {
+    if (source !== "all" && (record.category ?? "macro") !== source) return false;
+    if (view === "settled") return record.status !== "pending";
+    if (view === "pending") return record.status === "pending";
+    if (view === "mistakes") return isMistake(record, predictionPicks[record.id]);
+    return true;
+  });
+
+  const reveal = (id: string) => {
+    setRevealed((previous) => previous.has(id) ? previous : new Set(previous).add(id));
+  };
+  const pick = (id: string, choice: PredictionPickRecord["choice"]) => {
+    setPredictionPicks((previous) => previous[id]?.choice === choice
+      ? previous
+      : { ...previous, [id]: { recordId: id, choice, pickedAt: new Date().toISOString() } });
+    reveal(id);
+  };
+
+  const submitMutation = async (key: string, { method, body, label }: RecordMutation) => {
+    setPendingAction(key);
+    setAuthBanner("");
+    try {
+      const result = await mutateRecord(method, body, (message) => {
+        const text = message || "请先点右上角「口令解锁」，再批卷或保存笔记。";
+        setAuthBanner(text);
+        onNotify?.(text);
+      });
+      if (!result) return {};
+      const { record, stats } = result;
+      setDataset((previous) => {
+        if (!previous) return previous;
+        const records = key === "create"
+          ? [record, ...previous.records.filter((item) => item.id !== record.id)]
+          : previous.records.map((item) => item.id === record.id ? record : item);
+        return { ...previous, records, stats: stats ?? previous.stats };
+      });
+      if (!dataset) void fetchRecords();
+      onNotify?.(label);
+      return { record };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : "保存失败，请稍后重试" };
+    } finally {
+      setPendingAction(null);
+    }
+  };
+
+  const create = async (input: object) => {
+    const result = await submitMutation("create", {
+      method: "POST", body: input, label: "已收入答案册",
+    });
+    if (result.error) onNotify?.(`未能保存：${result.error}`);
+    if (result.record) {
+      setShowCreate(false);
+      setView("all");
+      setSource("all");
+    }
+  };
+
+  const verify = async (record: AnswerRecord) => {
+    const result = await submitMutation(`verify:${record.id}`, {
+      method: "POST",
+      body: { action: "verify", id: record.id, forceRefresh: Boolean(record.verification) },
+      label: "已更新 FRED 核验结果",
+    });
+    if (result.error) onNotify?.(`核验失败：${result.error}`);
+  };
+
+  const saveReflection = async (record: AnswerRecord, reflection: ReflectionDraft) => {
+    const result = await submitMutation(`reflection:${record.id}`, {
+      method: "PATCH", body: { id: record.id, ...reflection }, label: "复盘笔记已保存",
+    });
+    if (result.error) onNotify?.(`保存失败：${result.error}`);
+  };
+
+  const toggleDrawer = (id: string, kind: NonNullable<OpenDrawer>["kind"]) => {
+    setDrawer((previous) => previous?.id === id && previous.kind === kind ? null : { id, kind });
+  };
+  const today = SHANGHAI_DATE.format(new Date());
+  const scoreCards = [
+    { label: "我的命中", value: scoreText(userScore.correct, userScore.total), color: "text-brand" },
+    { label: "Gemini 命中", value: scoreText(aiScore.geminiWins + aiScore.bothWins, aiScore.totalScored), color: "text-gemini" },
+    { label: "GPT 命中", value: scoreText(aiScore.gptWins + aiScore.bothWins, aiScore.totalScored), color: "text-gpt" },
+    { label: "已揭晓 / 待揭晓", value: stats ? `${stats.total - stats.pending} / ${stats.pending}` : "—", color: "text-ink" },
+  ];
+
+  return (
+    <div className="mx-auto max-w-[1000px] space-y-6">
+      <header>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="min-w-0 flex-1 basis-[24rem]">
+            <h1 className="font-editorial text-[30px] font-bold leading-tight text-ink sm:text-[42px]">预测与答案册</h1>
+            <p className="mt-3 max-w-[650px] text-sm leading-relaxed text-muted sm:text-base">
+              宏观研报、盘面读图与财报分析里的预测都汇集于此。揭晓前先亮出判断，到期后每日 09:00 对照真实数据自动批卷，随时翻开对答案。
+            </p>
+          </div>
+          <button type="button" aria-expanded={showCreate} onClick={() => setShowCreate(!showCreate)} className={QUIET_BUTTON}>
+            {!showCreate && <Plus aria-hidden="true" className="size-4" />}
+            {showCreate ? "收起出题" : "自己出一道题"}
+          </button>
+        </div>
+        <section aria-labelledby="answer-book-scoreboard" className="mt-5 overflow-hidden rounded-[10px] border border-rule bg-surface">
+          <div className="flex items-center justify-between gap-2 border-b border-rule px-4 sm:px-5">
+            <h2 id="answer-book-scoreboard" className="text-[13px] font-semibold text-ink">三方记分牌</h2>
+            <button type="button" onClick={() => void fetchRecords()} disabled={loading || pendingAction !== null} className={FOOTER_BUTTON + " text-xs"}>
+              <RefreshCw aria-hidden="true" className={`size-3.5 ${loading ? "animate-spin" : ""}`} />刷新
+            </button>
+          </div>
+          <dl className="grid grid-cols-2 gap-px bg-rule sm:grid-cols-4">
+            {scoreCards.map(({ label, value, color }) => (
+              <div key={label} className="bg-surface px-4 py-3 sm:px-5">
+                <dt className="text-xs leading-relaxed text-muted">{label}</dt>
+                <dd className={`font-numeric mt-0.5 text-xl font-semibold sm:text-2xl ${color}`}>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
       </header>
 
-      {/* New Locked Hypothesis Form */}
-      {showCreateForm && (
-        <form
-          onSubmit={(e) => void handleCreateRecord(e)}
-          className="space-y-4 rounded-[10px] border border-brand/40 bg-surface p-6"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule pb-3">
-            <div className="flex items-center gap-2 font-semibold text-ink">
-              <Lock className="h-4 w-4 text-brand" />
-              <span>记录新判断（提交后原话锁定）</span>
-            </div>
-            <span className="text-[12px] text-muted">
-              支持 FRED 自动核验，也可手动对照官方公告入账
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div className="md:col-span-2">
-              <label className="block text-[13px] font-medium text-ink">
-                判断标题 *
-              </label>
-              <input
-                type="text"
-                required
-                value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="例如：若美国 2026-11 CPI 同比放缓，2026-12-10 发布日 DFII10 是否回落？"
-                className="mt-1.5 min-h-[40px] w-full rounded-[6px] border border-control bg-paper px-3 text-[14px] text-ink"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[13px] font-medium text-ink">
-                核验方式
-              </label>
-              <select
-                value={newVerifierKind}
-                onChange={(e) =>
-                  setNewVerifierKind(e.target.value as TrackRecordVerifierKind)
-                }
-                className="mt-1.5 min-h-[40px] w-full rounded-[6px] border border-control bg-paper px-3 text-[14px] text-ink"
-              >
-                <option value="fred_us_cpi_dfii10">
-                  FRED 自动核验（美国 CPI 与 10 年期实际利率）
-                </option>
-                <option value="cn_nbs_cpi_manual">
-                  中国国家统计局 CPI（对照官方公告核对）
-                </option>
-                <option value="manual_rule">
-                  其他官方指标（手动核对）
-                </option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-[13px] font-medium text-ink">
-                计划复查窗口
-              </label>
-              <input
-                type="text"
-                value={newDueDate}
-                onChange={(e) => setNewDueDate(e.target.value)}
-                placeholder="例如：2026-12-10 CPI 发布日"
-                className="mt-1.5 min-h-[40px] w-full rounded-[6px] border border-control bg-paper px-3 text-[14px] text-ink"
-              />
-            </div>
-
-            {newVerifierKind === "fred_us_cpi_dfii10" && (
-              <>
-                <div>
-                  <label className="block text-[13px] font-medium text-ink">
-                    预期 DFII10 变化方向
-                  </label>
-                  <select
-                    value={newExpectedDir}
-                    onChange={(e) =>
-                      setNewExpectedDir(e.target.value as "down" | "up")
-                    }
-                    className="mt-1.5 min-h-[40px] w-full rounded-[6px] border border-control bg-paper px-3 text-[14px] text-ink"
-                  >
-                    <option value="down">下行（≤ -1 bp）</option>
-                    <option value="up">上行（≥ +1 bp）</option>
-                  </select>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[12px] font-medium text-ink">
-                      目标 CPI 月份（必填）*
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={newTargetMonth}
-                      onChange={(e) => setNewTargetMonth(e.target.value)}
-                      placeholder="2026-11"
-                      className="font-numeric mt-1.5 min-h-[40px] w-full rounded-[6px] border border-control bg-paper px-3 text-[13px] text-ink"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[12px] font-medium text-ink">
-                      对应发布日（必填）*
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={newEventDate}
-                      onChange={(e) => setNewEventDate(e.target.value)}
-                      placeholder="2026-12-10"
-                      className="font-numeric mt-1.5 min-h-[40px] w-full rounded-[6px] border border-control bg-paper px-3 text-[13px] text-ink"
-                    />
-                  </div>
-                </div>
-              </>
-            )}
-
-            <div className="md:col-span-2">
-              <label className="block text-[13px] font-medium text-ink">
-                核心假设（你的原始观点）*
-              </label>
-              <textarea
-                required
-                rows={2}
-                value={newHypothesis}
-                onChange={(e) => setNewHypothesis(e.target.value)}
-                placeholder="写清具体逻辑，避免笼统看涨或看跌…"
-                className="mt-1.5 w-full rounded-[6px] border border-control bg-paper p-3 text-[14px] text-ink"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[13px] font-medium text-ink">
-                触发前提（未触发则不计错）*
-              </label>
-              <textarea
-                required
-                rows={2}
-                value={newPremise}
-                onChange={(e) => setNewPremise(e.target.value)}
-                placeholder="例如：官方 CPI 同比相对上月下降超过 0.02 pp"
-                className="mt-1.5 w-full rounded-[6px] border border-control bg-paper p-3 text-[14px] text-ink"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[13px] font-medium text-ink">
-                验证判据（看到什么算对）*
-              </label>
-              <textarea
-                required
-                rows={2}
-                value={newCriterion}
-                onChange={(e) => setNewCriterion(e.target.value)}
-                placeholder="例如：发布日 DFII10 相对前交易日下行 ≥ 1 bp"
-                className="mt-1.5 w-full rounded-[6px] border border-control bg-paper p-3 text-[14px] text-ink"
-              />
-            </div>
-
-            <div className="md:col-span-2">
-              <label className="block text-[13px] font-medium text-ink">
-                证伪条件（出现什么结果即承认判断失误）
-              </label>
-              <input
-                type="text"
-                value={newFalsification}
-                onChange={(e) => setNewFalsification(e.target.value)}
-                placeholder="例如：前提成立但 DFII10 反向走高或走平，则说明忽略了基数效应或名义利率粘性"
-                className="mt-1.5 min-h-[40px] w-full rounded-[6px] border border-control bg-paper px-3 text-[14px] text-ink"
-              />
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-3 pt-2">
-            <button
-              type="button"
-              onClick={() => setShowCreateForm(false)}
-              className="min-h-[40px] rounded-[6px] border border-control px-4 text-[13px] text-muted hover:text-ink"
-            >
-              取消
-            </button>
-            <button
-              type="submit"
-              disabled={creating}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[6px] bg-brand px-5 text-[13px] font-medium text-on-brand hover:bg-brand-hover disabled:opacity-50"
-            >
-              <Lock className="h-3.5 w-3.5" />
-              <span>{creating ? "保存中…" : "锁定并保存"}</span>
-            </button>
-          </div>
-        </form>
+      {authBanner && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] bg-caution-wash px-4 py-3 text-sm text-caution">
+          <p>{authBanner}</p>
+          <button type="button" onClick={() => setAuthBanner("")} className="font-semibold underline underline-offset-2">知道了</button>
+        </div>
       )}
 
-      {/* Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rule pb-3 text-[13px]">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              ["all", "全部状态"],
-              ["pending", "待验证"],
-              ["confirmed", "已证实"],
-              ["falsified", "已证伪"],
-              ["premise_untriggered", "前提未触发"],
-              ["insufficient_evidence", "证据不足"],
-            ] as const
-          ).map(([id, label]) => (
+      {showCreate && <CreatePredictionForm saving={loading || pendingAction !== null} onCancel={() => setShowCreate(false)} onSubmit={create} />}
+
+      <div className="space-y-2 border-b border-rule pb-3">
+        <div role="group" aria-label="题目状态" className="flex flex-wrap gap-1">
+          {BOOK_VIEWS.map(([id, label]) => (
             <button
-              key={id}
-              type="button"
-              onClick={() => setStatusFilter(id)}
-              className={`min-h-[34px] rounded-[6px] px-3 font-medium transition ${
-                statusFilter === id
-                  ? "bg-brand-wash text-brand"
-                  : "text-muted hover:bg-inset hover:text-ink"
-              }`}
-            >
-              {label}
-            </button>
+              key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}
+              className={`${BUTTON} ${view === id ? "bg-brand-wash font-semibold text-brand" : "text-muted hover:bg-inset hover:text-ink"}`}
+            >{label}</button>
           ))}
         </div>
-
-        <div className="flex items-center gap-1.5">
-          {(
-            [
-              ["all", "全部来源"],
-              ["fred", "FRED 自动核验"],
-              ["briefing_watch", "研报观察清单"],
-              ["user_manual", "个人锁定"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setOriginFilter(id)}
-              className={`min-h-[32px] rounded-[6px] px-2.5 text-[12px] font-medium transition ${
-                originFilter === id
-                  ? "bg-inset text-ink font-semibold"
-                  : "text-muted hover:text-ink"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div role="group" aria-label="预测来源" className="flex flex-wrap gap-1.5">
+            {SOURCE_FILTERS.map(([id, label]) => (
+              <button
+                key={id} type="button" aria-pressed={source === id} onClick={() => setSource(id)}
+                className={`min-h-9 rounded-full border px-3 text-xs font-medium transition ${source === id ? "border-brand/40 bg-brand-wash text-brand" : "border-rule text-muted hover:bg-inset hover:text-ink"}`}
+              >{label}</button>
+            ))}
+          </div>
+          {view === "settled" && (
+            <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-sm font-medium text-muted">
+              <input type="checkbox" checked={selfTest} className="size-4 accent-brand" onChange={(event) => {
+                setSelfTest(event.target.checked);
+                setRevealed(new Set());
+              }} />
+              遮住答案先自测
+            </label>
+          )}
         </div>
       </div>
 
-      {/* Loading / Error */}
-      {loading && !dataset && (
-        <div className="space-y-4">
-          <div className="h-44 animate-pulse rounded-[10px] bg-inset" />
-          <div className="h-44 animate-pulse rounded-[10px] bg-inset" />
-        </div>
+      {loadError && <p role="alert" className="rounded-[8px] bg-danger-wash p-4 text-sm text-danger">加载答案册失败 · {loadError}</p>}
+      {loading && !dataset && <div role="status" className="rounded-[8px] bg-inset p-6 text-sm text-muted">正在翻开答案册…</div>}
+      {dataset && visibleRecords.length === 0 && (
+        <p className="rounded-[8px] bg-inset p-8 text-center text-sm text-muted">
+          {view === "mistakes" ? "错题本还是空的，目前没有看走眼的题目。" : "这一分类下暂时还没有题目。"}
+        </p>
       )}
-
-      {error && !dataset && (
-        <div className="rounded-[10px] border border-danger/30 bg-danger-wash p-6 text-danger">
-          {error}
-        </div>
-      )}
-
-      {/* Records List */}
-      {dataset && filteredRecords.length === 0 && (
-        <div className="rounded-[10px] bg-inset p-10 text-center text-[15px] text-muted">
-          当前筛选条件下暂无回访记录。
-        </div>
-      )}
-
-      {dataset && filteredRecords.length > 0 && (
-        <div className="space-y-6">
-          {filteredRecords.map((record) => {
-            const meta = VERDICT_META[record.status] ?? VERDICT_META.pending;
-            const isFred = record.verifier.kind === "fred_us_cpi_dfii10";
-            const isVerifying = verifyingId === record.id;
-            const draft = reflectionDrafts[record.id] ?? {
-              mistakeCategory: record.userReflection.mistakeCategory ?? "",
-              lessonLearned: record.userReflection.lessonLearned ?? "",
-            };
-            const isManualOpen = manualOpenId === record.id;
-            const historyList = record.verificationHistory ?? [];
-            const showHistory = Boolean(historyOpenMap[record.id]);
-
-            return (
-              <article
-                key={record.id}
-                id={`track-record:${record.id}`}
-                className="scroll-mt-24 rounded-[12px] border border-rule bg-surface p-6 sm:p-7 target:border-brand"
-              >
-                {/* Card Header */}
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2 text-[12px]">
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-[4px] px-2 py-0.5 font-semibold ${meta.style}`}
-                      >
-                        {record.status === "confirmed" && (
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                        )}
-                        {record.status === "falsified" && (
-                          <XCircle className="h-3.5 w-3.5" />
-                        )}
-                        {record.status === "pending" && (
-                          <Clock className="h-3.5 w-3.5" />
-                        )}
-                        {record.status === "premise_untriggered" && (
-                          <AlertTriangle className="h-3.5 w-3.5" />
-                        )}
-                        {record.status === "insufficient_evidence" && (
-                          <HelpCircle className="h-3.5 w-3.5" />
-                        )}
-                        <span>{meta.label}</span>
-                      </span>
-
-                      <span className="rounded-[4px] bg-inset px-2 py-0.5 text-muted">
-                        {record.origin === "builtin_demo"
-                          ? record.verifier.kind === "fred_us_cpi_dfii10"
-                            ? "美国 FRED 核验示例"
-                            : "中国官方数据示例"
-                          : record.origin === "briefing_watch"
-                            ? `研报观察清单 · ${record.editionDate ?? ""}`
-                            : "个人记录"}
-                      </span>
-
-                      <span className="font-numeric text-muted">
-                        锁定于 {record.lockedAt.slice(0, 10)}
-                      </span>
-                      <span className="text-muted">·</span>
-                      <span className="text-muted">复查：{record.dueDate}</span>
-                    </div>
-
-                    <h2 className="font-editorial mt-2 text-[21px] font-bold leading-[1.35] text-ink sm:text-[23px]">
-                      {record.title}
-                    </h2>
-                  </div>
-
-                  {/* Action Buttons */}
+      <div className="space-y-4">
+        {visibleRecords.map((record) => {
+          const settled = record.status !== "pending";
+          const concealed = settled && view === "settled" && selfTest && !revealed.has(record.id);
+          const category = CATEGORY_META[record.category ?? "macro"];
+          const editionDate = record.editionDate || record.lockedAt.slice(0, 10);
+          const titlePrefix = `${editionDate} · `;
+          const title = record.title.startsWith(titlePrefix) ? record.title.slice(titlePrefix.length) : record.title;
+          const verdict = VERDICT_META[record.status];
+          const winner = record.verification?.winner;
+          const winnerMeta = winner ? WINNER_META[winner] : undefined;
+          const userPick = predictionPicks[record.id];
+          const manualOpen = !concealed && drawer?.id === record.id && drawer.kind === "manual";
+          const reflectionOpen = drawer?.id === record.id && drawer.kind === "reflection";
+          const canJump = Boolean(record.sourceTab || record.briefingId);
+          const isFred = record.verifier.kind === "fred_us_cpi_dfii10";
+          return (
+            <article key={record.id} id={`track-record:${record.id}`} className="scroll-mt-24 space-y-4 rounded-[12px] border border-rule bg-surface p-4 target:border-brand sm:p-6">
+              <header className="flex flex-wrap items-start justify-between gap-2.5">
+                <div className="min-w-0 flex-1 basis-[15rem]">
                   <div className="flex flex-wrap items-center gap-2">
-                    {isFred && (
-                      <button
-                        type="button"
-                        disabled={isVerifying}
-                        onClick={() =>
-                          void handleRunLiveVerify(
-                            record,
-                            Boolean(record.verification)
-                          )
-                        }
-                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[6px] bg-brand px-4 text-[13px] font-medium text-on-brand transition hover:bg-brand-hover disabled:opacity-50"
-                      >
-                        <ShieldCheck
-                          className={`h-4 w-4 ${isVerifying ? "animate-pulse" : ""}`}
-                        />
-                        <span>
-                          {isVerifying
-                            ? "正在获取 FRED 数据…"
-                            : record.verification
-                              ? "重新拉取 FRED 核验"
-                              : "直连 FRED 核验"}
-                        </span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setManualError(null);
-                        if (isManualOpen) {
-                          setManualOpenId(null);
-                        } else {
-                          setManualOpenId(record.id);
-                          setManualDraft({
-                            // NEVER pre-select "confirmed" for pending items!
-                            status:
-                              record.status === "pending" ? "" : record.status,
-                            sourceName: record.verifier.dataSourceLabel,
-                            sourceUrl:
-                              record.verification?.sourceUrls[0] ??
-                              record.verifier.officialLinks?.[0]?.url ??
-                              "",
-                            frequencyAndUnit:
-                              record.verifier.kind === "cn_nbs_cpi_manual"
-                                ? "中国国家统计局月度 CPI 同比/环比（%）"
-                                : "官方发布口径",
-                            asOfDate: new Date().toISOString().slice(0, 10),
-                            premiseObserved:
-                              record.verification?.premiseObserved ?? "",
-                            outcomeObserved:
-                              record.verification?.outcomeObserved ?? "",
-                            observedMetricLabel:
-                              record.verification?.numbers[0]?.label ?? "",
-                            observedMetricValue:
-                              record.verification?.numbers[0]?.value ?? "",
-                            verdictExplanation:
-                              record.verification?.verdictExplanation ?? "",
-                            revisionNote:
-                              record.verification?.revisionNote ?? "",
-                          });
-                        }
-                      }}
-                      className="inline-flex min-h-[38px] items-center gap-1 rounded-[6px] border border-control px-3 text-[13px] font-medium text-ink transition hover:bg-inset"
-                    >
-                      <span>{isManualOpen ? "收起手动核对" : "手动核对"}</span>
-                    </button>
+                    <span className={PILL + " " + category.style}>{category.label}</span>
+                    {editionDate && <time dateTime={editionDate} className="font-numeric text-xs text-muted">{editionDate}</time>}
                   </div>
+                  <h2 className="font-editorial mt-2 text-xl font-bold leading-snug text-ink sm:text-2xl">{title}</h2>
                 </div>
-
-                {/* Cross-links back to Briefing or exact Standing Curriculum Chapter */}
-                {(record.briefingId || record.chapterKey) && (
-                  <div className="mt-3 flex flex-wrap items-center gap-4 text-[13px]">
-                    {record.briefingId && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onJumpToTarget({
-                            tab: "briefing",
-                            briefingId: record.briefingId,
-                            anchorId: "watch",
-                          })
-                        }
-                        className="inline-flex items-center gap-1 font-medium text-brand hover:underline underline-offset-4"
-                      >
-                        <span>回看对应研报观察清单</span>
-                        <ArrowRight className="h-3 w-3" />
-                      </button>
-                    )}
-                    {record.chapterKey && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onJumpToTarget({
-                            tab: "primer",
-                            anchorId: `chapter:${record.chapterKey}`,
-                          })
-                        }
-                        className="inline-flex items-center gap-1 font-medium text-muted hover:text-brand hover:underline underline-offset-4"
-                      >
-                        <span>回看配套课程章</span>
-                        <ArrowRight className="h-3 w-3" />
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {/* Original Locked Statement vs Real Verification Side-by-Side */}
-                <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
-                  {/* Left: Immutable Locked Statement */}
-                  <div className="rounded-[10px] border border-rule bg-paper p-4.5">
-                    <div className="flex items-center gap-1.5 text-[12px] font-semibold text-muted uppercase">
-                      <Lock className="h-3.5 w-3.5 text-brand" />
-                      <span>原始判断（已锁定）</span>
-                    </div>
-                    <dl className="mt-3 space-y-2.5 text-[14px] leading-[1.7]">
-                      <div>
-                        <dt className="text-[12px] font-semibold text-muted">
-                          核心假设
-                        </dt>
-                        <dd className="text-ink">
-                          {record.lockedStatement.hypothesis}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[12px] font-semibold text-muted">
-                          触发前提
-                        </dt>
-                        <dd className="text-ink">
-                          {record.lockedStatement.premise}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[12px] font-semibold text-brand">
-                          验证判据
-                        </dt>
-                        <dd className="text-ink">
-                          {record.lockedStatement.criterion}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[12px] font-semibold text-caution">
-                          证伪规则
-                        </dt>
-                        <dd className="text-muted">
-                          {record.lockedStatement.falsificationRule}
-                        </dd>
-                      </div>
-                      <div className="border-t border-rule pt-2 text-[12px] text-muted">
-                        <div>核验源：{record.verifier.dataSourceLabel}</div>
-                        {record.verifier.officialLinks &&
-                          record.verifier.officialLinks.length > 0 && (
-                            <div className="mt-1.5 flex flex-wrap gap-3">
-                              {record.verifier.officialLinks.map((lnk, li) => (
-                                <a
-                                  key={li}
-                                  href={lnk.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 font-medium text-brand hover:underline underline-offset-4"
-                                >
-                                  <span>{lnk.label}</span>
-                                  <ExternalLink className="h-3 w-3" />
-                                </a>
-                              ))}
-                            </div>
-                          )}
-                      </div>
-                    </dl>
-                  </div>
-
-                  {/* Right: Real Observed Verification Result + Append-Only History */}
-                  <div className="rounded-[10px] border border-rule bg-inset p-4.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                      <span className="font-semibold text-brand uppercase">
-                        核验数据与结论
-                      </span>
-                      {record.verification && (
-                        <span className="font-numeric text-muted">
-                          事件日 {record.verification.asOfDate} ·{" "}
-                          {record.verification.cacheMode === "live"
-                            ? "实时数据"
-                            : record.verification.cacheMode === "cache"
-                              ? "近期缓存"
-                              : record.verification.cacheMode === "stale_cache"
-                                ? "历史缓存"
-                                : "手动录入"}
-                        </span>
-                      )}
-                    </div>
-
-                    {!record.verification ? (
-                      <div className="mt-4 space-y-2 text-[14px] leading-[1.7] text-muted">
-                        <p>尚未执行核验。</p>
-                        {isFred ? (
-                          <p>
-                            点击右上角「直连 FRED 核验」，系统会按对应窗口（
-                            <code className="font-numeric text-ink">
-                              {record.verifier.targetMonth}
-                            </code>
-                            ，发布日{" "}
-                            <code className="font-numeric text-ink">
-                              {record.verifier.eventDate}
-                            </code>
-                            ）拉取 FRED 官方数据自动复算，并留存核验记录。
-                          </p>
-                        ) : (
-                          <p>
-                            该条目对应跨市场或中国官方发布数据，可点击「手动核对」，对照原文录入结果。
-                          </p>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="mt-3 space-y-3 text-[14px] leading-[1.7]">
-                        {record.verification.numbers.length > 0 && (
-                          <div className="space-y-2">
-                            {record.verification.numbers.map((num, ni) => (
-                              <div
-                                key={ni}
-                                className="rounded-[6px] border border-rule bg-surface px-3 py-2"
-                              >
-                                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                                  <span className="text-[12px] text-muted">
-                                    {num.label}
-                                  </span>
-                                  <span className="font-numeric text-[15px] font-semibold text-brand">
-                                    {num.value}
-                                  </span>
-                                </div>
-                                {num.note && (
-                                  <div className="mt-0.5 text-[12px] text-muted">
-                                    {num.note}
-                                  </div>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-
-                        <div>
-                          <span className="font-semibold text-ink">
-                            前提核对：
-                          </span>
-                          <span className="text-ink">
-                            {record.verification.premiseObserved}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="font-semibold text-ink">
-                            结果核对：
-                          </span>
-                          <span className="text-ink">
-                            {record.verification.outcomeObserved}
-                          </span>
-                        </div>
-                        <p className="rounded-[6px] border-l-2 border-brand bg-surface px-3 py-2 text-ink">
-                          {record.verification.verdictExplanation}
-                        </p>
-
-                        {record.verification.unverifiableReason && (
-                          <p className="rounded-[6px] bg-caution-wash px-3 py-2 text-[13px] text-caution">
-                            无法核验说明：{record.verification.unverifiableReason}
-                          </p>
-                        )}
-
-                        <div className="space-y-1 border-t border-rule pt-2 text-[12px] text-muted">
-                          <div>
-                            来源：{record.verification.source}（
-                            {record.verification.frequencyAndUnit}）
-                          </div>
-                          <div>口径与修订：{record.verification.revisionNote}</div>
-                          {record.verification.sourceUrls.length > 0 && (
-                            <div className="flex flex-wrap gap-3 pt-1">
-                              {record.verification.sourceUrls.map((url, ui) => (
-                                <a
-                                  key={ui}
-                                  href={url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 font-medium text-brand hover:underline underline-offset-4"
-                                >
-                                  <span>官方原件 #{ui + 1}</span>
-                                  <ExternalLink className="h-3 w-3" />
-                                </a>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Append-Only Verification History */}
-                        {historyList.length > 1 && (
-                          <div className="border-t border-rule pt-2.5">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setHistoryOpenMap((prev) => ({
-                                  ...prev,
-                                  [record.id]: !prev[record.id],
-                                }))
-                              }
-                              className="inline-flex items-center gap-1.5 text-[12px] font-medium text-brand hover:underline underline-offset-4"
-                            >
-                              <History className="h-3.5 w-3.5" />
-                              <span>
-                                历史核验记录（共 {historyList.length} 次，完整留档）
-                              </span>
-                              {showHistory ? (
-                                <ChevronUp className="h-3.5 w-3.5" />
-                              ) : (
-                                <ChevronDown className="h-3.5 w-3.5" />
-                              )}
-                            </button>
-                            {showHistory && (
-                              <div className="mt-2 space-y-2">
-                                {[...historyList]
-                                  .reverse()
-                                  .map((snap, sIdx) => (
-                                    <div
-                                      key={`${snap.verifiedAt}-${sIdx}`}
-                                      className="rounded-[6px] border border-rule bg-paper px-3 py-2 text-[12px]"
-                                    >
-                                      <div className="font-numeric flex justify-between text-muted">
-                                        <span>
-                                          #{historyList.length - sIdx} ·{" "}
-                                          {snap.verifiedAt.slice(0, 19).replace("T", " ")}
-                                        </span>
-                                        <span>
-                                          {snap.cacheMode === "live"
-                                            ? "实时数据"
-                                            : snap.cacheMode === "cache"
-                                              ? "近期缓存"
-                                              : snap.cacheMode === "stale_cache"
-                                                ? "历史缓存"
-                                                : "手动录入"}
-                                        </span>
-                                      </div>
-                                      <div className="mt-1 text-ink">
-                                        {snap.outcomeObserved}
-                                      </div>
-                                      <div className="mt-0.5 text-muted">
-                                        {snap.revisionNote}
-                                      </div>
-                                    </div>
-                                  ))}
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Structured Manual / China NBS CPI Verification Drawer */}
-                {isManualOpen && (
-                  <div className="mt-4 space-y-3 rounded-[10px] border border-brand/30 bg-paper p-5">
-                    <div className="text-[13px] font-semibold text-brand">
-                      录入官方数据核对
-                    </div>
-                    {manualError && (
-                      <div className="rounded-[6px] bg-danger-wash px-3 py-2 text-[13px] font-medium text-danger">
-                        {manualError}
-                      </div>
-                    )}
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                      <div>
-                        <label className="block text-[12px] font-medium text-ink">
-                          核验结论（必选）*
-                        </label>
-                        <select
-                          value={manualDraft.status}
-                          onChange={(e) =>
-                            setManualDraft((p) => ({
-                              ...p,
-                              status: e.target.value as
-                                | ""
-                                | TrackRecordVerdict,
-                            }))
-                          }
-                          className="mt-1 min-h-[38px] w-full rounded-[6px] border border-control bg-surface px-2.5 text-[13px] text-ink"
-                        >
-                          <option value="">请选择核验结论</option>
-                          <option value="confirmed">已证实</option>
-                          <option value="falsified">已证伪</option>
-                          <option value="premise_untriggered">前提未触发</option>
-                          <option value="insufficient_evidence">证据不足</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label className="block text-[12px] text-muted">
-                          官方发布日期
-                        </label>
-                        <input
-                          type="text"
-                          value={manualDraft.asOfDate}
-                          onChange={(e) =>
-                            setManualDraft((p) => ({
-                              ...p,
-                              asOfDate: e.target.value,
-                            }))
-                          }
-                          className="font-numeric mt-1 min-h-[38px] w-full rounded-[6px] border border-control bg-surface px-2.5 text-[13px] text-ink"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[12px] text-muted">
-                          官方来源名称
-                        </label>
-                        <input
-                          type="text"
-                          value={manualDraft.sourceName}
-                          onChange={(e) =>
-                            setManualDraft((p) => ({
-                              ...p,
-                              sourceName: e.target.value,
-                            }))
-                          }
-                          className="mt-1 min-h-[38px] w-full rounded-[6px] border border-control bg-surface px-2.5 text-[13px] text-ink"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[12px] text-muted">
-                          实测指标名（如：中国 11 月 CPI 同比）
-                        </label>
-                        <input
-                          type="text"
-                          value={manualDraft.observedMetricLabel ?? ""}
-                          onChange={(e) =>
-                            setManualDraft((p) => ({
-                              ...p,
-                              observedMetricLabel: e.target.value,
-                            }))
-                          }
-                          className="mt-1 min-h-[38px] w-full rounded-[6px] border border-control bg-surface px-2.5 text-[13px] text-ink"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[12px] text-muted">
-                          实测读数（如：+0.2%）
-                        </label>
-                        <input
-                          type="text"
-                          value={manualDraft.observedMetricValue ?? ""}
-                          onChange={(e) =>
-                            setManualDraft((p) => ({
-                              ...p,
-                              observedMetricValue: e.target.value,
-                            }))
-                          }
-                          className="font-numeric mt-1 min-h-[38px] w-full rounded-[6px] border border-control bg-surface px-2.5 text-[13px] text-ink"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[12px] text-ink">
-                          官方原文链接（证实或证伪时，与下方说明二选一）
-                        </label>
-                        <input
-                          type="url"
-                          value={manualDraft.sourceUrl ?? ""}
-                          onChange={(e) =>
-                            setManualDraft((p) => ({
-                              ...p,
-                              sourceUrl: e.target.value,
-                            }))
-                          }
-                          placeholder="https://www.stats.gov.cn/..."
-                          className="mt-1 min-h-[38px] w-full rounded-[6px] border border-control bg-surface px-2.5 text-[13px] text-ink"
-                        />
-                      </div>
-                      <div className="sm:col-span-3">
-                        <label className="block text-[12px] text-ink">
-                          前提观测事实 *
-                        </label>
-                        <input
-                          type="text"
-                          value={manualDraft.premiseObserved}
-                          onChange={(e) =>
-                            setManualDraft((p) => ({
-                              ...p,
-                              premiseObserved: e.target.value,
-                            }))
-                          }
-                          placeholder="写清前提是否触发及对应原始数字"
-                          className="mt-1 min-h-[38px] w-full rounded-[6px] border border-control bg-surface px-2.5 text-[13px] text-ink"
-                        />
-                      </div>
-                      <div className="sm:col-span-3">
-                        <label className="block text-[12px] text-ink">
-                          市场与结果实测 *
-                        </label>
-                        <input
-                          type="text"
-                          value={manualDraft.outcomeObserved}
-                          onChange={(e) =>
-                            setManualDraft((p) => ({
-                              ...p,
-                              outcomeObserved: e.target.value,
-                            }))
-                          }
-                          placeholder="写清对应时间窗口内利率、股市或汇率的实际表现"
-                          className="mt-1 min-h-[38px] w-full rounded-[6px] border border-control bg-surface px-2.5 text-[13px] text-ink"
-                        />
-                      </div>
-                      <div className="sm:col-span-3">
-                        <label className="block text-[12px] text-ink">
-                          核对说明（不少于 8 字，或填写上方链接）
-                        </label>
-                        <input
-                          type="text"
-                          value={manualDraft.verdictExplanation}
-                          onChange={(e) =>
-                            setManualDraft((p) => ({
-                              ...p,
-                              verdictExplanation: e.target.value,
-                            }))
-                          }
-                          placeholder="说明为何判为已证实/已证伪/前提未触发，及统计口径修订说明"
-                          className="mt-1 min-h-[38px] w-full rounded-[6px] border border-control bg-surface px-2.5 text-[13px] text-ink"
-                        />
-                      </div>
-                    </div>
-                    <div className="flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setManualOpenId(null)}
-                        className="min-h-[36px] rounded-[6px] border border-control px-3 text-[13px] text-muted"
-                      >
-                        取消
-                      </button>
-                      <button
-                        type="button"
-                        disabled={manualSubmitting}
-                        onClick={() => void handleSubmitManualVerify(record.id)}
-                        className="min-h-[36px] rounded-[6px] bg-brand px-4 text-[13px] font-medium text-on-brand hover:bg-brand-hover disabled:opacity-50"
-                      >
-                        {manualSubmitting ? "入账中..." : "确认核对结果"}
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Mistake Ledger & Personal Reflection Editor */}
-                <div className="mt-5 border-t border-rule pt-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                    <span className="font-semibold text-muted uppercase">
-                      归因标签与个人复盘
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {!settled && (
+                    <span className={PILL + " " + verdict.style}>
+                      <Clock aria-hidden="true" className="size-3.5 shrink-0" />{dueLabel(record.dueDate, today)}
                     </span>
-                    {record.userReflection.updatedAt && (
-                      <span className="font-numeric text-muted">
-                        上次更新{" "}
-                        {record.userReflection.updatedAt
-                          .slice(0, 16)
-                          .replace("T", " ")}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-[200px_minmax(0,1fr)_auto]">
-                    <select
-                      value={draft.mistakeCategory}
-                      onChange={(e) =>
-                        setReflectionDrafts((prev) => ({
-                          ...prev,
-                          [record.id]: {
-                            ...draft,
-                            mistakeCategory: e.target.value as MistakeCategory,
-                          },
-                        }))
-                      }
-                      aria-label="错题归因标签"
-                      className="min-h-[40px] rounded-[6px] border border-control bg-paper px-2.5 text-[13px] text-ink"
-                    >
-                      <option value="">选择归因标签（可选）</option>
-                      {MISTAKE_CATEGORIES.filter(Boolean).map((cat) => (
-                        <option key={cat} value={cat}>
-                          {cat}
-                        </option>
-                      ))}
-                    </select>
-
-                    <input
-                      type="text"
-                      value={draft.lessonLearned}
-                      onChange={(e) =>
-                        setReflectionDrafts((prev) => ({
-                          ...prev,
-                          [record.id]: {
-                            ...draft,
-                            lessonLearned: e.target.value,
-                          },
-                        }))
-                      }
-                      placeholder="记下这次复盘留给下一次研究或交易的纪律…"
-                      className="min-h-[40px] rounded-[6px] border border-control bg-paper px-3 text-[14px] text-ink placeholder:text-muted/70"
-                    />
-
-                    <button
-                      type="button"
-                      disabled={savingReflectionId === record.id}
-                      onClick={() => void handleSaveReflection(record.id)}
-                      className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-[6px] border border-brand bg-brand-wash px-4 text-[13px] font-medium text-brand transition hover:bg-brand hover:text-on-brand disabled:opacity-50"
-                    >
-                      <Save className="h-3.5 w-3.5" />
-                      <span>
-                        {savingReflectionId === record.id
-                          ? "保存中..."
-                          : "保存反思"}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Post-Verification Cognitive Loop CTA -> Back to Standing Chapter Delayed Transfer Review */}
-                {record.chapterKey &&
-                  (record.status === "confirmed" ||
-                    record.status === "falsified" ||
-                    record.status === "premise_untriggered") && (
-                    <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-brand/35 bg-brand-wash/45 px-4 py-3 text-[13px]">
-                      <div className="text-ink">
-                        <span className="font-semibold text-brand">
-                          本次核验已完成（{meta.label}）
-                        </span>
-                        <span className="ml-2 text-muted">
-                          趁结果印象还深，不妨换一组新素材，回到配套章节再测一遍底层逻辑。
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onJumpToTarget({
-                            tab: "primer",
-                            anchorId: `chapter:${record.chapterKey}`,
-                          })
-                        }
-                        className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-[6px] bg-brand px-3.5 font-medium text-on-brand transition hover:bg-brand-hover"
-                      >
-                        <span>
-                          回到对应章节做迁移复答
-                        </span>
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
                   )}
-              </article>
-            );
-          })}
-        </div>
-      )}
+                  {settled && !concealed && <span className={PILL + " " + verdict.style}>{verdict.stamp}</span>}
+                  {!concealed && settled && winnerMeta && <span className={PILL + " " + winnerMeta.style}>{winnerMeta.label}</span>}
+                </div>
+              </header>
+
+              <PromptAndPicks record={record} picked={userPick} onPick={(choice) => pick(record.id, choice)} result={concealed ? undefined : grade(record, userPick)} />
+
+              {settled && (concealed ? (
+                <div className="flex items-center gap-3 rounded-[8px] border border-dashed border-brand/25 bg-inset/70 p-3">
+                  <button type="button" onClick={() => reveal(record.id)} className={QUIET_BUTTON + " bg-surface text-brand"}>翻开答案</button>
+                </div>
+              ) : <AnswerSheet record={record} />)}
+
+              <footer className="flex flex-wrap items-center gap-x-4 border-t border-rule pt-1">
+                {canJump && (
+                  <button type="button" className={FOOTER_BUTTON + " text-brand"} onClick={() => onJumpToTarget({
+                    tab: record.sourceTab || "briefing",
+                    briefingId: record.briefingId,
+                    anchorId: record.sourceAnchorId || (record.watchId ? `watch-${record.watchId}` : undefined),
+                    earningsReportId: record.earningsReportId,
+                  })}>
+                    回看原题 <ArrowRight aria-hidden="true" className="size-3.5" />
+                  </button>
+                )}
+                {record.chapterKey && (
+                  <button type="button" className={FOOTER_BUTTON} onClick={() => onJumpToTarget({
+                    tab: "primer", anchorId: `chapter:${record.chapterKey}`,
+                  })}>回看配套章节</button>
+                )}
+                <button type="button" aria-expanded={reflectionOpen} className={FOOTER_BUTTON} onClick={() => toggleDrawer(record.id, "reflection")}>复盘笔记</button>
+                <button type="button" disabled={concealed} aria-expanded={manualOpen} className={FOOTER_BUTTON} onClick={() => toggleDrawer(record.id, "manual")}>手动批卷</button>
+                {isFred && (
+                  <button type="button" className={FOOTER_BUTTON} disabled={pendingAction !== null} onClick={() => void verify(record)}>
+                    {pendingAction === `verify:${record.id}` ? "核验中…" : "立即核验"}
+                  </button>
+                )}
+              </footer>
+
+              {reflectionOpen && (
+                <ReflectionForm reflection={record.userReflection} saving={pendingAction !== null}
+                  onSubmit={(reflection) => void saveReflection(record, reflection)} />
+              )}
+              {manualOpen && (
+                <ManualVerificationForm record={record} saving={pendingAction !== null}
+                  onCancel={() => setDrawer(null)}
+                  onSubmit={async (manualVerification) => {
+                    const result = await submitMutation(`manual:${record.id}`, {
+                      method: "PATCH", body: { id: record.id, manualVerification }, label: "批卷结果已保存",
+                    });
+                    if (result.record) {
+                      setDrawer((open) => open?.id === record.id && open.kind === "manual" ? null : open);
+                      reveal(record.id);
+                    }
+                    return result.error;
+                  }}
+                />
+              )}
+            </article>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -3,6 +3,7 @@ import path from "path";
 import {
   applyPersonalStorageChanges,
   type PersonalStorageChanges,
+  type PredictionPickRecord,
   type SavedCharterRecord,
   type SpacedReviewRecord,
 } from "./personal-learning-sync";
@@ -24,6 +25,7 @@ export interface PersonalLearningState {
   transferDrafts: Record<string, string>;
   allocationCharter?: SavedCharterRecord | null;
   spacedReviews?: Record<string, SpacedReviewRecord>;
+  predictionPicks?: Record<string, PredictionPickRecord>;
   savedValuations?: unknown[];
   rebalanceLogs?: unknown[];
 }
@@ -94,6 +96,10 @@ export async function readPersonalState(): Promise<PersonalLearningState | null>
         parsed.spacedReviews && typeof parsed.spacedReviews === "object"
           ? parsed.spacedReviews
           : {},
+      predictionPicks:
+        parsed.predictionPicks && typeof parsed.predictionPicks === "object"
+          ? parsed.predictionPicks
+          : {},
       savedValuations: Array.isArray(parsed.savedValuations)
         ? parsed.savedValuations
         : [],
@@ -148,6 +154,10 @@ export async function savePersonalState(
         patch.spacedReviews !== undefined
           ? { ...(existing.spacedReviews ?? {}), ...patch.spacedReviews }
           : existing.spacedReviews ?? {},
+      predictionPicks:
+        patch.predictionPicks !== undefined
+          ? { ...(existing.predictionPicks ?? {}), ...patch.predictionPicks }
+          : existing.predictionPicks ?? {},
       savedValuations:
         patch.savedValuations !== undefined
           ? patch.savedValuations

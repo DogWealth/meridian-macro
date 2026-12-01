@@ -8,6 +8,8 @@ export type TrackRecordVerdict =
   | "premise_untriggered"
   | "insufficient_evidence";
 
+export type PredictionWinner = "gemini" | "gpt" | "both" | "neither";
+
 export interface FredObservation {
   date: string; // YYYY-MM-DD
   value: number;
@@ -63,6 +65,8 @@ export interface MacroVerificationSnapshot {
   verdictExplanation: string;
   revisionNote: string;
   unverifiableReason?: string;
+  winner?: PredictionWinner;
+  takeaway?: string;
 }
 
 export interface MacroVerifyOutput {
@@ -731,6 +735,8 @@ export interface ManualVerificationInput {
   observedMetricValue?: string;
   verdictExplanation: string;
   revisionNote?: string;
+  winner?: PredictionWinner;
+  takeaway?: string;
 }
 
 export function buildManualVerificationResult(
@@ -766,6 +772,8 @@ export function buildManualVerificationResult(
         input.status === "insufficient_evidence"
           ? input.verdictExplanation.trim() || "官方口径或同窗数据尚未齐备"
           : undefined,
+      winner: input.winner,
+      takeaway: input.takeaway?.trim() || undefined,
     },
   };
 }
