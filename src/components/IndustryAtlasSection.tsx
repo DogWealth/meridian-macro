@@ -1,0 +1,492 @@
+"use client";
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowRight, Check, ChevronDown, Link2 } from "lucide-react";
+import { INDUSTRY_ATLAS, type IndustryProfile } from "@/lib/industry-atlas-data";
+import type { BriefingEvidence } from "@/lib/types";
+import { FormulaMath } from "./FormulaMath";
+import { TermPopover, useMergedEditorialTerms, useTermPopover } from "./PrimerSection";
+import { RichEditorialText } from "./RichEditorialText";
+
+export interface IndustryAtlasSectionProps {
+  initialIndustryId?: string | null;
+  termMastery: Record<string, boolean>;
+  onToggleTermMastery: (term: string) => void;
+  onOpenMacroChapter: (chapterKey: string) => void;
+  onOpenEarningsLab: () => void;
+}
+
+const MASTERY_KEY = "dailydesk:mastered-industries:v1";
+const EMPTY_EVIDENCE = new Map<string, BriefingEvidence>();
+const RATE_COLORS = {
+  高: "bg-caution-wash text-caution",
+  中: "bg-gemini-wash text-gemini",
+  低: "bg-brand-wash text-brand",
+};
+const PROSE_CLASS = "text-[15px] leading-[1.85] text-ink";
+
+function RateBadge({ rate, compact = false }: {
+  rate: IndustryProfile["cycleDynamics"]["rateSensitivity"];
+  compact?: boolean;
+}) {
+  return (
+    <span className={`inline-flex w-fit shrink-0 rounded-full px-2.5 py-0.5 text-[12px] font-medium ${RATE_COLORS[rate]}`}>
+      {compact ? rate : `利率敏感度 ${rate}`}
+    </span>
+  );
+}
+
+function AnatomySection({ number, title, children }: {
+  number: string;
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="space-y-4 border-t border-rule pt-6 sm:pt-7">
+      <h4 className="flex items-baseline gap-3">
+        <span className="font-numeric shrink-0 text-[13px] font-semibold text-brand">{number} ·</span>
+        <span className="font-editorial text-[21px] font-bold leading-snug text-ink sm:text-[24px]">{title}</span>
+      </h4>
+      {children}
+    </section>
+  );
+}
+
+export function IndustryAtlasSection({
+  initialIndustryId,
+  termMastery,
+  onToggleTermMastery,
+  onOpenMacroChapter,
+  onOpenEarningsLab,
+}: IndustryAtlasSectionProps) {
+  const [selection, setSelection] = useState({ initialIndustryId, activeId: initialIndustryId });
+  const [masteredIds, setMasteredIds] = useState<string[]>([]);
+  const [overviewOpen, setOverviewOpen] = useState(false);
+  const readerRef = useRef<HTMLElement>(null);
+  const { term: selectedTerm, setTerm, cardRef, openTerm, closeTerm } = useTermPopover();
+
+  if (initialIndustryId !== selection.initialIndustryId) {
+    setSelection({ initialIndustryId, activeId: initialIndustryId });
+    setTerm(null);
+  }
+
+  const industryCount = INDUSTRY_ATLAS.length;
+  const activeIndex = Math.max(0, INDUSTRY_ATLAS.findIndex(({ id }) => id === selection.activeId));
+  const activeIndustry = INDUSTRY_ATLAS[activeIndex];
+  const nextIndustry = INDUSTRY_ATLAS[activeIndex + 1];
+  const mergedTerms = useMergedEditorialTerms(activeIndustry?.terms);
+  const termTextProps = {
+    evidenceMap: EMPTY_EVIDENCE,
+    terms: mergedTerms,
+    activeTermId: selectedTerm?.id,
+    onSelectTerm: openTerm,
+  };
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(MASTERY_KEY);
+      if (!stored) return;
+      const parsed: unknown = JSON.parse(stored);
+      if (Array.isArray(parsed)) {
+        setMasteredIds(INDUSTRY_ATLAS.filter(({ id }) => parsed.includes(id)).map(({ id }) => id));
+      }
+    } catch {
+      // The reader can continue with session-only progress.
+    }
+  }, []);
+
+  if (!activeIndustry) return null;
+
+  const {
+    lifeAnchor, profitEngine, valueChain, cycleDynamics, usVsChina, keyMetrics,
+    historicalLesson, relatedMacroChapters, relatedCompanies, selfCheckQuestion,
+  } = activeIndustry;
+  const isMastered = masteredIds.includes(activeIndustry.id);
+
+  const selectIndustry = (id: string) => {
+    setTerm(null);
+    setSelection({ initialIndustryId, activeId: id });
+    readerRef.current?.focus({ preventScroll: true });
+    readerRef.current?.scrollIntoView({ block: "start" });
+  };
+
+  const toggleMastery = () => {
+    const next = isMastered
+      ? masteredIds.filter((id) => id !== activeIndustry.id)
+      : [...masteredIds, activeIndustry.id];
+    setMasteredIds(next);
+    try {
+      window.localStorage.setItem(MASTERY_KEY, JSON.stringify(next));
+    } catch {
+      // Session progress remains available when storage is disabled.
+    }
+  };
+
+  const chain = [
+    { label: "上游", text: valueChain.upstream },
+    { label: "中游", text: valueChain.midstream },
+    { label: "下游", text: valueChain.downstream },
+  ];
+
+  return (
+    <div className="mx-auto grid max-w-[1040px] grid-cols-1 items-start gap-5 sm:gap-6 lg:grid-cols-[248px_minmax(0,1fr)]">
+      <header className="border-b border-rule pb-5 lg:col-span-2">
+        <h2 className="font-editorial text-[30px] font-bold leading-tight text-ink sm:text-[40px]">
+          行业图谱 · {industryCount} 大实体底座
+        </h2>
+        <p className="reading-measure mt-2 text-[15px] leading-[1.8] text-muted sm:text-[16px]">
+          每一条宏观数据的背后，都是实体行业的生产、消费与投资。沿着这 {industryCount} 个基础行业读下去，就能把冷冰冰的宏观数字，和企业的真实经营与财报一一对上号。
+        </p>
+        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span role="status" className="inline-flex items-center gap-1.5 rounded-full bg-brand-wash px-3 py-1 text-[13px] font-medium text-brand">
+            <Check aria-hidden="true" className="h-3.5 w-3.5" />
+            已读完 <span className="font-numeric">{masteredIds.length} / {industryCount}</span> 个行业
+          </span>
+          <button
+            type="button"
+            aria-expanded={overviewOpen}
+            aria-controls="industry-atlas-overview"
+            onClick={() => setOverviewOpen(!overviewOpen)}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-[5px] px-2 text-[13px] font-medium text-brand hover:bg-brand-wash"
+          >
+            {overviewOpen ? "收起全景总表" : `展开 ${industryCount} 行业全景总表`}
+            <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform ${overviewOpen ? "rotate-180" : ""}`} />
+          </button>
+        </div>
+      </header>
+
+      <div
+        id="industry-atlas-overview"
+        hidden={!overviewOpen}
+        className="min-w-0 overflow-x-auto rounded-[10px] border border-rule bg-surface lg:col-span-2"
+      >
+        <table className="w-full min-w-[540px] text-left text-[13px]">
+          <caption className="sr-only">{industryCount} 行业全景总表</caption>
+          <thead className="bg-inset text-muted">
+            <tr>
+              <th scope="col" className="px-4 py-3.5">行业</th>
+              <th scope="col" className="px-3 py-3.5">周期特征</th>
+              <th scope="col" className="whitespace-nowrap px-3 py-3.5">利率敏感度</th>
+              <th scope="col" className="px-4 py-3.5">核心观测指标</th>
+            </tr>
+          </thead>
+          <tbody>
+            {INDUSTRY_ATLAS.map((industry) => (
+              <tr
+                key={industry.id}
+                onClick={() => selectIndustry(industry.id)}
+                className={`cursor-pointer border-t border-rule hover:bg-brand-wash ${industry.id === activeIndustry.id ? "bg-brand-wash/60" : ""}`}
+              >
+                <th scope="row" className="px-4 py-3 font-medium">
+                  <button type="button" className="rounded-[4px] text-left font-semibold text-brand hover:underline underline-offset-4">
+                    {industry.name}
+                  </button>
+                </th>
+                <td className="px-3 py-3 text-ink">{industry.cycleDynamics.cycleType}</td>
+                <td className="px-3 py-3"><RateBadge rate={industry.cycleDynamics.rateSensitivity} compact /></td>
+                <td className="px-4 py-3 leading-relaxed text-muted">{industry.keyMetrics.map(({ name }) => name).join(" · ")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <nav aria-label="选择行业" className="grid grid-cols-2 gap-2 lg:grid-cols-1">
+        {INDUSTRY_ATLAS.map((industry) => {
+          const isActive = industry.id === activeIndustry.id;
+          return (
+            <button
+              type="button"
+              key={industry.id}
+              aria-current={isActive ? "true" : undefined}
+              onClick={() => selectIndustry(industry.id)}
+              className={`min-w-0 rounded-[8px] border px-3 py-2.5 text-left transition ${
+                isActive ? "border-brand bg-brand-wash" : "border-rule bg-surface hover:border-brand hover:bg-inset"
+              }`}
+            >
+              <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                <span className="font-numeric text-[11px] font-semibold tracking-wide text-brand">{industry.code}</span>
+                <RateBadge rate={industry.cycleDynamics.rateSensitivity} />
+              </span>
+              <span className="mt-1.5 flex items-baseline gap-1.5 text-[14px] font-semibold text-ink">
+                <span>{industry.name}</span>
+                {masteredIds.includes(industry.id) && (
+                  <span className="inline-flex shrink-0 self-center text-brand">
+                    <Check aria-hidden="true" className="h-3.5 w-3.5" />
+                    <span className="sr-only">已读完</span>
+                  </span>
+                )}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <article
+        id={`industry:${activeIndustry.id}`}
+        ref={readerRef}
+        tabIndex={-1}
+        aria-labelledby="industry-atlas-reader-title"
+        className="min-w-0 scroll-mt-24 space-y-7 rounded-[12px] border border-rule bg-surface p-4 sm:space-y-8 sm:p-8"
+      >
+        <header className="space-y-3">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-muted">
+            <span className="font-numeric font-semibold text-brand">{activeIndustry.code}</span>
+            <span lang="en">{activeIndustry.englishName}</span>
+            <span aria-hidden="true">·</span>
+            <span>约 {activeIndustry.readingMinutes} 分钟读完</span>
+          </div>
+          <h3 id="industry-atlas-reader-title" className="font-editorial text-[28px] font-bold leading-tight text-ink sm:text-[36px]">
+            {activeIndustry.name}
+          </h3>
+          <p className="text-[16px] leading-relaxed text-muted">
+            <RichEditorialText text={activeIndustry.tagline} {...termTextProps} />
+          </p>
+          <p className={`reading-measure ${PROSE_CLASS}`}>
+            <RichEditorialText text={activeIndustry.worldRole} {...termTextProps} />
+          </p>
+          <div className="rounded-r-[8px] border-l-2 border-brand bg-brand-wash px-4 py-3.5 sm:p-5">
+            <div className="text-[12px] font-semibold text-brand">60 秒生活切入</div>
+            <h4 className="font-editorial mt-1 text-[18px] font-bold text-ink">
+              <RichEditorialText text={lifeAnchor.title} {...termTextProps} />
+            </h4>
+            <p className={`reading-measure mt-1.5 whitespace-pre-line ${PROSE_CLASS}`}>
+              <RichEditorialText text={lifeAnchor.story} {...termTextProps} />
+            </p>
+          </div>
+        </header>
+
+        <AnatomySection number="01" title="这门生意怎么赚钱">
+          <p className={`reading-measure ${PROSE_CLASS}`}><RichEditorialText text={profitEngine.summary} {...termTextProps} /></p>
+          <div className="rounded-[8px] border border-rule bg-inset p-4 sm:p-5">
+            <h5 className="text-[14px] font-semibold text-brand">
+              <RichEditorialText text={profitEngine.formulaTitle} {...termTextProps} />
+            </h5>
+            <div className="overflow-x-auto">
+              <FormulaMath formula={profitEngine.formulaLatex} displayMode />
+            </div>
+            <dl className="grid gap-x-6 gap-y-2 border-t border-rule pt-3 sm:grid-cols-2">
+              {profitEngine.variableNotes.map(({ symbol, meaning }) => (
+                <div key={symbol} className="flex items-baseline gap-2.5 text-[13px] leading-relaxed">
+                  <dt className="shrink-0 font-semibold text-ink"><FormulaMath formula={symbol} displayMode={false} /></dt>
+                  <dd className="text-muted"><RichEditorialText text={meaning} {...termTextProps} /></dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+          <div className="rounded-[8px] bg-caution-wash p-4">
+            <h5 className="text-[13px] font-semibold text-caution">容易踩的利润陷阱</h5>
+            <p className={`mt-1 ${PROSE_CLASS}`}><RichEditorialText text={profitEngine.marginTrap} {...termTextProps} /></p>
+          </div>
+        </AnatomySection>
+
+        <AnatomySection number="02" title="上下游谁说了算">
+          <ol className="grid gap-5 md:grid-cols-3">
+            {chain.map(({ label, text }, index) => (
+              <li key={label} className="relative rounded-[8px] border border-rule bg-inset/60 p-4">
+                <h5 className="text-[13px] font-semibold text-brand">{label}</h5>
+                <p className={`mt-1 ${PROSE_CLASS}`}><RichEditorialText text={text} {...termTextProps} /></p>
+                {index < chain.length - 1 && (
+                  <ArrowRight aria-hidden="true" className="absolute -bottom-[19px] left-1/2 h-4 w-4 -translate-x-1/2 rotate-90 text-brand md:top-1/2 md:-right-[19px] md:bottom-auto md:left-auto md:translate-x-0 md:-translate-y-1/2 md:rotate-0" />
+                )}
+              </li>
+            ))}
+          </ol>
+          <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+            <div className="border-l-2 border-brand pl-3">
+              <dt className="text-[13px] font-semibold text-brand">谁有定价权</dt>
+              <dd className={`mt-1 ${PROSE_CLASS}`}><RichEditorialText text={valueChain.pricingPowerVerdict} {...termTextProps} /></dd>
+            </div>
+            <div className="border-l-2 border-caution pl-3">
+              <dt className="text-[13px] font-semibold text-caution">谁最容易受挤压</dt>
+              <dd className={`mt-1 ${PROSE_CLASS}`}><RichEditorialText text={valueChain.whoGetsSqueezed} {...termTextProps} /></dd>
+            </div>
+          </dl>
+        </AnatomySection>
+
+        <AnatomySection number="03" title="周期怎么转">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full bg-inset px-2.5 py-0.5 text-[12px] font-medium text-ink">
+              <RichEditorialText text={cycleDynamics.cycleType} {...termTextProps} />
+            </span>
+            <RateBadge rate={cycleDynamics.rateSensitivity} />
+          </div>
+          <dl className="grid gap-3 sm:grid-cols-2">
+            {[
+              { label: "利率怎么传导", text: cycleDynamics.rateLogic },
+              { label: "通胀带来什么变化", text: cycleDynamics.inflationSensitivity },
+              { label: "拐点先看哪些信号", text: cycleDynamics.earlySignals },
+              { label: "从繁荣到退潮", text: cycleDynamics.boomToBustPattern },
+            ].map(({ label, text }) => (
+              <div key={label} className="rounded-[8px] border border-rule p-4">
+                <dt className="text-[13px] font-semibold text-brand">{label}</dt>
+                <dd className={`mt-1 ${PROSE_CLASS}`}><RichEditorialText text={text} {...termTextProps} /></dd>
+              </div>
+            ))}
+          </dl>
+        </AnatomySection>
+
+        <AnatomySection number="04" title="中美市场对照">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-[8px] bg-gemini-wash p-4 sm:p-5">
+              <h5 className="text-[14px] font-semibold text-gemini">美国市场</h5>
+              <p className={`mt-1 ${PROSE_CLASS}`}><RichEditorialText text={usVsChina.usModel} {...termTextProps} /></p>
+            </div>
+            <div className="rounded-[8px] bg-gpt-wash p-4 sm:p-5">
+              <h5 className="text-[14px] font-semibold text-gpt">中国市场</h5>
+              <p className={`mt-1 ${PROSE_CLASS}`}><RichEditorialText text={usVsChina.chinaModel} {...termTextProps} /></p>
+            </div>
+          </div>
+          <div className="border-l-2 border-brand pl-3">
+            <h5 className="text-[13px] font-semibold text-brand">关键结构差异</h5>
+            <p className={`mt-1 ${PROSE_CLASS}`}><RichEditorialText text={usVsChina.keyStructuralDifference} {...termTextProps} /></p>
+          </div>
+        </AnatomySection>
+
+        <AnatomySection number="05" title="读懂这个行业，盯紧这几项硬指标">
+          <ul className="grid gap-3 md:grid-cols-[repeat(auto-fit,minmax(230px,1fr))]">
+            {keyMetrics.map((metric) => (
+              <li key={metric.name} className="min-w-0 rounded-[8px] border border-rule bg-inset/50 p-4">
+                <h5 className="font-editorial text-[18px] font-bold text-ink">
+                  <RichEditorialText text={metric.name} {...termTextProps} />
+                </h5>
+                <p className={`mt-1 ${PROSE_CLASS}`}><RichEditorialText text={metric.whatItMeasures} {...termTextProps} /></p>
+                <dl className="mt-3 space-y-2 border-t border-rule pt-3 text-[14px] leading-relaxed text-ink">
+                  <div>
+                    <dt className="inline pr-2 font-semibold text-brand">走强信号</dt>
+                    <dd className="inline"><RichEditorialText text={metric.bullishSignal} {...termTextProps} /></dd>
+                  </div>
+                  <div>
+                    <dt className="inline pr-2 font-semibold text-caution">风险信号</dt>
+                    <dd className="inline"><RichEditorialText text={metric.warningSignal} {...termTextProps} /></dd>
+                  </div>
+                  <div>
+                    <dt className="inline pr-2 font-semibold text-muted">去哪查</dt>
+                    <dd className="inline"><RichEditorialText text={metric.whereToCheck} {...termTextProps} /></dd>
+                  </div>
+                </dl>
+              </li>
+            ))}
+          </ul>
+        </AnatomySection>
+
+        <AnatomySection number="06" title="历史镜鉴与随堂小测">
+          <div className="rounded-[8px] border border-rule bg-inset/60 p-4 sm:p-5">
+            <p className="font-numeric text-[12px] font-medium text-muted">{historicalLesson.era}</p>
+            <h5 className="font-editorial mt-1 text-[19px] font-bold text-ink">
+              <RichEditorialText text={historicalLesson.title} {...termTextProps} />
+            </h5>
+            <p className={`mt-2 ${PROSE_CLASS}`}><RichEditorialText text={historicalLesson.whatHappened} {...termTextProps} /></p>
+            <p className={`mt-3 border-t border-rule pt-3 ${PROSE_CLASS}`}>
+              <span className="mr-2 text-[13px] font-semibold text-brand">留下的启示</span>
+              <RichEditorialText text={historicalLesson.lastingLesson} {...termTextProps} />
+            </p>
+          </div>
+          <div key={activeIndustry.id} className="rounded-[8px] border border-rule p-4 sm:p-5">
+            <h5 className="text-[13px] font-semibold text-brand">随堂小测</h5>
+            <p className={`mt-1 font-medium ${PROSE_CLASS}`}><RichEditorialText text={selfCheckQuestion.question} {...termTextProps} /></p>
+            <div className="mt-3 space-y-2">
+              {[
+                { label: "查看提示", text: selfCheckQuestion.hint },
+                { label: "查看参考解析", text: selfCheckQuestion.answer },
+              ].map(({ label, text }) => (
+                <details key={label} className="group rounded-[6px] bg-inset px-3">
+                  <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 text-[13px] font-medium text-brand [&::-webkit-details-marker]:hidden">
+                    {label}
+                    <ChevronDown aria-hidden="true" className="h-4 w-4 group-open:rotate-180" />
+                  </summary>
+                  <p className={`border-t border-rule py-2.5 ${PROSE_CLASS}`}><RichEditorialText text={text} {...termTextProps} /></p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </AnatomySection>
+
+        <section className="space-y-4 border-t border-rule pt-6 sm:pt-7">
+          <h4 className="font-editorial flex items-center gap-2.5 text-[21px] font-bold text-ink sm:text-[24px]">
+            <Link2 aria-hidden="true" className="h-[18px] w-[18px] shrink-0 text-brand" />
+            宏观课本 ↔ 财报实验室
+          </h4>
+          <div className="grid gap-5 md:grid-cols-2">
+            <div>
+              <h5 className="text-[13px] font-semibold text-muted">关联宏观课本</h5>
+              <ul className="mt-2 space-y-2">
+                {relatedMacroChapters.map((link) => (
+                  <li key={link.chapterKey} className="relative rounded-[8px] border border-rule bg-inset/50 p-3 hover:border-brand hover:bg-brand-wash">
+                    <button
+                      type="button"
+                      onClick={() => onOpenMacroChapter(link.chapterKey)}
+                      className="flex w-full items-center justify-between gap-2 rounded-[4px] text-left text-[14px] font-semibold text-brand after:absolute after:inset-0 after:rounded-[8px]"
+                    >
+                      {link.chapterLabel}
+                      <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0" />
+                    </button>
+                    <p className="mt-1 text-[13px] leading-relaxed text-muted">
+                      <RichEditorialText text={link.whyConnected} className="[&_button]:relative [&_button]:z-10" {...termTextProps} />
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <h5 className="text-[13px] font-semibold text-muted">代表公司与财报课</h5>
+              <ul className="mt-2 flex flex-wrap items-start gap-2">
+                {relatedCompanies.map((company) => (
+                  <li key={company.ticker} className="max-w-full rounded-[8px] border border-rule bg-inset/50 px-3 py-2 text-[13px] leading-relaxed">
+                    <span className="font-numeric font-semibold text-brand">{company.ticker}</span>
+                    <span className="mx-1.5 text-muted" aria-hidden="true">·</span>
+                    <span className="font-medium text-ink">{company.name}</span>
+                    <span className="mx-1.5 text-muted" aria-hidden="true">·</span>
+                    <span className="text-muted"><RichEditorialText text={company.roleInChain} {...termTextProps} /></span>
+                    {company.hasEarningsLab && (
+                      <button
+                        type="button"
+                        onClick={onOpenEarningsLab}
+                        aria-label={`${company.ticker} ${company.name}，去财报课拆解`}
+                        className="mt-1 block min-h-7 rounded-[4px] text-left font-medium text-brand hover:underline underline-offset-4"
+                      >
+                        去财报课拆解 →
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-5">
+          <button
+            type="button"
+            aria-pressed={isMastered}
+            onClick={toggleMastery}
+            className={`inline-flex min-h-10 items-center gap-2 rounded-[6px] px-3.5 text-[14px] font-medium transition ${
+              isMastered ? "bg-brand-wash text-brand hover:bg-inset" : "bg-brand text-on-brand hover:bg-brand-hover"
+            }`}
+          >
+            {isMastered && <Check aria-hidden="true" className="h-4 w-4" />}
+            {isMastered ? "已读完这一行业" : "标记为已读完"}
+          </button>
+          <button
+            type="button"
+            disabled={!nextIndustry}
+            onClick={() => nextIndustry && selectIndustry(nextIndustry.id)}
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-[6px] border border-rule px-3.5 text-[14px] font-medium text-brand enabled:hover:border-brand enabled:hover:bg-brand-wash disabled:opacity-50"
+          >
+            下一行业 <ArrowRight aria-hidden="true" className="h-4 w-4" />
+          </button>
+        </footer>
+      </article>
+
+      {selectedTerm && (
+        <TermPopover
+          term={selectedTerm}
+          cardRef={cardRef}
+          mastered={termMastery[selectedTerm.term] === true}
+          onToggleMastered={() => onToggleTermMastery(selectedTerm.term)}
+          onClose={closeTerm}
+        />
+      )}
+    </div>
+  );
+}

@@ -29,7 +29,12 @@ import type {
   StandingCurriculumChapter,
 } from "@/lib/curriculum-store";
 import type { SpacedReviewRecord } from "@/lib/personal-learning-sync";
+import {
+  getIndustriesForMacroChapter,
+  INDUSTRY_ATLAS,
+} from "@/lib/industry-atlas-data";
 import { FormulaMath } from "./FormulaMath";
+import { IndustryAtlasSection } from "./IndustryAtlasSection";
 import { RichEditorialText } from "./RichEditorialText";
 import { usePersonalStorage } from "./usePersonalStorage";
 import {
@@ -167,8 +172,18 @@ export function CurriculumSection({
 }: CurriculumSectionProps) {
   const isReviewDeepLink = highlightAnchorId?.startsWith("review:") ?? false;
   const isChapterDeepLink = Boolean(highlightAnchorId?.startsWith("chapter:")) || isReviewDeepLink;
-  const [subView, setSubView] = useState<"spine" | "primer">(
-    highlightAnchorId && !isChapterDeepLink ? "primer" : "spine"
+  const isIndustryDeepLink = highlightAnchorId?.startsWith("industry:") ?? false;
+  const [subView, setSubView] = useState<"spine" | "industries" | "primer">(
+    isIndustryDeepLink
+      ? "industries"
+      : highlightAnchorId && !isChapterDeepLink
+        ? "primer"
+        : "spine"
+  );
+  const [selectedIndustryId, setSelectedIndustryId] = useState<string | null>(() =>
+    isIndustryDeepLink && highlightAnchorId
+      ? highlightAnchorId.slice(highlightAnchorId.indexOf(":") + 1).trim()
+      : null
   );
   const [dataset, setDataset] = useState<CurriculumDataset | null>(null);
   const [loading, setLoading] = useState(true);
@@ -296,9 +311,15 @@ export function CurriculumSection({
     }, 100);
   };
 
-  // Chapter and review links open the spine. Primer-top and section links open the companion.
+  // Chapter and review links open the spine. Industry links open the atlas. Primer-top and section links open the companion.
   useEffect(() => {
     if (!highlightAnchorId) return;
+    if (highlightAnchorId.startsWith("industry:")) {
+      const targetIndustry = highlightAnchorId.slice(highlightAnchorId.indexOf(":") + 1).trim();
+      setSubView("industries");
+      if (targetIndustry) setSelectedIndustryId(targetIndustry);
+      return;
+    }
     const openReview = highlightAnchorId.startsWith("review:");
     if (openReview || highlightAnchorId.startsWith("chapter:")) {
       const targetKey = highlightAnchorId.slice(highlightAnchorId.indexOf(":") + 1).trim();
@@ -477,12 +498,28 @@ export function CurriculumSection({
             }`}
           >
             <Layers className="h-4 w-4" />
-            <span>经济学体系课</span>
+            <span>宏观规律</span>
             {dataset && (
               <span className="font-numeric text-[12px] opacity-85">
                 ({dataset.stats.publishedChapters} 章)
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSubView("industries")}
+            className={`inline-flex min-h-[40px] items-center gap-2 rounded-[6px] px-4 text-[14px] font-medium transition ${
+              subView === "industries"
+                ? "bg-brand text-on-brand"
+                : "bg-surface text-muted border border-rule hover:text-ink"
+            }`}
+          >
+            <Compass className="h-4 w-4" />
+            <span>行业图谱</span>
+            <span className="font-numeric text-[12px] opacity-85">
+              ({INDUSTRY_ATLAS.length} 大底座)
+            </span>
           </button>
 
           <button
@@ -495,7 +532,7 @@ export function CurriculumSection({
             }`}
           >
             <BookOpen className="h-4 w-4" />
-            <span>本期配套导读与术语表</span>
+            <span>本期配套导读</span>
           </button>
         </div>
 
@@ -518,13 +555,31 @@ export function CurriculumSection({
             onClick={() => onJumpToTarget({ tab: "track-record" })}
             className="inline-flex min-h-[36px] items-center gap-1 font-medium text-muted transition hover:text-brand hover:underline underline-offset-4"
           >
-            <span>去回访账本</span>
+            <span>去答案册</span>
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
 
-      {/* ==================== SUBVIEW 2: COMPANION DAILY PRIMER ==================== */}
+      {/* ==================== SUBVIEW 2: INDUSTRY ATLAS (8 FOUNDATIONAL INDUSTRIES) ==================== */}
+      {subView === "industries" && (
+        <IndustryAtlasSection
+          initialIndustryId={selectedIndustryId}
+          termMastery={termMastery}
+          onToggleTermMastery={(term) =>
+            updateTermMastery({ [term]: !termMastery[term] })
+          }
+          onOpenMacroChapter={(chapterKey) => {
+            setSelectedModuleId("all");
+            setSelectedChapterKey(chapterKey);
+            setSubView("spine");
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+          onOpenEarningsLab={() => onJumpToTarget({ tab: "earnings" })}
+        />
+      )}
+
+      {/* ==================== SUBVIEW 3: COMPANION DAILY PRIMER ==================== */}
       {subView === "primer" && (
         <PrimerSection
           briefings={briefings}
@@ -945,6 +1000,41 @@ export function CurriculumSection({
                           </div>
                         )
                       )}
+
+                      {/* Reverse Bridge: Which Real-World Industries This Macro Chapter Hits First */}
+                      {(() => {
+                        const matchedIndustries = getIndustriesForMacroChapter(
+                          activeChapter.chapterKey
+                        );
+                        if (matchedIndustries.length === 0) return null;
+                        return (
+                          <div className="mt-4 rounded-[10px] border border-rule bg-inset/60 px-4 py-3.5">
+                            <div className="text-[12px] font-semibold text-brand">
+                              落地到真实世界 · 这章宏观规律最先传导到哪些行业？
+                            </div>
+                            <div className="mt-2.5 flex flex-wrap gap-2">
+                              {matchedIndustries.map((ind) => (
+                                <button
+                                  key={ind.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedIndustryId(ind.id);
+                                    setSubView("industries");
+                                    window.scrollTo({ top: 0, behavior: "smooth" });
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-[6px] border border-rule bg-surface px-3 py-1.5 text-[13px] font-medium text-ink transition hover:border-brand hover:bg-brand-wash/60 hover:text-brand"
+                                >
+                                  <span className="font-numeric text-[11px] text-brand">
+                                    {ind.code}
+                                  </span>
+                                  <span>{ind.name}</span>
+                                  <ArrowRight className="h-3 w-3 opacity-70" />
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       {/* Opening Puzzle + Core Thesis */}
                       <div className="mt-5 space-y-4 rounded-[10px] border-t-2 border-brand bg-inset p-5">
