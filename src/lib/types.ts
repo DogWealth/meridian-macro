@@ -756,9 +756,9 @@ export interface IndustryFeatureArticle {
     whatItMeans: string;
     whereToSee: string;
   }>;
-  bridgeToBriefing?: {
-    briefingId?: string;
-    editionDate?: string;
+  bridgeToBriefing: {
+    briefingId: string;
+    editionDate: string;
     note: string;
   };
   relatedIndustryIds?: IndustryId[];

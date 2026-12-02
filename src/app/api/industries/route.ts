@@ -1,7 +1,9 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { getBriefingById } from "@/lib/briefings-store";
 import { addInboxMessage } from "@/lib/inbox-store";
 import {
+  deleteIndustryFeatureArticle,
   listIndustryEvolutionDataset,
   upsertIndustryFeatureArticle,
   validateIndustryArticlePayload,
@@ -46,6 +48,14 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    const bridge = validated.article.bridgeToBriefing;
+    const briefing = await getBriefingById(bridge.briefingId);
+    if (!briefing || briefing.editionDate !== bridge.editionDate) {
+      return NextResponse.json({ error: "bridgeToBriefing must match an existing briefing ID and edition date" }, {
+        status: 400,
+      });
+    }
+
     const { action, article } = await upsertIndustryFeatureArticle(validated.article);
     if (action === "created") {
       await addInboxMessage({
@@ -62,5 +72,30 @@ export async function POST(request: NextRequest) {
     });
   } catch {
     return NextResponse.json({ error: "行业长文保存失败" }, { status: 500 });
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  if (!isBriefingVerificationAuthorized(request)) {
+    return NextResponse.json({ error: "行业长文删除密钥校验失败" }, { status: 401 });
+  }
+
+  let articleId: unknown = request.nextUrl.searchParams.get("articleId");
+  if (articleId === null) {
+    const body = await request.json().catch(() => null) as { articleId?: unknown } | null;
+    articleId = body?.articleId;
+  }
+  if (typeof articleId !== "string" || !articleId.trim()) {
+    return NextResponse.json({ error: "articleId must be a non-empty string" }, { status: 400 });
+  }
+
+  try {
+    const result = await deleteIndustryFeatureArticle(articleId);
+    if (!result.deleted) {
+      return NextResponse.json({ error: "未找到对应的行业长文" }, { status: 404 });
+    }
+    return NextResponse.json({ ok: true, ...result });
+  } catch {
+    return NextResponse.json({ error: "行业长文删除失败" }, { status: 500 });
   }
 }

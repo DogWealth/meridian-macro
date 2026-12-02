@@ -119,6 +119,7 @@ function parseStoredInsights(raw: string): StoredIndustryInsights {
   return {
     notes: data.notes,
     ripples: data.ripples,
+    // Legacy articles may lack briefing links. Keep them readable and deletable.
     articles: Array.isArray(data.articles) ? data.articles : undefined,
     lastUpdatedAt: typeof data.lastUpdatedAt === "string" ? data.lastUpdatedAt : null,
   };
@@ -300,19 +301,31 @@ export function validateIndustryArticlePayload(
   }
 
   const { bridgeToBriefing, relatedIndustryIds } = raw;
-  if (bridgeToBriefing !== undefined && (
-    !isRecord(bridgeToBriefing) || !isNonEmptyString(bridgeToBriefing.note) ||
-    !isOptionalString(bridgeToBriefing.briefingId) ||
-    (bridgeToBriefing.editionDate !== undefined && !isEditionDate(bridgeToBriefing.editionDate))
-  )) {
-    return { ok: false, error: "Invalid bridgeToBriefing" };
+  if (!isRecord(bridgeToBriefing)) {
+    return { ok: false, error: "bridgeToBriefing must be an object" };
+  }
+  if (!isNonEmptyString(bridgeToBriefing.briefingId)) {
+    return { ok: false, error: "bridgeToBriefing.briefingId must be a non-empty string" };
+  }
+  if (!isEditionDate(bridgeToBriefing.editionDate)) {
+    return { ok: false, error: "bridgeToBriefing.editionDate must be a valid YYYY-MM-DD date" };
+  }
+  if (!isNonEmptyString(bridgeToBriefing.note)) {
+    return { ok: false, error: "bridgeToBriefing.note must be a non-empty string" };
   }
   if (relatedIndustryIds !== undefined &&
     (!Array.isArray(relatedIndustryIds) || !relatedIndustryIds.every(isIndustryId))) {
     return { ok: false, error: "relatedIndustryIds must contain valid industry IDs" };
   }
 
-  return { ok: true, article: raw as unknown as IndustryFeatureArticle };
+  const article = raw as unknown as IndustryFeatureArticle;
+  return {
+    ok: true,
+    article: {
+      ...article,
+      bridgeToBriefing: { ...article.bridgeToBriefing, briefingId: bridgeToBriefing.briefingId.trim() },
+    },
+  };
 }
 
 export async function upsertIndustryFeatureArticle(
@@ -330,6 +343,22 @@ export async function upsertIndustryFeatureArticle(
         lastUpdatedAt: new Date().toISOString(),
       },
       result: { action, article },
+    };
+  });
+}
+
+export async function deleteIndustryFeatureArticle(
+  articleId: string
+): Promise<{ deleted: boolean; articleId: string; remainingArticles: number }> {
+  return updateStoredInsights((stored) => {
+    const articles = stored.articles ?? [];
+    const remaining = articles.filter((article) => article.id !== articleId);
+    const deleted = remaining.length !== articles.length;
+    return {
+      insights: deleted
+        ? { ...stored, articles: remaining, lastUpdatedAt: new Date().toISOString() }
+        : stored,
+      result: { deleted, articleId, remainingArticles: remaining.length },
     };
   });
 }

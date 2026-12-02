@@ -33,6 +33,12 @@ function hasTextFields(value, fields) {
     fields.every((field) => isNonEmptyString(value[field]));
 }
 
+function isEditionDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 function validateFormula(formula, field) {
   if (!isNonEmptyString(formula)) throw new Error(field + " must contain LaTeX.");
   try {
@@ -47,9 +53,14 @@ function validateArticle(article) {
     throw new Error("Article requires id, title, subtitle, everydayHook, publishedAt, and editionDate.");
   }
   if (!INDUSTRY_IDS.has(article.industryId)) throw new Error("Invalid industryId.");
-  const edition = new Date(article.editionDate);
-  if (!Number.isFinite(edition.getTime()) || edition.toISOString().slice(0, 10) !== article.editionDate) {
+  if (!isEditionDate(article.editionDate)) {
     throw new Error("editionDate must be a valid YYYY-MM-DD date.");
+  }
+  if (!hasTextFields(article.bridgeToBriefing, ["briefingId", "note"])) {
+    throw new Error("bridgeToBriefing requires a non-empty briefingId and note.");
+  }
+  if (!isEditionDate(article.bridgeToBriefing.editionDate)) {
+    throw new Error("bridgeToBriefing.editionDate must be a valid YYYY-MM-DD date.");
   }
   if (!Number.isFinite(Date.parse(article.publishedAt))) throw new Error("Invalid publishedAt.");
   if (!Number.isFinite(article.readingMinutes) || article.readingMinutes <= 0) {
@@ -92,10 +103,7 @@ function validateArticle(article) {
   }
 }
 
-async function main() {
-  const filePath = process.argv[2];
-  if (!filePath) throw new Error("Usage: node scripts/publish-industry-article.mjs <article.json>");
-
+async function readArticle(filePath) {
   let article;
   try {
     const raw = await fs.readFile(filePath, "utf-8");
@@ -104,6 +112,16 @@ async function main() {
     throw new Error("Could not read the article file as JSON.");
   }
   validateArticle(article);
+  return article;
+}
+
+async function main() {
+  const [, , input, articleId] = process.argv;
+  const deleting = input === "--delete";
+  if (!input || (deleting && !isNonEmptyString(articleId))) {
+    throw new Error("Usage: node scripts/publish-industry-article.mjs <article.json> | --delete <articleId>");
+  }
+  const article = deleting ? null : await readArticle(input);
 
   const envLocal = await readEnvLocal();
   const secret = process.env.BRIEFING_SECRET || envLocal.BRIEFING_SECRET ||
@@ -114,17 +132,33 @@ async function main() {
 
   let response;
   try {
-    response = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-briefing-secret": secret,
-      },
-      body: JSON.stringify(article),
-      redirect: "error",
-    });
+    const endpoint = new URL(url);
+    const headers = { "x-briefing-secret": secret };
+    if (deleting) {
+      endpoint.searchParams.set("articleId", articleId);
+      response = await fetch(endpoint, { method: "DELETE", headers, redirect: "error" });
+    } else {
+      response = await fetch(endpoint, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify(article),
+        redirect: "error",
+      });
+    }
   } catch {
     throw new Error("Could not reach the industry publish API. Check INDUSTRY_PUBLISH_URL.");
+  }
+
+  if (deleting) {
+    if (response.status !== 200) {
+      throw new Error("Industry article delete failed. HTTP=" + response.status);
+    }
+    const result = await response.json().catch(() => null);
+    if (result?.ok !== true || result.deleted !== true || result.articleId !== articleId) {
+      throw new Error("Industry publish API did not confirm deletion of the article ID.");
+    }
+    console.log("DELETED_INDUSTRY_ARTICLE_OK HTTP=200 ID=" + articleId);
+    return;
   }
 
   if (response.status !== 201 && response.status !== 200) {
