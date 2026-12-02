@@ -302,7 +302,30 @@ export function validateBriefingPayload(
     evidence: evidence as DailyBriefing["evidence"],
     verifiedFacts: verifiedFacts as DailyBriefing["verifiedFacts"],
     transmissionChain: Array.isArray(obj.transmissionChain)
-      ? (obj.transmissionChain as DailyBriefing["transmissionChain"])
+      ? (obj.transmissionChain as Array<Record<string, unknown>>).map((item, idx) => {
+          const title = typeof item?.title === "string" ? item.title.trim() : "";
+          const mechanism = typeof item?.mechanism === "string" ? item.mechanism.trim() : "";
+          const actor =
+            typeof item?.actor === "string" && item.actor.trim()
+              ? item.actor.trim()
+              : title || `传导路径 ${idx + 1}`;
+          const action =
+            typeof item?.action === "string" && item.action.trim()
+              ? item.action.trim()
+              : title || mechanism;
+          const variable =
+            typeof item?.variable === "string" && item.variable.trim()
+              ? item.variable.trim()
+              : mechanism || title;
+          return {
+            ...(item as unknown as DailyBriefing["transmissionChain"][number]),
+            actor,
+            action,
+            variable,
+            assetImpact: typeof item?.assetImpact === "string" ? item.assetImpact.trim() : "",
+            condition: typeof item?.condition === "string" ? item.condition.trim() : "",
+          };
+        })
       : [],
     views: Array.isArray(obj.views)
       ? (obj.views as DailyBriefing["views"])

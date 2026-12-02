@@ -25,9 +25,12 @@ function escapeRegExp(str: string): string {
 }
 
 function parseTextSegments(
-  text: string,
+  text: string | undefined | null,
   terms?: PrimerInlineTerm[]
 ): Segment[] {
+  if (typeof text !== "string" || text.length === 0) {
+    return [];
+  }
   // First split by [eN] citation tokens
   const citationRegex = /(\[e\d+\])/g;
   const rawParts = text.split(citationRegex).filter(Boolean);

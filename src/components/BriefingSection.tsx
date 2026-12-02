@@ -978,7 +978,8 @@ export function BriefingSection({
                   const pathIndex = activeBriefing.transmissionChain.findIndex((item) => item.primerSectionId === section.id);
                   const matchedLabel = debateIndex >= 0
                     ? activeBriefing.divergences[debateIndex].dimension
-                    : activeBriefing.transmissionChain[pathIndex]?.variable;
+                    : (activeBriefing.transmissionChain[pathIndex]?.variable ||
+                        (activeBriefing.transmissionChain[pathIndex] as { title?: string } | undefined)?.title);
                   const jumpToMatch = () => {
                     if (debateIndex > 0) setShowAllDivergences(true);
                     if (debateIndex < 0 && pathIndex >= 0) setActivePathIdx(pathIndex);
@@ -1257,7 +1258,7 @@ export function BriefingSection({
                       <span className="font-numeric mr-1.5 text-[12px]">
                         0{idx + 1}
                       </span>
-                      {step.actor}
+                      {step.actor || (step as { title?: string }).title || `路径 ${idx + 1}`}
                     </button>
                   );
                 })}
@@ -1269,18 +1270,18 @@ export function BriefingSection({
               {[
                 {
                   step: "01 触发事件",
-                  sub: activePath.actor,
-                  body: activePath.action,
+                  sub: activePath.actor || (activePath as { title?: string }).title || "触发线索",
+                  body: activePath.action || (activePath as { title?: string }).title || "",
                 },
                 {
                   step: "02 定价变量",
                   sub: "传导中介",
-                  body: activePath.variable,
+                  body: activePath.variable || (activePath as { mechanism?: string }).mechanism || "",
                 },
                 {
                   step: "03 资产影响",
                   sub: "跨市场映射",
-                  body: activePath.assetImpact,
+                  body: activePath.assetImpact || "",
                 },
               ].map((node, nIdx) => (
                 <div

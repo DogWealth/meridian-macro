@@ -124,6 +124,26 @@ async function main() {
     }
   }
 
+  // Normalize transmissionChain entries so actor/action/variable are always populated
+  if (Array.isArray(payload.transmissionChain)) {
+    payload.transmissionChain = payload.transmissionChain.map((step, idx) => {
+      if (!step || typeof step !== "object") return step;
+      const title = typeof step.title === "string" ? step.title.trim() : "";
+      const mechanism = typeof step.mechanism === "string" ? step.mechanism.trim() : "";
+      if (!step.actor || !step.action || !step.variable) {
+        console.warn(`SCHEMA_WARNING transmissionChain[${idx}] missing actor/action/variable; normalized from title/mechanism`);
+      }
+      return {
+        ...step,
+        actor: (typeof step.actor === "string" && step.actor.trim()) || title || `传导路径 ${idx + 1}`,
+        action: (typeof step.action === "string" && step.action.trim()) || title || mechanism,
+        variable: (typeof step.variable === "string" && step.variable.trim()) || mechanism || title,
+        assetImpact: typeof step.assetImpact === "string" ? step.assetImpact.trim() : "",
+        condition: typeof step.condition === "string" ? step.condition.trim() : "",
+      };
+    });
+  }
+
   const targetUrl =
     process.env.BRIEFING_PUBLISH_URL || "http://127.0.0.1:3000/api/briefings";
   const secret = process.env.BRIEFING_SECRET || process.env.WEBHOOK_SECRET || "";
