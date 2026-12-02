@@ -12,6 +12,7 @@ import type {
   BriefingIndustryDeepNote,
   BriefingIndustryRipple,
   DailyBriefing,
+  IndustryFeatureArticle,
   IndustryId,
   StorageMode,
 } from "./types";
@@ -34,9 +35,12 @@ export interface StoredIndustryRipple extends BriefingIndustryRipple {
 export interface IndustryEvolutionDataset {
   notesByIndustry: Record<IndustryId, StoredIndustryDeepNote[]>;
   ripplesByIndustry: Record<IndustryId, StoredIndustryRipple[]>;
+  articlesByIndustry: Record<IndustryId, IndustryFeatureArticle[]>;
+  allArticles: IndustryFeatureArticle[];
   stats: {
     totalNotes: number;
     totalRipples: number;
+    totalArticles: number;
     coveredIndustries: number;
     lastUpdatedAt: string | null;
   };
@@ -46,13 +50,26 @@ export interface IndustryEvolutionDataset {
 interface StoredIndustryInsights {
   notes: StoredIndustryDeepNote[];
   ripples: StoredIndustryRipple[];
+  articles?: IndustryFeatureArticle[];
   lastUpdatedAt: string | null;
 }
 
+interface StoredIndustrySnapshot {
+  insights: StoredIndustryInsights;
+  redisValue?: string;
+}
+
 const REDIS_KEY = "dailydesk:industry-notes:v1";
+// The write queue is process-local. Redis also checks the snapshot before replacing it.
+const REDIS_COMPARE_AND_SET = [
+  'if (redis.call("GET", KEYS[1]) or "") ~= ARGV[1] then return 0 end',
+  'redis.call("SET", KEYS[1], ARGV[2])',
+  "return 1",
+].join("\n");
 const LOCAL_FILE_PATH = path.join(process.cwd(), ".data", "industry-notes.json");
 const MAX_NOTES = 200;
 const MAX_RIPPLES = 150;
+const MAX_ARTICLES = 80;
 const EMPTY_INSIGHTS: StoredIndustryInsights = {
   notes: [],
   ripples: [],
@@ -102,33 +119,41 @@ function parseStoredInsights(raw: string): StoredIndustryInsights {
   return {
     notes: data.notes,
     ripples: data.ripples,
+    articles: Array.isArray(data.articles) ? data.articles : undefined,
     lastUpdatedAt: typeof data.lastUpdatedAt === "string" ? data.lastUpdatedAt : null,
   };
 }
 
-async function readStoredInsights(): Promise<StoredIndustryInsights> {
+async function readStoredInsights(): Promise<StoredIndustrySnapshot> {
   const mode = getStorageMode();
   if (mode === "upstash-redis") {
     const raw = await redisRequest(["GET", REDIS_KEY]);
-    return typeof raw === "string" ? parseStoredInsights(raw) : EMPTY_INSIGHTS;
+    return {
+      insights: typeof raw === "string" ? parseStoredInsights(raw) : EMPTY_INSIGHTS,
+      redisValue: typeof raw === "string" ? raw : "",
+    };
   }
   if (mode === "local-file") {
     try {
-      return parseStoredInsights(await fs.readFile(LOCAL_FILE_PATH, "utf-8"));
+      return { insights: parseStoredInsights(await fs.readFile(LOCAL_FILE_PATH, "utf-8")) };
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return EMPTY_INSIGHTS;
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { insights: EMPTY_INSIGHTS };
       throw error;
     }
   }
-  return globalStore.__dailyDeskIndustryInsights ?? EMPTY_INSIGHTS;
+  return { insights: globalStore.__dailyDeskIndustryInsights ?? EMPTY_INSIGHTS };
 }
 
-async function writeStoredInsights(insights: StoredIndustryInsights): Promise<void> {
-  const mode = getStorageMode();
-  if (mode === "upstash-redis") {
-    await redisRequest(["SET", REDIS_KEY, JSON.stringify(insights)]);
-  }
-  if (mode === "local-file") {
+async function tryWriteStoredInsights(
+  previous: StoredIndustrySnapshot,
+  insights: StoredIndustryInsights
+): Promise<boolean> {
+  if (previous.redisValue !== undefined) {
+    const written = await redisRequest([
+      "EVAL", REDIS_COMPARE_AND_SET, 1, REDIS_KEY, previous.redisValue, JSON.stringify(insights),
+    ]);
+    if (written !== 1) return false;
+  } else if (getStorageMode() === "local-file") {
     await fs.mkdir(path.dirname(LOCAL_FILE_PATH), { recursive: true });
     const temporaryPath = `${LOCAL_FILE_PATH}.${randomUUID()}.tmp`;
     try {
@@ -140,6 +165,22 @@ async function writeStoredInsights(insights: StoredIndustryInsights): Promise<vo
     }
   }
   globalStore.__dailyDeskIndustryInsights = insights;
+  return true;
+}
+
+function updateStoredInsights<T>(
+  update: (stored: StoredIndustryInsights) => { insights: StoredIndustryInsights; result: T }
+): Promise<T> {
+  return enqueueWrite(async () => {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const previous = await readStoredInsights();
+      const { insights, result } = update(previous.insights);
+      if (insights === previous.insights || await tryWriteStoredInsights(previous, insights)) {
+        return result;
+      }
+    }
+    throw new Error("Industry insights changed concurrently");
+  });
 }
 
 function rippleKey(ripple: StoredIndustryRipple): string {
@@ -151,6 +192,146 @@ function newestFirst(
   b: StoredIndustryDeepNote | StoredIndustryRipple
 ): number {
   return b.editionDate.localeCompare(a.editionDate) || b.addedAt.localeCompare(a.addedAt);
+}
+
+function newestArticleFirst(a: IndustryFeatureArticle, b: IndustryFeatureArticle): number {
+  return b.editionDate.localeCompare(a.editionDate) ||
+    Date.parse(b.publishedAt) - Date.parse(a.publishedAt);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function isOptionalString(value: unknown): boolean {
+  return value === undefined || typeof value === "string";
+}
+
+function isIndustryId(value: unknown): value is IndustryId {
+  return INDUSTRY_IDS.some((id) => id === value);
+}
+
+function isEditionDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function isThreeColumnRow(value: unknown): boolean {
+  return Array.isArray(value) && value.length === 3 &&
+    value.every((cell) => typeof cell === "string");
+}
+
+export function validateIndustryArticlePayload(
+  raw: unknown
+): { ok: true; article: IndustryFeatureArticle } | { ok: false; error: string } {
+  if (!isRecord(raw)) return { ok: false, error: "Expected an article object" };
+
+  for (const field of ["id", "title", "subtitle", "everydayHook"] as const) {
+    if (!isNonEmptyString(raw[field])) {
+      return { ok: false, error: `${field} must be a non-empty string` };
+    }
+  }
+  if (!isIndustryId(raw.industryId)) return { ok: false, error: "Invalid industryId" };
+  if (!isEditionDate(raw.editionDate)) {
+    return { ok: false, error: "editionDate must be a valid YYYY-MM-DD date" };
+  }
+  if (typeof raw.publishedAt !== "string" || !Number.isFinite(Date.parse(raw.publishedAt))) {
+    return { ok: false, error: "publishedAt must be a valid date-time" };
+  }
+  if (typeof raw.readingMinutes !== "number" ||
+      !Number.isFinite(raw.readingMinutes) || raw.readingMinutes <= 0) {
+    return { ok: false, error: "readingMinutes must be a positive number" };
+  }
+  if (raw.source !== "builtin" && raw.source !== "scheduled" && raw.source !== "manual") {
+    return { ok: false, error: "source must be builtin, scheduled, or manual" };
+  }
+
+  if (!Array.isArray(raw.sections) || raw.sections.length === 0) {
+    return { ok: false, error: "sections must be a non-empty array" };
+  }
+  for (const [index, section] of raw.sections.entries()) {
+    const field = `sections[${index}]`;
+    if (!isRecord(section) || !isNonEmptyString(section.id) || !isNonEmptyString(section.heading) ||
+        !Array.isArray(section.paragraphs) || section.paragraphs.length === 0 ||
+        !section.paragraphs.every(isNonEmptyString)) {
+      return { ok: false, error: `${field} requires id, heading, and non-empty paragraphs` };
+    }
+    if (!isOptionalString(section.lifeAnalogy)) {
+      return { ok: false, error: `${field}.lifeAnalogy must be a string` };
+    }
+
+    const { formulaBlock, comparisonTable } = section;
+    if (formulaBlock !== undefined && (
+      !isRecord(formulaBlock) || !isNonEmptyString(formulaBlock.title) ||
+      !isNonEmptyString(formulaBlock.formula) || !isOptionalString(formulaBlock.boundaryNote) ||
+      !Array.isArray(formulaBlock.variableNotes) || !formulaBlock.variableNotes.every((note) =>
+        isRecord(note) && isNonEmptyString(note.symbol) && isNonEmptyString(note.meaning)
+      )
+    )) {
+      return { ok: false, error: `${field}.formulaBlock requires title, formula, and valid variableNotes` };
+    }
+    if (comparisonTable !== undefined && (
+      !isRecord(comparisonTable) || !isNonEmptyString(comparisonTable.title) ||
+      !isThreeColumnRow(comparisonTable.columns) || !Array.isArray(comparisonTable.rows) ||
+      !comparisonTable.rows.every(isThreeColumnRow)
+    )) {
+      return { ok: false, error: `${field}.comparisonTable requires a title and three columns per row` };
+    }
+  }
+
+  if (!Array.isArray(raw.howToWatchInLife) || !raw.howToWatchInLife.every((item) =>
+    isRecord(item) && isNonEmptyString(item.signal) &&
+    isNonEmptyString(item.whatItMeans) && isNonEmptyString(item.whereToSee)
+  )) {
+    return { ok: false, error: "howToWatchInLife must be an array of signal, whatItMeans, and whereToSee entries" };
+  }
+  if (!Array.isArray(raw.terms) || !raw.terms.every((term) =>
+    isRecord(term) && isNonEmptyString(term.id) && isNonEmptyString(term.term) &&
+    isNonEmptyString(term.shortDefinition) && isOptionalString(term.englishTerm) &&
+    isOptionalString(term.intuitionNote) && (term.aliases === undefined ||
+      (Array.isArray(term.aliases) && term.aliases.every(isNonEmptyString)))
+  )) {
+    return { ok: false, error: "terms must be an array of valid glossary entries" };
+  }
+
+  const { bridgeToBriefing, relatedIndustryIds } = raw;
+  if (bridgeToBriefing !== undefined && (
+    !isRecord(bridgeToBriefing) || !isNonEmptyString(bridgeToBriefing.note) ||
+    !isOptionalString(bridgeToBriefing.briefingId) ||
+    (bridgeToBriefing.editionDate !== undefined && !isEditionDate(bridgeToBriefing.editionDate))
+  )) {
+    return { ok: false, error: "Invalid bridgeToBriefing" };
+  }
+  if (relatedIndustryIds !== undefined &&
+    (!Array.isArray(relatedIndustryIds) || !relatedIndustryIds.every(isIndustryId))) {
+    return { ok: false, error: "relatedIndustryIds must contain valid industry IDs" };
+  }
+
+  return { ok: true, article: raw as unknown as IndustryFeatureArticle };
+}
+
+export async function upsertIndustryFeatureArticle(
+  article: IndustryFeatureArticle
+): Promise<{ action: "created" | "updated"; article: IndustryFeatureArticle }> {
+  return updateStoredInsights((stored) => {
+    const articlesById = new Map((stored.articles ?? []).map((item) => [item.id, item]));
+    const action = articlesById.has(article.id) ? "updated" : "created";
+    articlesById.set(article.id, article);
+
+    return {
+      insights: {
+        ...stored,
+        articles: [...articlesById.values()].sort(newestArticleFirst).slice(0, MAX_ARTICLES),
+        lastUpdatedAt: new Date().toISOString(),
+      },
+      result: { action, article },
+    };
+  });
 }
 
 function mergeIndustryInsights(
@@ -195,7 +376,7 @@ function mergeIndustryInsights(
     return stored;
   }
 
-  return { notes, ripples, lastUpdatedAt: syncedAt ?? new Date().toISOString() };
+  return { ...stored, notes, ripples, lastUpdatedAt: syncedAt ?? new Date().toISOString() };
 }
 
 export async function syncBriefingIndustryInsights(
@@ -205,17 +386,18 @@ export async function syncBriefingIndustryInsights(
     return { addedNotes: 0, addedRipples: 0 };
   }
 
-  return enqueueWrite(async () => {
-    const stored = await readStoredInsights();
+  return updateStoredInsights((stored) => {
     const merged = mergeIndustryInsights(stored, [briefing], new Date().toISOString());
-    if (merged === stored) return { addedNotes: 0, addedRipples: 0 };
+    if (merged === stored) return { insights: stored, result: { addedNotes: 0, addedRipples: 0 } };
 
-    await writeStoredInsights(merged);
     const existingNotes = new Set(stored.notes.map((note) => note.id));
     const existingRipples = new Set(stored.ripples.map(rippleKey));
     return {
-      addedNotes: merged.notes.filter((note) => !existingNotes.has(note.id)).length,
-      addedRipples: merged.ripples.filter((ripple) => !existingRipples.has(rippleKey(ripple))).length,
+      insights: merged,
+      result: {
+        addedNotes: merged.notes.filter((note) => !existingNotes.has(note.id)).length,
+        addedRipples: merged.ripples.filter((ripple) => !existingRipples.has(rippleKey(ripple))).length,
+      },
     };
   });
 }
@@ -230,15 +412,18 @@ export async function listIndustryEvolutionDataset(): Promise<IndustryEvolutionD
       readStoredInsights().catch(() => null),
       listBriefings(),
     ]);
-    const baseline = stored ?? globalStore.__dailyDeskIndustryInsights ?? EMPTY_INSIGHTS;
+    const baseline = stored?.insights ?? globalStore.__dailyDeskIndustryInsights ?? EMPTY_INSIGHTS;
     const merged = mergeIndustryInsights(baseline, briefings);
     if (stored) {
-      globalStore.__dailyDeskIndustryInsights = stored;
-      if (merged !== stored) await writeStoredInsights(merged).catch(() => {});
+      globalStore.__dailyDeskIndustryInsights = stored.insights;
+      if (merged !== stored.insights) await tryWriteStoredInsights(stored, merged).catch(() => {});
     }
 
     const notesByIndustry = emptyIndustryGroups<StoredIndustryDeepNote>();
     const ripplesByIndustry = emptyIndustryGroups<StoredIndustryRipple>();
+    const articlesByIndustry = emptyIndustryGroups<IndustryFeatureArticle>();
+    const allArticles = [...(merged.articles ?? [])].sort(newestArticleFirst);
+    for (const article of allArticles) articlesByIndustry[article.industryId].push(article);
     for (const note of merged.notes) notesByIndustry[note.industryId].push(note);
     for (const ripple of merged.ripples) {
       for (const id of new Set([ripple.triggerIndustryId, ...ripple.affectedIndustryIds])) {
@@ -249,11 +434,15 @@ export async function listIndustryEvolutionDataset(): Promise<IndustryEvolutionD
     return {
       notesByIndustry,
       ripplesByIndustry,
+      articlesByIndustry,
+      allArticles,
       stats: {
         totalNotes: merged.notes.length,
         totalRipples: merged.ripples.length,
+        totalArticles: allArticles.length,
         coveredIndustries: INDUSTRY_IDS.filter(
-          (id) => notesByIndustry[id].length > 0 || ripplesByIndustry[id].length > 0
+          (id) => notesByIndustry[id].length > 0 || ripplesByIndustry[id].length > 0 ||
+            articlesByIndustry[id].length > 0
         ).length,
         lastUpdatedAt: merged.lastUpdatedAt,
       },

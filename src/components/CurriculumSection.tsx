@@ -172,7 +172,9 @@ export function CurriculumSection({
 }: CurriculumSectionProps) {
   const isReviewDeepLink = highlightAnchorId?.startsWith("review:") ?? false;
   const isChapterDeepLink = Boolean(highlightAnchorId?.startsWith("chapter:")) || isReviewDeepLink;
-  const isIndustryDeepLink = highlightAnchorId?.startsWith("industry:") ?? false;
+  const isIndustryArticleDeepLink = highlightAnchorId?.startsWith("industry-article:") ?? false;
+  const isIndustryDeepLink =
+    Boolean(highlightAnchorId?.startsWith("industry:")) || isIndustryArticleDeepLink;
   const [subView, setSubView] = useState<"spine" | "industries" | "primer">(
     isIndustryDeepLink
       ? "industries"
@@ -181,7 +183,12 @@ export function CurriculumSection({
         : "spine"
   );
   const [selectedIndustryId, setSelectedIndustryId] = useState<string | null>(() =>
-    isIndustryDeepLink && highlightAnchorId
+    highlightAnchorId?.startsWith("industry:")
+      ? highlightAnchorId.slice(highlightAnchorId.indexOf(":") + 1).trim()
+      : null
+  );
+  const [selectedArticleId, setSelectedArticleId] = useState<string | null>(() =>
+    isIndustryArticleDeepLink && highlightAnchorId
       ? highlightAnchorId.slice(highlightAnchorId.indexOf(":") + 1).trim()
       : null
   );
@@ -314,9 +321,16 @@ export function CurriculumSection({
   // Chapter and review links open the spine. Industry links open the atlas. Primer-top and section links open the companion.
   useEffect(() => {
     if (!highlightAnchorId) return;
+    if (highlightAnchorId.startsWith("industry-article:")) {
+      const targetArticle = highlightAnchorId.slice(highlightAnchorId.indexOf(":") + 1).trim();
+      setSubView("industries");
+      if (targetArticle) setSelectedArticleId(targetArticle);
+      return;
+    }
     if (highlightAnchorId.startsWith("industry:")) {
       const targetIndustry = highlightAnchorId.slice(highlightAnchorId.indexOf(":") + 1).trim();
       setSubView("industries");
+      setSelectedArticleId(null);
       if (targetIndustry) setSelectedIndustryId(targetIndustry);
       return;
     }
@@ -565,6 +579,7 @@ export function CurriculumSection({
       {subView === "industries" && (
         <IndustryAtlasSection
           initialIndustryId={selectedIndustryId}
+          initialArticleId={selectedArticleId}
           termMastery={termMastery}
           onToggleTermMastery={(term) =>
             updateTermMastery({ [term]: !termMastery[term] })

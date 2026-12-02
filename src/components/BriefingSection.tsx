@@ -21,6 +21,7 @@ import type {
   DailyBriefing,
   DivergenceVerdict,
   DrillUserAttempt,
+  IndustryFeatureArticle,
   IndustryId,
   ModelView,
   PrimerSectionBlock,
@@ -72,16 +73,56 @@ function IndustryRippleLink({ industryId, code, name, triggerLabel, onJumpToTarg
   );
 }
 
-interface IndustryRipplesProps {
+type CompanionArticle = Pick<IndustryFeatureArticle,
+  "id" | "industryId" | "title" | "subtitle" | "readingMinutes" | "bridgeToBriefing"
+>;
+
+interface BriefingIndustryContextProps {
   ripples: BriefingIndustryRipple[];
+  companionArticles: CompanionArticle[];
   evidenceMap: Map<string, BriefingEvidence>;
   onJumpToTarget: BriefingSectionProps["onJumpToTarget"];
 }
 
 // Keep the shared interlock dataset out of the root entry chunk.
-const LazyIndustryRipples = dynamic(
+const LazyBriefingIndustryContext = dynamic(
   () => import("@/lib/industry-interlocks").then(({ INDUSTRY_LABELS }) => {
-    return function IndustryRipples({ ripples, evidenceMap, onJumpToTarget }: IndustryRipplesProps) {
+    return function BriefingIndustryContext({ ripples, companionArticles, evidenceMap, onJumpToTarget }: BriefingIndustryContextProps) {
+      const companionStrip = companionArticles.length > 0 && (
+        <aside aria-labelledby="briefing-companion-articles" className={`rounded-r-[8px] border-l-2 border-brand bg-inset px-4 py-3 sm:px-5 ${ripples.length ? "" : "mt-6"}`}>
+          <h3 id="briefing-companion-articles" className="text-[13px] font-semibold text-brand">
+            延伸精读 · 本期行业特写
+          </h3>
+          <ul className="mt-1 divide-y divide-rule">
+            {companionArticles.map((article) => {
+              const { code, name } = INDUSTRY_LABELS[article.industryId];
+              return (
+                <li key={article.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
+                  <div className="min-w-0 space-y-1.5">
+                    <p className="font-editorial text-[17px] font-bold leading-snug text-ink">{article.title}</p>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted">
+                      <span className="rounded-full bg-brand-wash px-2 py-0.5 font-medium text-brand">
+                        <span className="font-numeric">{code}</span> {name}
+                      </span>
+                      <span>约 {article.readingMinutes} 分钟</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onJumpToTarget({ tab: "primer", anchorId: `industry-article:${article.id}` })}
+                    className="inline-flex min-h-9 shrink-0 items-center gap-1.5 text-[13px] font-semibold text-brand hover:underline underline-offset-4"
+                  >
+                    精读全文 <ArrowRight aria-hidden="true" className="h-4 w-4" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </aside>
+      );
+
+      if (ripples.length === 0) return companionStrip || null;
+
       return (
         <section id="industry-ripples" className="mt-14 scroll-mt-24 space-y-4 border-t border-rule pt-10">
           <header className="space-y-1.5">
@@ -128,6 +169,7 @@ const LazyIndustryRipples = dynamic(
               </li>
             ))}
           </ul>
+          {companionStrip}
         </section>
       );
     };
@@ -403,6 +445,29 @@ export function BriefingSection({
   const [dismissedArchiveNoticeId, setDismissedArchiveNoticeId] = useState<
     string | null
   >(null);
+  const [companionArticles, setCompanionArticles] = useState<CompanionArticle[]>([]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadCompanionArticles() {
+      try {
+        const response = await fetch("/api/industries", { signal: controller.signal });
+        if (!response.ok) return;
+        const data: { allArticles?: CompanionArticle[] } | null = await response.json();
+        if (!controller.signal.aborted && Array.isArray(data?.allArticles)) {
+          setCompanionArticles(data.allArticles.map(({ id, industryId, title, subtitle, readingMinutes, bridgeToBriefing }) => ({
+            id, industryId, title, subtitle, readingMinutes, bridgeToBriefing,
+          })));
+        }
+      } catch {
+        // The briefing is still readable when the companion archive is unavailable.
+      }
+    }
+
+    void loadCompanionArticles();
+    return () => controller.abort();
+  }, []);
 
   const isMissingArchivedEdition = Boolean(
     selectedId &&
@@ -579,6 +644,7 @@ export function BriefingSection({
   const statusNote = STATUS_NOTE[activeBriefing.status];
   const hasTransmission = activeBriefing.transmissionChain.length > 0;
   const industryRipples = activeBriefing.industryRipples ?? [];
+  const matchingArticles = companionArticles.filter((article) => article.bridgeToBriefing?.briefingId === activeBriefing.id);
   const hasDraft = Boolean(attempt.userAnswer.trim());
   const chapter = activeBriefing.primerChapter ?? null;
   const { bottomLine } = activeBriefing;
@@ -1421,8 +1487,13 @@ export function BriefingSection({
           </section>
         )}
 
-        {industryRipples.length > 0 && (
-          <LazyIndustryRipples ripples={industryRipples} evidenceMap={evidenceMap} onJumpToTarget={onJumpToTarget} />
+        {(industryRipples.length > 0 || matchingArticles.length > 0) && (
+          <LazyBriefingIndustryContext
+            ripples={industryRipples}
+            companionArticles={matchingArticles}
+            evidenceMap={evidenceMap}
+            onJumpToTarget={onJumpToTarget}
+          />
         )}
 
         {/* ==================== GEMINI × GPT DEBATE STAGE ==================== */}

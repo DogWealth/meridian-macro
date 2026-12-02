@@ -1,17 +1,18 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, Check, ChevronDown, Link2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, Link2 } from "lucide-react";
 import { INDUSTRY_ATLAS, type IndustryProfile } from "@/lib/industry-atlas-data";
 import type { IndustryEvolutionDataset } from "@/lib/industry-atlas-store";
 import { getInterlocksForIndustry, INDUSTRY_LABELS } from "@/lib/industry-interlocks";
-import type { BriefingEvidence, IndustryId } from "@/lib/types";
+import type { BriefingEvidence, IndustryFeatureArticle, IndustryId } from "@/lib/types";
 import { FormulaMath } from "./FormulaMath";
 import { TermPopover, useMergedEditorialTerms, useTermPopover } from "./PrimerSection";
 import { RichEditorialText } from "./RichEditorialText";
 
 export interface IndustryAtlasSectionProps {
   initialIndustryId?: string | null;
+  initialArticleId?: string | null;
   termMastery: Record<string, boolean>;
   onToggleTermMastery: (term: string) => void;
   onOpenMacroChapter: (chapterKey: string) => void;
@@ -27,6 +28,39 @@ const RATE_COLORS = {
   低: "bg-brand-wash text-brand",
 };
 const PROSE_CLASS = "text-[15px] leading-[1.85] text-ink";
+const ARTICLE_PROSE_CLASS = "reading-measure text-[16px] leading-[1.85] text-ink";
+const INDUSTRY_PILL_CLASS = "inline-flex w-fit items-center gap-1.5 rounded-full bg-brand-wash px-2.5 py-1 text-[12px] font-medium text-brand";
+
+function IndustryPillLabel({ industryId }: { industryId: IndustryId }) {
+  const { code, name } = INDUSTRY_LABELS[industryId];
+  return <><span className="font-numeric">{code}</span> {name}</>;
+}
+
+function FeatureArticleCard({ article, onOpen, archive = false }: {
+  article: IndustryFeatureArticle;
+  onOpen: (id: string) => void;
+  archive?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(article.id)}
+      className="group flex h-full w-full flex-col gap-3 rounded-[8px] border border-rule bg-surface p-4 text-left transition hover:border-brand hover:bg-inset focus-visible:outline-2 focus-visible:outline-brand sm:p-5"
+    >
+      <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] text-muted">
+        <span className={INDUSTRY_PILL_CLASS}><IndustryPillLabel industryId={article.industryId} /></span>
+        <time dateTime={article.editionDate} className="font-numeric">{article.editionDate}</time>
+        <span>约 {article.readingMinutes} 分钟</span>
+      </span>
+      <span className="font-editorial text-[19px] font-bold leading-snug text-ink group-hover:text-brand">{article.title}</span>
+      <span className="line-clamp-2 text-[14px] leading-relaxed text-muted">{article.everydayHook}</span>
+      <span className="mt-auto inline-flex items-center gap-1.5 text-[13px] font-semibold text-brand">
+        {archive ? "行业特写 · 精读全文" : "开始精读"}
+        <ArrowRight aria-hidden="true" className="h-4 w-4" />
+      </span>
+    </button>
+  );
+}
 
 function RateBadge({ rate, compact = false }: {
   rate: IndustryProfile["cycleDynamics"]["rateSensitivity"];
@@ -57,21 +91,32 @@ function AnatomySection({ number, title, children }: {
 
 export function IndustryAtlasSection({
   initialIndustryId,
+  initialArticleId,
   termMastery,
   onToggleTermMastery,
   onOpenMacroChapter,
   onOpenEarningsLab,
   onOpenBriefing,
 }: IndustryAtlasSectionProps) {
-  const [selection, setSelection] = useState({ initialIndustryId, activeId: initialIndustryId });
+  const [selection, setSelection] = useState({
+    initialIndustryId, initialArticleId, activeId: initialIndustryId, activeArticleId: initialArticleId,
+  });
   const [masteredIds, setMasteredIds] = useState<string[]>([]);
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [archiveState, setArchiveState] = useState<IndustryEvolutionDataset | "error" | null>(null);
   const readerRef = useRef<HTMLElement>(null);
+  const atlasHeaderRef = useRef<HTMLElement>(null);
+  const featureReaderRef = useRef<HTMLElement>(null);
+  const returnFocus = useRef<"atlas" | "industry" | null>(null);
   const { term: selectedTerm, setTerm, cardRef, openTerm, closeTerm } = useTermPopover();
 
-  if (initialIndustryId !== selection.initialIndustryId) {
-    setSelection({ initialIndustryId, activeId: initialIndustryId });
+  if (initialIndustryId !== selection.initialIndustryId || initialArticleId !== selection.initialArticleId) {
+    setSelection({
+      initialIndustryId,
+      initialArticleId,
+      activeId: initialIndustryId === selection.initialIndustryId ? selection.activeId : initialIndustryId,
+      activeArticleId: initialArticleId !== selection.initialArticleId ? initialArticleId : null,
+    });
     setTerm(null);
   }
 
@@ -79,7 +124,10 @@ export function IndustryAtlasSection({
   const activeIndex = Math.max(0, INDUSTRY_ATLAS.findIndex(({ id }) => id === selection.activeId));
   const activeIndustry = INDUSTRY_ATLAS[activeIndex];
   const nextIndustry = INDUSTRY_ATLAS[activeIndex + 1];
-  const mergedTerms = useMergedEditorialTerms(activeIndustry?.terms);
+  const archive = archiveState === "error" ? null : archiveState;
+  const allArticles = archive?.allArticles ?? [];
+  const activeArticle = allArticles.find(({ id }) => id === selection.activeArticleId);
+  const mergedTerms = useMergedEditorialTerms(activeArticle ? activeArticle.terms : activeIndustry?.terms);
   const termTextProps = {
     evidenceMap: EMPTY_EVIDENCE,
     terms: mergedTerms,
@@ -121,7 +169,234 @@ export function IndustryAtlasSection({
     return () => controller.abort();
   }, []);
 
+  useEffect(() => {
+    if (activeArticle) {
+      featureReaderRef.current?.focus({ preventScroll: true });
+      featureReaderRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+      return;
+    }
+
+    if (returnFocus.current) {
+      const target = returnFocus.current === "atlas" ? atlasHeaderRef.current : readerRef.current;
+      returnFocus.current = null;
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+  }, [activeArticle]);
+
   if (!activeIndustry) return null;
+
+  const selectIndustry = (id: string) => {
+    setTerm(null);
+    setSelection({ ...selection, activeId: id, activeArticleId: null });
+    if (activeArticle) {
+      returnFocus.current = "industry";
+      return;
+    }
+    readerRef.current?.focus({ preventScroll: true });
+    readerRef.current?.scrollIntoView({ block: "start" });
+  };
+
+  const openArticle = (id: string) => {
+    setTerm(null);
+    setSelection({ ...selection, activeArticleId: id });
+  };
+
+  const returnToAtlas = () => {
+    setTerm(null);
+    returnFocus.current = "atlas";
+    setSelection({ ...selection, activeArticleId: null });
+  };
+
+  const termPopover = selectedTerm && (
+    <TermPopover
+      term={selectedTerm}
+      cardRef={cardRef}
+      mastered={termMastery[selectedTerm.term] === true}
+      onToggleMastered={() => onToggleTermMastery(selectedTerm.term)}
+      onClose={closeTerm}
+    />
+  );
+
+  if (activeArticle) {
+    const { bridgeToBriefing, relatedIndustryIds, howToWatchInLife } = activeArticle;
+    const briefingId = bridgeToBriefing?.briefingId;
+
+    return (
+      <article
+        id={`industry-article:${activeArticle.id}`}
+        ref={featureReaderRef}
+        tabIndex={-1}
+        aria-labelledby="industry-feature-title"
+        className="mx-auto w-full max-w-[800px] scroll-mt-24 space-y-7 rounded-[12px] border border-rule bg-surface p-5 sm:space-y-9 sm:p-9"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-rule pb-3">
+          <button
+            type="button"
+            onClick={returnToAtlas}
+            className="inline-flex min-h-9 items-center gap-1.5 text-[13px] font-semibold text-brand hover:underline underline-offset-4"
+          >
+            <ArrowLeft aria-hidden="true" className="h-4 w-4" />
+            返回行业图谱
+          </button>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] text-muted">
+            <button
+              type="button"
+              onClick={() => selectIndustry(activeArticle.industryId)}
+              className={`${INDUSTRY_PILL_CLASS} min-h-8 hover:underline underline-offset-4`}
+            >
+              <IndustryPillLabel industryId={activeArticle.industryId} />
+            </button>
+            <time dateTime={activeArticle.editionDate} className="font-numeric">{activeArticle.editionDate}</time>
+            <span>约 {activeArticle.readingMinutes} 分钟</span>
+          </div>
+        </div>
+
+        <header className="space-y-4">
+          <h2 id="industry-feature-title" className="font-editorial text-[26px] font-bold leading-tight text-ink sm:text-[32px]">
+            {activeArticle.title}
+          </h2>
+          <p className="reading-measure text-[16px] leading-relaxed text-muted sm:text-[18px]">
+            <RichEditorialText text={activeArticle.subtitle} {...termTextProps} />
+          </p>
+          <div className="rounded-r-[8px] border-l-2 border-brand bg-brand-wash px-4 py-4 sm:p-5">
+            <h3 className="text-[14px] font-semibold text-brand">从生活现场说起</h3>
+            <p className={`mt-2 whitespace-pre-line ${ARTICLE_PROSE_CLASS}`}>
+              <RichEditorialText text={activeArticle.everydayHook} {...termTextProps} />
+            </p>
+          </div>
+        </header>
+
+        {activeArticle.sections.map(({ id, heading, paragraphs, lifeAnalogy, formulaBlock, comparisonTable }, index) => (
+          <section key={id} className="space-y-4 border-t border-rule pt-6">
+            <h3 className="flex items-baseline gap-3">
+              <span className="font-numeric shrink-0 text-[13px] font-semibold text-brand">{String(index + 1).padStart(2, "0")}</span>
+              <span className="font-editorial text-[21px] font-bold leading-snug text-ink sm:text-[24px]">{heading}</span>
+            </h3>
+            {paragraphs.map((paragraph, paragraphIndex) => (
+              <p key={paragraphIndex} className={ARTICLE_PROSE_CLASS}>
+                <RichEditorialText text={paragraph} {...termTextProps} />
+              </p>
+            ))}
+            {lifeAnalogy && (
+              <aside className="rounded-r-[8px] border-l-2 border-brand bg-brand-wash px-4 py-3.5 sm:px-5">
+                <h4 className="text-[13px] font-semibold text-brand">生活类比</h4>
+                <p className={`mt-1 whitespace-pre-line ${ARTICLE_PROSE_CLASS}`}>
+                  <RichEditorialText text={lifeAnalogy} {...termTextProps} />
+                </p>
+              </aside>
+            )}
+            {formulaBlock && (
+              <div className="rounded-[8px] border border-rule bg-inset p-4 sm:p-5">
+                <h4 className="text-[14px] font-semibold text-brand">
+                  <RichEditorialText text={formulaBlock.title} {...termTextProps} />
+                </h4>
+                <FormulaMath formula={formulaBlock.formula} displayMode />
+                {formulaBlock.variableNotes.length > 0 && (
+                  <dl className="grid gap-x-6 gap-y-2 border-t border-rule pt-3 sm:grid-cols-2">
+                    {formulaBlock.variableNotes.map(({ symbol, meaning }) => (
+                      <div key={symbol} className="flex items-baseline gap-2.5 text-[14px] leading-relaxed">
+                        <dt className="shrink-0 font-semibold text-ink"><FormulaMath formula={symbol} displayMode={false} /></dt>
+                        <dd className="text-muted"><RichEditorialText text={meaning} {...termTextProps} /></dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+                {formulaBlock.boundaryNote && (
+                  <p className="mt-3 text-[14px] leading-relaxed text-muted">
+                    <RichEditorialText text={formulaBlock.boundaryNote} {...termTextProps} />
+                  </p>
+                )}
+              </div>
+            )}
+            {comparisonTable && (
+              <div className="overflow-x-auto rounded-[8px] border border-rule">
+                <table className="w-full min-w-[460px] text-left text-[14px] leading-relaxed text-ink">
+                  <caption className="bg-inset px-4 pt-3 text-left font-semibold text-brand">
+                    <RichEditorialText text={comparisonTable.title} {...termTextProps} />
+                  </caption>
+                  <thead className="bg-inset text-muted">
+                    <tr>
+                      {comparisonTable.columns.map((column, columnIndex) => (
+                        <th key={columnIndex} scope="col" className="px-4 py-3 font-semibold">
+                          <RichEditorialText text={column} {...termTextProps} />
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {comparisonTable.rows.map(([label, ...cells], rowIndex) => (
+                      <tr key={rowIndex} className="border-t border-rule align-top">
+                        <th scope="row" className="px-4 py-3 font-medium"><RichEditorialText text={label} {...termTextProps} /></th>
+                        {cells.map((cell, cellIndex) => (
+                          <td key={cellIndex} className="px-4 py-3"><RichEditorialText text={cell} {...termTextProps} /></td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        ))}
+
+        {howToWatchInLife.length > 0 && (
+          <section className="space-y-4 border-t border-rule pt-6">
+            <h3 className="font-editorial text-[21px] font-bold leading-snug text-ink sm:text-[24px]">普通人在生活里怎么提前嗅到拐点？</h3>
+            <ul className="space-y-3">
+              {howToWatchInLife.map(({ signal, whatItMeans, whereToSee }, index) => (
+                <li key={index} className="rounded-[8px] border border-rule bg-inset p-4">
+                  <h4 className="text-[15px] font-semibold text-ink"><RichEditorialText text={signal} {...termTextProps} /></h4>
+                  <p className={`mt-1 ${ARTICLE_PROSE_CLASS}`}><RichEditorialText text={whatItMeans} {...termTextProps} /></p>
+                  <p className="mt-2 text-[14px] leading-relaxed text-muted">
+                    <span className="font-semibold text-brand">去哪查：</span>
+                    <RichEditorialText text={whereToSee} {...termTextProps} />
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {(bridgeToBriefing || !!relatedIndustryIds?.length) && (
+          <footer className="space-y-4 border-t border-rule pt-6">
+            <h3 className="font-editorial text-[21px] font-bold leading-snug text-ink sm:text-[24px]">回到当期研报与延伸串读</h3>
+            {bridgeToBriefing && (
+              <div className="rounded-[8px] border border-rule bg-inset p-4">
+                <p className={ARTICLE_PROSE_CLASS}><RichEditorialText text={bridgeToBriefing.note} {...termTextProps} /></p>
+                {briefingId && onOpenBriefing && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenBriefing(briefingId)}
+                    className="mt-1 inline-flex min-h-9 items-center gap-1.5 text-[13px] font-semibold text-brand hover:underline underline-offset-4"
+                  >
+                    阅读对应研报 <ArrowRight aria-hidden="true" className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+            )}
+            {!!relatedIndustryIds?.length && (
+              <ul className="flex flex-wrap gap-2">
+                {relatedIndustryIds.map((id) => (
+                  <li key={id}>
+                    <button
+                      type="button"
+                      onClick={() => selectIndustry(id)}
+                      className={`${INDUSTRY_PILL_CLASS} min-h-9 hover:underline underline-offset-4`}
+                    >
+                      <IndustryPillLabel industryId={id} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </footer>
+        )}
+
+        {termPopover}
+      </article>
+    );
+  }
 
   const {
     lifeAnchor, profitEngine, valueChain, cycleDynamics, usVsChina, keyMetrics,
@@ -130,17 +405,10 @@ export function IndustryAtlasSection({
   const isMastered = masteredIds.includes(activeIndustry.id);
   const industryId = activeIndustry.id as IndustryId;
   const { incoming, outgoing } = getInterlocksForIndustry(industryId);
-  const archive = archiveState === "error" ? null : archiveState;
   const notes = archive?.notesByIndustry[industryId] ?? [];
   const ripples = archive?.ripplesByIndustry[industryId] ?? [];
+  const industryArticles = archive?.articlesByIndustry?.[industryId] ?? [];
   const totalNotes = archive?.stats.totalNotes ?? 0;
-
-  const selectIndustry = (id: string) => {
-    setTerm(null);
-    setSelection({ initialIndustryId, activeId: id });
-    readerRef.current?.focus({ preventScroll: true });
-    readerRef.current?.scrollIntoView({ block: "start" });
-  };
 
   const toggleMastery = () => {
     const next = isMastered
@@ -173,7 +441,7 @@ export function IndustryAtlasSection({
 
   return (
     <div className="mx-auto grid max-w-[1040px] grid-cols-1 items-start gap-5 sm:gap-6 lg:grid-cols-[248px_minmax(0,1fr)]">
-      <header className="border-b border-rule pb-5 lg:col-span-2">
+      <header ref={atlasHeaderRef} tabIndex={-1} className="scroll-mt-24 border-b border-rule pb-5 lg:col-span-2">
         <h2 className="font-editorial text-[30px] font-bold leading-tight text-ink sm:text-[40px]">
           行业图谱 · {industryCount} 大实体底座
         </h2>
@@ -238,6 +506,22 @@ export function IndustryAtlasSection({
           </tbody>
         </table>
       </div>
+
+      {allArticles.length > 0 && (
+        <section aria-labelledby="industry-feature-shelf" className="min-w-0 space-y-3 border-b border-rule pb-5 lg:col-span-2">
+          <header className="space-y-1">
+            <h3 id="industry-feature-shelf" className="font-editorial text-[21px] font-bold leading-snug text-ink sm:text-[24px]">
+              行业深度特写 · 从生活现场看懂产业
+            </h3>
+            <p className="text-[13px] text-muted">每周一、周四 12:30 随近期研报热点更新</p>
+          </header>
+          <ul className="grid auto-cols-[min(85%,320px)] grid-flow-col gap-3 overflow-x-auto p-1 pb-2 lg:auto-cols-[calc((100%-1.5rem)/3)]">
+            {allArticles.map((article) => (
+              <li key={article.id} className="min-w-0"><FeatureArticleCard article={article} onOpen={openArticle} /></li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <nav aria-label="选择行业" className="grid grid-cols-2 gap-2 lg:grid-cols-1">
         {INDUSTRY_ATLAS.map((industry) => {
@@ -490,6 +774,13 @@ export function IndustryAtlasSection({
         </AnatomySection>
 
         <AnatomySection number="08" title="每日研报沉淀的深层档案">
+          {industryArticles.length > 0 && (
+            <ul className="grid gap-3">
+              {industryArticles.map((article) => (
+                <li key={article.id}><FeatureArticleCard article={article} onOpen={openArticle} archive /></li>
+              ))}
+            </ul>
+          )}
           {archiveState === null && <p role="status" className="text-[14px] text-muted">正在载入每日研报档案…</p>}
           {archiveState === "error" && <p role="status" className="text-[14px] text-muted">暂时无法载入每日研报档案，请稍后再试。</p>}
           {archive && notes.length === 0 && (
@@ -633,15 +924,7 @@ export function IndustryAtlasSection({
         </footer>
       </article>
 
-      {selectedTerm && (
-        <TermPopover
-          term={selectedTerm}
-          cardRef={cardRef}
-          mastered={termMastery[selectedTerm.term] === true}
-          onToggleMastered={() => onToggleTermMastery(selectedTerm.term)}
-          onClose={closeTerm}
-        />
-      )}
+      {termPopover}
     </div>
   );
 }

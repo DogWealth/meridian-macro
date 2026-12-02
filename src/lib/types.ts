@@ -732,6 +732,40 @@ export const INDUSTRY_IDS = [
   "healthcare-utilities",
 ] as const satisfies readonly IndustryId[];
 
+export interface IndustryFeatureArticleSection {
+  id: string;
+  heading: string;
+  paragraphs: string[];
+  formulaBlock?: PrimerFormulaBlock;
+  comparisonTable?: PrimerComparisonTable;
+  lifeAnalogy?: string;
+}
+
+export interface IndustryFeatureArticle {
+  id: string;
+  industryId: IndustryId;
+  publishedAt: string;
+  editionDate: string;
+  title: string;
+  subtitle: string;
+  readingMinutes: number;
+  everydayHook: string;
+  sections: IndustryFeatureArticleSection[];
+  howToWatchInLife: Array<{
+    signal: string;
+    whatItMeans: string;
+    whereToSee: string;
+  }>;
+  bridgeToBriefing?: {
+    briefingId?: string;
+    editionDate?: string;
+    note: string;
+  };
+  relatedIndustryIds?: IndustryId[];
+  terms: PrimerInlineTerm[];
+  source: "builtin" | "scheduled" | "manual";
+}
+
 export interface BriefingIndustryRipple {
   id: string;
   triggerIndustryId: IndustryId;
