@@ -42,7 +42,7 @@ const FEEDS = [
     region: "GLOBAL",
     kind: "official_release",
     maxAgeHours: 168,
-    limit: 3,
+    limit: 10,
     url: "https://www.ecb.europa.eu/rss/press.html",
   },
   {
@@ -51,7 +51,7 @@ const FEEDS = [
     region: "US",
     kind: "media_report",
     maxAgeHours: 72,
-    limit: 6,
+    limit: 10,
     url: "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258",
   },
   {
@@ -60,7 +60,7 @@ const FEEDS = [
     region: "US",
     kind: "media_report",
     maxAgeHours: 72,
-    limit: 5,
+    limit: 8,
     url: "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664",
   },
   {
@@ -91,6 +91,10 @@ const FEEDS = [
     url: "https://news.google.com/rss/search?q=%E7%BE%8E%E8%81%94%E5%82%A8+OR+%E5%A4%AE%E8%A1%8C+OR+A%E8%82%A1+OR+%E7%BE%8E%E8%82%A1+when:2d&hl=zh-CN&gl=CN&ceid=CN:zh-Hans",
   },
 ];
+
+const LOW_SIGNAL_OFFICIAL_TITLE = /financial literacy|interview with|speech|remarks at|welcome address/i;
+const OFFICIAL_SPEECH_OR_INTERVIEW_PATH = /\/(?:press\/(?:key|inter)|newsevents\/speech)\//i;
+const CNBC_CAUSE_TITLE = /\b(?:exports?|imports?|shipments?|orders?|output|inflation|jobs?|employment|payrolls?|GDP|growth|tariffs?|export controls?|oil|natural gas|supply|inventories)\b/i;
 
 const INDICES = [
   { symbol: "^GSPC", name: "标普 500", market: "美股" },
@@ -280,9 +284,9 @@ function canEnrichArticle(url) {
   return hostname !== "ft.com" && !hostname.endsWith(".ft.com") && hostname !== "news.google.com";
 }
 
-function extractReleaseBody(html) {
-  // Fed and BLS releases use a content ID, while BEA uses the release-body class.
-  const opening = html.match(/<div\b[^>]*\b(?:id=["'](?:article|bodytext)["']|class=["'][^"']*\brelease-body\b[^"']*["'])[^>]*>/i);
+function extractArticleBody(html) {
+  // Match the article containers used by Fed, BLS, BEA, CNBC and Chinanews.
+  const opening = html.match(/<div\b[^>]*\b(?:id=["'](?:article|bodytext)["']|class=["'][^"']*\b(?:release-body|ArticleBody-articleBody|left_zw)\b[^"']*["'])[^>]*>/i);
   if (!opening) return;
   const rest = html.slice(opening.index + opening[0].length);
   let depth = 1;
@@ -308,7 +312,7 @@ async function enrichArticle(item) {
     const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main\s*>/i)?.[1];
     const article = (main ?? html).match(/<article\b[^>]*>([\s\S]*?)<\/article\s*>/i)?.[1];
     const body = html.match(/<body\b[^>]*>([\s\S]*?)<\/body\s*>/i)?.[1];
-    for (const content of [extractReleaseBody(html), article, main, body ?? html]) {
+    for (const content of [extractArticleBody(html), article, main, body ?? html]) {
       const cleaned = cleanText(content)
         .replace(/&#(x[\da-f]+|\d+);/gi, (entity, code) => {
           const value = code[0].toLowerCase() === "x" ? parseInt(code.slice(1), 16) : Number(code);
@@ -317,20 +321,13 @@ async function enrichArticle(item) {
         .replace(/\s+/g, " ")
         .trim();
       if (cleaned.length >= 180) {
-        item.fullTextExcerpt = cleaned.slice(0, 1600).trimEnd();
+        item.fullTextExcerpt = cleaned.slice(0, 1800).trimEnd();
         return;
       }
     }
   } catch {
     // Keep the RSS evidence even when the publisher blocks or times out on HTML.
   }
-}
-
-function articlePriority(item) {
-  if (item.kind === "official_release") return 0;
-  if (item.sourceId === "chinanews-finance") return 1;
-  if (item.sourceId === "cnbc-markets") return 2;
-  return 3;
 }
 
 async function collectNews() {
@@ -354,10 +351,16 @@ async function collectNews() {
     }
   }
 
-  const articles = evidence.filter((item) => canEnrichArticle(item.url)).sort(
-    (a, b) => articlePriority(a) - articlePriority(b) || b.publishedAt.localeCompare(a.publishedAt)
-  );
-  await Promise.all(articles.slice(0, 6).map(enrichArticle));
+  const articles = evidence.filter((item) => canEnrichArticle(item.url))
+    .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+  const official = articles.filter((item) => item.kind === "official_release"
+    && !LOW_SIGNAL_OFFICIAL_TITLE.test(item.title)
+    && !OFFICIAL_SPEECH_OR_INTERVIEW_PATH.test(new URL(item.url).pathname));
+  const cnbc = articles.filter((item) => item.sourceId === "cnbc-markets" || item.sourceId === "cnbc-finance")
+    .sort((a, b) => Number(CNBC_CAUSE_TITLE.test(b.title)) - Number(CNBC_CAUSE_TITLE.test(a.title)));
+  const chinanews = articles.filter((item) => item.sourceId === "chinanews-finance");
+  const targets = [...official.slice(0, 4), ...cnbc.slice(0, 6), ...chinanews.slice(0, 4)];
+  await Promise.all(targets.map(enrichArticle));
   return { evidence, sourceHealth };
 }
 
@@ -625,12 +628,13 @@ function formatSigned(value) {
   return value > 0 ? `+${value}` : String(value);
 }
 
-function hardDataCandidate({ sourceId, source, region, title, url, urls, date, excerpt }) {
+function hardDataCandidate({ sourceId, source, region, role, title, url, urls, date, excerpt }) {
   return {
     sourceId,
     source,
     region,
     kind: "market_data",
+    role,
     title,
     url,
     ...(urls ? { urls } : {}),
@@ -706,7 +710,7 @@ async function collectHardData(cutoffMs) {
       ? ""
       : `，较 ${series.prevDate} ${formatSigned(series.change1dBps)} 个基点`;
     hardDataEvidenceCandidates.push(hardDataCandidate({
-      sourceId: "fred", source: "FRED", region: "US",
+      sourceId: "fred", source: "FRED", region: "US", role: "physical_or_macro_cause",
       title: `${series.label}（${series.id}）`, url: series.url, date: series.latestDate,
       excerpt: `${series.latestDate} ${series.label}为 ${series.latestValue}%${dayChange}。`,
     }));
@@ -716,7 +720,8 @@ async function collectHardData(cutoffMs) {
   if (yieldCurve) {
     fred.yieldCurve10s2s = yieldCurve;
     hardDataEvidenceCandidates.push(hardDataCandidate({
-      sourceId: "fred", source: "FRED", region: "US", title: "美国 10 年期与 2 年期国债期限利差",
+      sourceId: "fred", source: "FRED", region: "US", role: "physical_or_macro_cause",
+      title: "美国 10 年期与 2 年期国债期限利差",
       url: fred.DGS10.url, urls: [fred.DGS10.url, fred.DGS2.url], date: yieldCurve.latestDate,
       excerpt: `${yieldCurve.latestDate} DGS10 与 DGS2 的同日利差为 ${formatSigned(yieldCurve.spreadPp)} 个百分点（${formatSigned(yieldCurve.spreadBps)} 个基点）。`,
     }));
@@ -751,7 +756,7 @@ async function collectHardData(cutoffMs) {
     }
     if (pct5dDiff !== null) windows.push(`5 日回报差 ${formatSigned(pct5dDiff)} 个百分点`);
     hardDataEvidenceCandidates.push(hardDataCandidate({
-      sourceId: "yahoo-finance", source: "Yahoo Finance", region: "US",
+      sourceId: "yahoo-finance", source: "Yahoo Finance", region: "US", role: "market_result",
       title: `${pair.label}（${pair.symbol} vs SPY）`, url: ticker.snapshot.url,
       urls: [ticker.snapshot.url, benchmark.snapshot.url], date: latestDate,
       excerpt: `${latestDate} 收盘，${pair.symbol} 对比 SPY 的${windows.join("，")}。`,
@@ -761,11 +766,14 @@ async function collectHardData(cutoffMs) {
   for (const { symbol, region } of CROSS_MARKET) {
     const ticker = crossMarket[symbol];
     if (!ticker) continue;
+    const role = COMMODITIES.some((commodity) => commodity.symbol === symbol)
+      ? "physical_or_macro_cause"
+      : "market_result";
     const moves = [[1, ticker.pct1d], [5, ticker.pct5d], [20, ticker.pct20d]]
       .filter(([, value]) => value !== null)
       .map(([days, value]) => `${days} 日 ${formatSigned(value)}%`);
     hardDataEvidenceCandidates.push(hardDataCandidate({
-      sourceId: "yahoo-finance", source: "Yahoo Finance", region,
+      sourceId: "yahoo-finance", source: "Yahoo Finance", region, role,
       title: `${ticker.name}（${symbol}）`, url: ticker.url, date: ticker.latestDate,
       excerpt: `${ticker.latestDate} ${ticker.name}收盘为 ${ticker.close}${moves.length ? `，${moves.join("，")}` : ""}。`,
     }));
@@ -786,7 +794,7 @@ async function collectHardData(cutoffMs) {
   for (const ticker of Object.values(commodities)) {
     if (ticker.symbol === "GC=F" || ticker.pct1d === null) continue;
     hardDataEvidenceCandidates.push(hardDataCandidate({
-      sourceId: "yahoo-finance", source: "Yahoo Finance", region: "GLOBAL",
+      sourceId: "yahoo-finance", source: "Yahoo Finance", region: "GLOBAL", role: "physical_or_macro_cause",
       title: `${ticker.name}期货当日表现（${ticker.symbol}）`, url: ticker.url, date: ticker.latestDate,
       excerpt: `${ticker.latestDate} ${ticker.name}期货收盘 ${ticker.close} ${ticker.unit}，较 ${ticker.previousDate1d} ${formatSigned(ticker.pct1d)}%。`,
     }));
@@ -801,7 +809,7 @@ async function collectHardData(cutoffMs) {
     if (gainers.length) moves.push(`领涨 ${describe(gainers)}`);
     if (laggards.length) moves.push(`领跌 ${describe(laggards)}`);
     hardDataEvidenceCandidates.push(hardDataCandidate({
-      sourceId: "yahoo-finance", source: "Yahoo Finance", region: "GLOBAL",
+      sourceId: "yahoo-finance", source: "Yahoo Finance", region: "GLOBAL", role: "market_result",
       title: `八大行业 ETF 样本 ${days} 日涨跌对照`, url: urls[0], urls, date: latestDate,
       excerpt: `${fromDate} 至 ${latestDate} 收盘（${eligibleCount} 只同窗 ETF），${moves.join("；")}。`,
     }));

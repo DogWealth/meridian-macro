@@ -157,6 +157,10 @@ async function main() {
     payload.verifiedFacts.forEach((fact, index) => {
       warnOnLayoutLength(`verifiedFacts[${index}].metricSpec.value`, fact?.metricSpec?.value, 12);
     });
+    const marketMoveCount = payload.verifiedFacts.filter((fact) => fact?.kind === "market_move").length;
+    if (marketMoveCount > 2) {
+      console.warn(`CAUSE_RESULT_WARNING verifiedFacts has ${marketMoveCount}/${payload.verifiedFacts.length} market_move items (recommended <= 1; keep verifiedFacts focused on real-world causes, not just stock returns)`);
+    }
   }
   warnOnLayoutLength("headline", payload.headline, 30);
   if (Array.isArray(payload.watchList)) {
