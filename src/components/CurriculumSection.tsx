@@ -576,6 +576,9 @@ export function CurriculumSection({
             window.scrollTo({ top: 0, behavior: "smooth" });
           }}
           onOpenEarningsLab={() => onJumpToTarget({ tab: "earnings" })}
+          onOpenBriefing={(briefingId) =>
+            onJumpToTarget({ tab: "briefing", briefingId })
+          }
         />
       )}
 

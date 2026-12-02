@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Check, ChevronDown, Link2 } from "lucide-react";
 import { INDUSTRY_ATLAS, type IndustryProfile } from "@/lib/industry-atlas-data";
-import type { BriefingEvidence } from "@/lib/types";
+import type { IndustryEvolutionDataset } from "@/lib/industry-atlas-store";
+import { getInterlocksForIndustry, INDUSTRY_LABELS } from "@/lib/industry-interlocks";
+import type { BriefingEvidence, IndustryId } from "@/lib/types";
 import { FormulaMath } from "./FormulaMath";
 import { TermPopover, useMergedEditorialTerms, useTermPopover } from "./PrimerSection";
 import { RichEditorialText } from "./RichEditorialText";
@@ -14,6 +16,7 @@ export interface IndustryAtlasSectionProps {
   onToggleTermMastery: (term: string) => void;
   onOpenMacroChapter: (chapterKey: string) => void;
   onOpenEarningsLab: () => void;
+  onOpenBriefing?: (briefingId: string) => void;
 }
 
 const MASTERY_KEY = "dailydesk:mastered-industries:v1";
@@ -58,10 +61,12 @@ export function IndustryAtlasSection({
   onToggleTermMastery,
   onOpenMacroChapter,
   onOpenEarningsLab,
+  onOpenBriefing,
 }: IndustryAtlasSectionProps) {
   const [selection, setSelection] = useState({ initialIndustryId, activeId: initialIndustryId });
   const [masteredIds, setMasteredIds] = useState<string[]>([]);
   const [overviewOpen, setOverviewOpen] = useState(false);
+  const [archiveState, setArchiveState] = useState<IndustryEvolutionDataset | "error" | null>(null);
   const readerRef = useRef<HTMLElement>(null);
   const { term: selectedTerm, setTerm, cardRef, openTerm, closeTerm } = useTermPopover();
 
@@ -95,6 +100,27 @@ export function IndustryAtlasSection({
     }
   }, []);
 
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadArchive() {
+      try {
+        const response = await fetch("/api/industries", { signal: controller.signal });
+        if (!response.ok) throw new Error(`Industry archive request failed (${response.status})`);
+        const archive: IndustryEvolutionDataset = await response.json();
+        if (!archive?.notesByIndustry || !archive.ripplesByIndustry || !archive.stats) {
+          throw new Error("Industry archive response was incomplete");
+        }
+        if (!controller.signal.aborted) setArchiveState(archive);
+      } catch {
+        if (!controller.signal.aborted) setArchiveState("error");
+      }
+    }
+
+    void loadArchive();
+    return () => controller.abort();
+  }, []);
+
   if (!activeIndustry) return null;
 
   const {
@@ -102,6 +128,12 @@ export function IndustryAtlasSection({
     historicalLesson, relatedMacroChapters, relatedCompanies, selfCheckQuestion,
   } = activeIndustry;
   const isMastered = masteredIds.includes(activeIndustry.id);
+  const industryId = activeIndustry.id as IndustryId;
+  const { incoming, outgoing } = getInterlocksForIndustry(industryId);
+  const archive = archiveState === "error" ? null : archiveState;
+  const notes = archive?.notesByIndustry[industryId] ?? [];
+  const ripples = archive?.ripplesByIndustry[industryId] ?? [];
+  const totalNotes = archive?.stats.totalNotes ?? 0;
 
   const selectIndustry = (id: string) => {
     setTerm(null);
@@ -128,6 +160,17 @@ export function IndustryAtlasSection({
     { label: "下游", text: valueChain.downstream },
   ];
 
+  const renderArchiveDetails = (fields: Array<{ label: string; text: string }>) => (
+    <dl className="mt-3 space-y-1.5 text-[14px] leading-[1.75] text-ink">
+      {fields.map(({ label, text }) => (
+        <div key={label}>
+          <dt className="inline mr-2 font-semibold text-brand">{label}</dt>
+          <dd className="inline"><RichEditorialText text={text} {...termTextProps} /></dd>
+        </div>
+      ))}
+    </dl>
+  );
+
   return (
     <div className="mx-auto grid max-w-[1040px] grid-cols-1 items-start gap-5 sm:gap-6 lg:grid-cols-[248px_minmax(0,1fr)]">
       <header className="border-b border-rule pb-5 lg:col-span-2">
@@ -142,6 +185,11 @@ export function IndustryAtlasSection({
             <Check aria-hidden="true" className="h-3.5 w-3.5" />
             已读完 <span className="font-numeric">{masteredIds.length} / {industryCount}</span> 个行业
           </span>
+          {totalNotes > 0 && (
+            <span className="rounded-full border border-rule bg-inset px-3 py-1 text-[12px] font-medium text-muted">
+              已沉淀 <span className="font-numeric font-semibold text-brand">{totalNotes}</span> 条研报深层档案
+            </span>
+          )}
           <button
             type="button"
             aria-expanded={overviewOpen}
@@ -400,6 +448,113 @@ export function IndustryAtlasSection({
               ))}
             </div>
           </div>
+        </AnatomySection>
+
+        <AnatomySection number="07" title="跨行业咬合网络：谁牵动它，它又波及谁">
+          <div className="grid gap-5 sm:grid-cols-2">
+            {([
+              { title: "谁在牵动这个行业", edges: incoming, endpoint: "fromIndustryId", tone: "bg-gemini-wash text-gemini" },
+              { title: "这个行业会波及谁", edges: outgoing, endpoint: "toIndustryId", tone: "bg-gpt-wash text-gpt" },
+            ] as const).map(({ title, edges, endpoint, tone }) => (
+              <div key={title} className="min-w-0">
+                <h5 className={`rounded-[6px] px-3 py-2 text-[14px] font-semibold ${tone}`}>{title}</h5>
+                <ul className="mt-2.5 space-y-2.5">
+                  {edges.map((edge) => {
+                    const relatedId = edge[endpoint];
+                    const { code, name } = INDUSTRY_LABELS[relatedId];
+                    return (
+                      <li key={edge.id} className="min-w-0 rounded-[8px] border border-rule bg-inset/50 p-3.5">
+                        <button
+                          type="button"
+                          onClick={() => selectIndustry(relatedId)}
+                          className="inline-flex min-h-8 flex-wrap items-center gap-x-1.5 rounded-full bg-brand-wash px-2.5 py-1 text-left text-[12px] font-medium text-brand hover:underline underline-offset-4"
+                        >
+                          <span className="font-numeric text-[11px] font-semibold">{code}</span>
+                          <span>{name}</span>
+                        </button>
+                        <h6 className="mt-2 text-[14px] font-semibold text-ink">{edge.channel}</h6>
+                        <p className="mt-1 text-[14px] leading-[1.75] text-ink">
+                          <RichEditorialText text={edge.physicalLogic} {...termTextProps} />
+                        </p>
+                        <p className="mt-2 border-t border-rule pt-2 text-[13px] leading-relaxed text-muted">
+                          <span className="font-semibold text-brand">盯紧信号：</span>
+                          <RichEditorialText text={edge.signalToWatch} {...termTextProps} />
+                        </p>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </AnatomySection>
+
+        <AnatomySection number="08" title="每日研报沉淀的深层档案">
+          {archiveState === null && <p role="status" className="text-[14px] text-muted">正在载入每日研报档案…</p>}
+          {archiveState === "error" && <p role="status" className="text-[14px] text-muted">暂时无法载入每日研报档案，请稍后再试。</p>}
+          {archive && notes.length === 0 && (
+            <p className="rounded-[8px] bg-inset px-4 py-3 text-[14px] leading-relaxed text-muted">
+              每天 09:00 的早报一旦捕捉到本行业的真实实物变化，就会自动把底层传导机制与关键数据归档于此，让这份行业图谱随时间越积越厚。
+            </p>
+          )}
+          {notes.length > 0 && (
+            <ul className="space-y-3">
+              {notes.map((note) => (
+                <li key={note.id} className="min-w-0 rounded-[8px] border border-rule bg-inset/50 p-4 sm:p-5">
+                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
+                    <time dateTime={note.editionDate} className="font-numeric text-[12px] font-medium text-muted">
+                      {note.editionDate}
+                    </time>
+                    {note.dataSnapshot && (
+                      <span className="max-w-full break-words rounded-[6px] bg-brand-wash px-2.5 py-1 text-[12px] font-medium text-brand">
+                        {note.dataSnapshot}
+                      </span>
+                    )}
+                  </div>
+                  <h5 className="font-editorial mt-2 text-[18px] font-bold leading-snug text-ink">
+                    <RichEditorialText text={note.headline} {...termTextProps} />
+                  </h5>
+                  {renderArchiveDetails([
+                    { label: "实物信号", text: note.physicalSignal },
+                    { label: "深层机制", text: note.deepMechanism },
+                    { label: "跨行业影响", text: note.crossIndustryImpact },
+                  ])}
+                  {onOpenBriefing && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenBriefing(note.briefingId)}
+                      className="mt-2 min-h-9 rounded-[4px] text-left text-[13px] font-semibold text-brand hover:underline underline-offset-4"
+                    >
+                      回看当日研报 →
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {ripples.length > 0 && (
+            <div className="space-y-2.5">
+              <h5 className="text-[14px] font-semibold text-muted">相关跨行业连锁反应</h5>
+              <ul className="space-y-2.5">
+                {ripples.map((ripple) => (
+                  <li key={`${ripple.briefingId}:${ripple.id}`} className="min-w-0 rounded-[8px] border border-rule p-4">
+                    <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-[12px] text-muted">
+                      <time dateTime={ripple.editionDate} className="font-numeric font-medium">{ripple.editionDate}</time>
+                      <span>{INDUSTRY_LABELS[ripple.triggerIndustryId].name}</span>
+                      <span>→</span>
+                      <span>{ripple.affectedIndustryIds.map((id) => INDUSTRY_LABELS[id].name).join(" · ")}</span>
+                    </div>
+                    <h6 className="mt-1.5 text-[15px] font-semibold text-ink">{ripple.triggerLabel}</h6>
+                    {renderArchiveDetails([
+                      { label: "实物与商业卡点", text: ripple.physicalMechanism },
+                      { label: "波及面", text: ripple.affectedSummary },
+                      { label: "盘面映射", text: ripple.financialReadout },
+                    ])}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </AnatomySection>
 
         <section className="space-y-4 border-t border-rule pt-6 sm:pt-7">

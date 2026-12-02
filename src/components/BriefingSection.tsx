@@ -16,9 +16,12 @@ import {
   RefreshCw,
 } from "lucide-react";
 import type {
+  BriefingEvidence,
+  BriefingIndustryRipple,
   DailyBriefing,
   DivergenceVerdict,
   DrillUserAttempt,
+  IndustryId,
   ModelView,
   PrimerSectionBlock,
   RegionTag,
@@ -46,6 +49,91 @@ interface BriefingSectionProps {
   onRefresh: () => void;
   onJumpToTarget: (target: CrossNavigationTarget) => void;
 }
+
+function IndustryRippleLink({ industryId, code, name, triggerLabel, onJumpToTarget }: {
+  industryId: IndustryId;
+  code: string;
+  name: string;
+  triggerLabel?: string;
+  onJumpToTarget: BriefingSectionProps["onJumpToTarget"];
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onJumpToTarget({ tab: "primer", anchorId: `industry:${industryId}` })}
+      className={`inline-flex min-h-9 max-w-full flex-wrap items-center gap-x-1.5 rounded-full px-3 py-1 text-left text-[13px] font-medium hover:underline underline-offset-4 ${
+        triggerLabel ? "bg-brand-wash text-brand" : "bg-inset text-ink hover:text-brand"
+      }`}
+    >
+      <span className="font-numeric text-[11px] font-semibold">{code}</span>
+      <span>{name}</span>
+      {triggerLabel && <span className="border-l border-rule pl-1.5">{triggerLabel}</span>}
+    </button>
+  );
+}
+
+interface IndustryRipplesProps {
+  ripples: BriefingIndustryRipple[];
+  evidenceMap: Map<string, BriefingEvidence>;
+  onJumpToTarget: BriefingSectionProps["onJumpToTarget"];
+}
+
+// Keep the shared interlock dataset out of the root entry chunk.
+const LazyIndustryRipples = dynamic(
+  () => import("@/lib/industry-interlocks").then(({ INDUSTRY_LABELS }) => {
+    return function IndustryRipples({ ripples, evidenceMap, onJumpToTarget }: IndustryRipplesProps) {
+      return (
+        <section id="industry-ripples" className="mt-14 scroll-mt-24 space-y-4 border-t border-rule pt-10">
+          <header className="space-y-1.5">
+            <h2 className="font-editorial text-[24px] font-semibold leading-[1.35] text-ink sm:text-[28px]">
+              实物底盘 · 今日跨行业连锁反应
+            </h2>
+            <p className="reading-measure text-[15px] leading-[1.7] text-muted">
+              盘面涨跌的背后，是实体产业一环扣一环的传导。点击任意行业标签，直接跳进体系课行业图谱深挖底层机制。
+            </p>
+          </header>
+          <ul className="space-y-3">
+            {ripples.map((ripple) => (
+              <li key={ripple.id} className="min-w-0 rounded-[10px] border border-rule bg-surface p-4 sm:p-5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <IndustryRippleLink
+                    industryId={ripple.triggerIndustryId}
+                    {...INDUSTRY_LABELS[ripple.triggerIndustryId]}
+                    triggerLabel={ripple.triggerLabel}
+                    onJumpToTarget={onJumpToTarget}
+                  />
+                  <span className="sr-only">波及</span>
+                  <span aria-hidden="true" className="text-brand">→</span>
+                  {ripple.affectedIndustryIds.map((industryId) => (
+                    <IndustryRippleLink
+                      key={industryId}
+                      industryId={industryId}
+                      {...INDUSTRY_LABELS[industryId]}
+                      onJumpToTarget={onJumpToTarget}
+                    />
+                  ))}
+                </div>
+                <dl className="mt-3 space-y-1.5 border-t border-rule pt-3 text-[14px] leading-[1.75] text-ink">
+                  {[
+                    { label: "实物与商业卡点", text: ripple.physicalMechanism },
+                    { label: "波及面", text: ripple.affectedSummary },
+                    { label: "盘面映射", text: ripple.financialReadout },
+                  ].map(({ label, text }) => (
+                    <div key={label}>
+                      <dt className="inline font-semibold text-brand">{label}：</dt>
+                      <dd className="inline"><RichEditorialText text={text} evidenceMap={evidenceMap} /></dd>
+                    </div>
+                  ))}
+                </dl>
+              </li>
+            ))}
+          </ul>
+        </section>
+      );
+    };
+  }),
+  { ssr: false }
+);
 
 const REGION_LABEL: Record<RegionTag, string> = {
   US: "美国",
@@ -371,6 +459,9 @@ export function BriefingSection({
     if (activeBriefing.transmissionChain.length > 0) {
       items.push({ id: "transmission", label: "宏观传导" });
     }
+    if (activeBriefing.industryRipples?.length) {
+      items.push({ id: "industry-ripples", label: "跨行业连锁" });
+    }
     if (activeBriefing.views.length > 0 || activeBriefing.divergences.length > 0) {
       items.push({ id: "debate", label: "双模型交锋" });
     }
@@ -487,6 +578,7 @@ export function BriefingSection({
     null;
   const statusNote = STATUS_NOTE[activeBriefing.status];
   const hasTransmission = activeBriefing.transmissionChain.length > 0;
+  const industryRipples = activeBriefing.industryRipples ?? [];
   const hasDraft = Boolean(attempt.userAnswer.trim());
   const chapter = activeBriefing.primerChapter ?? null;
   const { bottomLine } = activeBriefing;
@@ -1327,6 +1419,10 @@ export function BriefingSection({
               {renderPrincipleCard(activePath, `path:${activePathIdx}`)}
             </div>
           </section>
+        )}
+
+        {industryRipples.length > 0 && (
+          <LazyIndustryRipples ripples={industryRipples} evidenceMap={evidenceMap} onJumpToTarget={onJumpToTarget} />
         )}
 
         {/* ==================== GEMINI × GPT DEBATE STAGE ==================== */}

@@ -1,10 +1,12 @@
-# 经纬日课（Meridian）· 每日 09:00 双 AI 定时出刊标准流程 · SOP v5 · 四段接力（硬数据当场定性版）
+# 经纬日课（Meridian）· 每日 09:00 双 AI 定时出刊标准流程 · SOP v6 · 四段接力（实物产业驱动金融 + 活体行业图谱沉淀版）
 
 你正在执行「经纬日课 · Meridian」的每日 09:00（北京时间）定时出刊任务。
 本次出刊围绕**同一个可用证据检验的宏观问题**，同时交付 3 个核心板块：
 1. **《今日研报》**：兼顾中美宏观与美股、A 股、港股。用已核验的硬数据给出明确的当期判断、唯一量化翻盘线和 1 个可复用的判断招式。
 2. **《体系课前导章（教材章节体）》**（`primerChapter`）：一篇配套今日研报的经济学课本章节（900–1,300 字，3 小节连贯推导 + 经算术核验的课堂算例或对照表 + 可选进阶专栏 + 2 道直通同期研报的问题），从今日研报的核心矛盾出发，按第 2.1 节决定复用常设精编章或新编本期专属导读。
 3. **《盘面技析与双 AI 深度复盘特写》**（`technicalAnalysis` + `technicalSpotlight`）：基于真实 OHLCV 与确定性规则引擎提取当日 1 个最具教学价值的多周期事件，所有点位锁死自冻结数据；发布后自动往「收件箱」推一条不剧透的盲测邀请。
+
+**由实物看金融 · 跨行业连锁分析**。每天从可核实的供给、需求、成本或产能变化出发，沿行业之间的投入、融资和销售关系追踪传导，再用金融数据检验这条链。每期将值得长期保留的行业机制沉淀到行业图谱。
 
 为兼顾 **双 AI 工作量平衡（50/50）**、**严格背靠背不泄题** 与 **小白易懂的报刊级可读性**，请严格按以下 **四段接力流程** 执行，绝不得编造任何新闻、链接、统计口径或行情点位：
 
@@ -20,11 +22,14 @@
    - 若 `DUE_FOR_AGENT>0`，按 `scripts/DAILY_VERIFY_PROMPT.md` 严格依据冻结包 `.data/packets/due-verifications-YYYY-MM-DD.json` 中的真实行情/FRED 数据与官方公告原文给出零编造裁决，写入 `.data/packets/verdicts-YYYY-MM-DD.json` 并运行 `node scripts/verify-track-records.mjs --apply .data/packets/verdicts-YYYY-MM-DD.json`（接口会自动双向同步「回访」账本、往期研报「观察与验证清单」徽标与收件箱通知）。
 1. **采集与冻结原始包**。运行 `node scripts/collect-evidence.mjs`，生成 `.data/packets/packet-YYYY-MM-DD.json`。读取其中的新闻证据、四大指数近 45 日 OHLCV 与指标、`macroHardData` 和 `hardDataEvidenceCandidates`。周末与假日用最近已收盘的交易日和最新公布的宏观观察值，标出具体日期，并结合上期验证点做「周末复盘与验证特刊」。
 2. **硬数据准入门槛（消灭“满屏待核”）**。逐项检查原始包中的 `macroHardData.fred`、`macroHardData.crossMarket`、`macroHardData.instantDiagnostics` 和 `evidence[].fullTextExcerpt`。
+   - 同时必查 `macroHardData.commodities` 中的 WTI、布伦特原油、美国天然气和 COMEX 铜，以及 `macroHardData.sectorPulse` 涵盖的八大行业 ETF，结合 `macroHardData.industryMovers`、FRED 和新闻原文核对 1 日、5 日涨跌。比较板块时核对起止日期和覆盖范围，区分期货报价、ETF 表现与实际产量、库存或订单。
+   - 优先锁定有硬证据的实物变化，例如能源价格、电网并网或铜材瓶颈、芯片与云厂资本开支、银行信贷变化、消费企业的成本转嫁。为每条入选线索找出实物或经营数据、受影响行业和可核对的金融表现。板块与指数的涨跌用于检验传导，单凭同涨同跌不能认定因果。
    - 优先从 `hardDataEvidenceCandidates` 和能支撑数字的原文精选 **4–6 条**证据，重编号为 `e1`..`e6`。优先用 FRED 的 `DFII10`、`DGS10`、`BAMLH0A0HYM2`，`RSP vs SPY` 等权广度、`XRT vs SPY` 零售相对表现、`SOXX` 和美元兑日元或在岸人民币，以及 BEA、Fed、BLS 公告或中新网引述的可追溯官方数字。逐个核对观察日期、比较区间、单位和原始链接。利率或回报的差用百分点或基点，涨跌幅用百分比。
    - 若关键字段为空或文章抓取失败，当场重查 FRED 官方序列、Yahoo Finance 对应行情或发布机构的原文，并把查实的数字与链接写入冻结包。每条报价、FRED 观察值和官方发布值都标实际日期，官方数字另注明统计期和口径。相对回报只比较起止日期一致的交易窗口。确有数据断档时，用同期已核验的证据收窄问题，把结论落在有数字支撑的范围内。
    - 将每条待引用事实归类为 `kind`（`actual` 官方实际值 / `consensus` 一致预期 / `market_move` 盘面报道 / `policy_signal` 政策动向 / `media_observation` 媒体观察）。只有冻结行情、FRED 记录、官方原文或符合该口径的摘录明确支持的数字，才标为 `verificationStatus: "verified"` 并用于 `metricSpec`。若标题与摘录冲突，按原文确认口径。仍待核的数字一律移出实际值大数字。
    - **淘汰弱消息铁律**。既无官方原文数字、又无法用当日行情或 FRED 交叉核实的聚合转述和标题党观点，一律淘汰出 `verifiedFacts`，最多在次要 `flashes` 一笔带过。例如，聚合摘要转述公募唱多，或标题宣称芯片大涨却给不出样本与涨幅。每期 `verifiedFacts` 中 `verificationStatus: "needs_verification"` 最多 **1 条**，目标为 **0 条**。
    - 将 `editionDate`、`e1..e6`、`verifiedFacts`、入选硬数据与原文摘录、成对数据的原始链接、`technicalSummary` 和四大指数原始 `candles` 与 `indicators` 写入 **`.data/packets/facts-YYYY-MM-DD.json`**。保留数值、日期和口径，观点另行锁稿。
+   - 在同一事实包中保留写作所需的商品期货、行业 ETF 和实物数据，注明标的、单位、收盘或观察日期、比较窗口、原始链接及 `e1..e6` 中对应的证据编号，供 Gemini 盲写行业连锁和行业深读。
 3. **背靠背独立先锁稿**。GPT 仅基于冻结事实包，先写清独立主假设、事实口径勘误、盘面反方观察和跨市场验证条件。给出一个由当日硬数据支撑的最强反证及唯一量化翻盘条件，注明指标、阈值和观察窗口，写入 **`.data/packets/gpt-view-YYYY-MM-DD.json`**。
 
 - **配额 / 超时兜底**。若 `codex` 临时不可用、超时或配额不足，主控（Gemini）立即自行运行 `node scripts/collect-evidence.mjs`，按同一准入门槛完成事实冻结，以 `status: "single_model"` 出刊，并交付有反证和翻盘线的 `bottomLine`。
@@ -36,6 +41,7 @@
 ### 2.1 严格盲写（严禁提前读取 `gpt-view-YYYY-MM-DD.json`）
 只读取 `.data/packets/facts-YYYY-MM-DD.json`，独立完成：
 - **研报主稿**。用当日已核实的硬数据确定一个明确的基准判断（Base Case），写入 Gemini 独立观点 `views[0]`，逐句标注 `[eN]` 并分列跨市场验证条件。撰写 `transmissionChain` 的 2–3 条传导路径，每条填 `primerSectionId` 与 `primerHint`，按第 2.2 节逐条对齐。
+- **行业连锁与行业深读**。依据冻结事实独立撰写 `industryRipples` 和 `industryDeepNotes`，按第 2.4 节将它们写入本期 JSON 顶层。
 - **前导课教材章（`primerChapter`）**：
   - **选题铁律（严禁张冠李戴）**：先对照 `.data/curriculum-chapters.json` 与下列常设精编章。只有当今日研报的核心矛盾**直接围绕**某篇常设章的机制展开（如 CPI 如何影响 TIPS 实际利率、央行降准如何传导至社融），才沿用精确 `chapterKey` 并设 `reuseMode: "updated_case"`；复用时挂载本期真实案例，保留内置章的迁移题、隔周复答题、反例与金融史对照。
     - `inflation-slowdown-real-rates`（`M2.1` · 通胀与实际利率：CPI 同比放缓、基数效应、费雪恒等式与 TIPS 实际利率 `DFII10`）
@@ -52,6 +58,7 @@
 ### 2.2 开箱合稿 + 教材算术快审
 在 Gemini 独立稿锁定后，再读取 `.data/packets/gpt-view-YYYY-MM-DD.json`：
 - 合并双方观点，同步全部事实口径勘误至 `headline`、`subtitle`、`verifiedFacts`、`transmissionChain`、`primerChapter`、`drill`、`watchList` 与 `bottomLine`。
+- 将事实口径勘误同步到 `industryRipples` 和 `industryDeepNotes`，逐条复核实物信号、影响方向、价格窗口与证据编号。
 - **真立场交锋**。禁止用“可能 A 也可能 B”“谨慎观望、再看看”代替判断，也禁止双方用同一套话复读。Gemini 亮出有硬数字支撑的基准判断。GPT 用当期硬数据攻击这个判断最脆弱的一环，给出最强反证和唯一量化翻盘条件。若已锁定的 GPT 独立稿尚未击中这一前提，双方锁稿后再把该基准判断交给 GPT，请它补写这两项。合稿时让 `bottomLine.flipCondition` 对准这条翻盘线。
 - `divergences` 每条须含 `keyAssumption`、`verdict`（`lean_gemini | lean_gpt | insufficient_evidence | awaiting_window_data`）、`verdictLabel` 与 `verdictSummary`。双模型刊至少 **1 条**核心分歧必须定性，有两条核心分歧可由当期数据判定时两条都定性。填 `lean_gemini` 或 `lean_gpt`，在 `verdictSummary` 中写明支撑裁决的 FRED、等权广度或官方原文数字及 `[eN]` 引用。`insufficient_evidence` 和 `awaiting_window_data` 仅用于确实缺乏同窗证据的次要分歧。
 - **「导读 ↔ 研报」一对一破案对齐**：`transmissionChain` 和 `divergences` 的每一条都必须填 `primerSectionId`，指向本期 `primerChapter.sections[].id` 中实际存在、能解释该条机制的小节；并各写 1~2 句 `primerHint`，用对应小节的原理，把眼前的传导步骤或双 AI 分歧翻译成初学者一眼能懂的话，点明为什么同一个信号会出现两种解读，或靠什么观察就能见分晓。合稿时逐条核对锚点与提示，确保读者顺着提示总能在对应小节找到原理解答。
@@ -79,6 +86,45 @@
       "howToUseNextTime": "列出下次先查的两个数字，以及哪组读数支持哪种阶段判断。"
     }
   }
+}
+```
+
+### 2.4 必填顶层 `industryRipples` 与 `industryDeepNotes`
+
+以下八个标识适用于 `triggerIndustryId`、`affectedIndustryIds[]` 和 `industryId`。
+
+`"energy-power" | "semiconductors-ai" | "internet-software-cloud" | "banking-financials" | "property-infra-commodities" | "consumer-retail" | "manufacturing-auto-export" | "healthcare-utilities"`
+
+- **`industryRipples`** 填 2–3 条具体跨行业链。每条有唯一 `id`，`triggerLabel` 至多 18 字。写清什么实物或经营环节发生变化、经由哪个成本或产能约束传到其他行业、哪些影响已经显现、哪些仍待验证。`financialReadout` 引用同期已核实的市场或财务数据并附 `[eN]`，`evidenceIds` 列出支撑该条的本期证据编号。
+- **`industryDeepNotes`** 填 2–3 条精炼行业深读。每条从当天的实物或板块数据信号出发，`headline` 目标 12–24 字，审校允许 10–26 字。`deepMechanism` 用 2–3 句解释一项更深的物理约束或商业规律，避免重复行业入门。`crossIndustryImpact` 说明对另外 1–2 个行业的传导，`dataSnapshot` 保留日期、值与单位，`evidenceIds` 指向本期已核实证据。发布时由 `/api/briefings` 自动追加至 `/api/industries` 的行业图谱，让八个行业页随每日证据持续积累。
+
+下方每个数组仅示意一条的结构，正文数量按上述要求填写，示例文字与占位数值须换成本期事实。
+
+```json
+{
+  "industryRipples": [
+    {
+      "id": "ripple-1",
+      "triggerIndustryId": "semiconductors-ai",
+      "triggerLabel": "AI 算力芯片资本开支加速",
+      "physicalMechanism": "机柜功率密度提高，数据中心需要更多发电容量、更快并网和更粗的供电铜缆。",
+      "affectedIndustryIds": ["energy-power", "property-infra-commodities", "internet-software-cloud"],
+      "affectedSummary": "电力和铜材需求获得支撑，云厂先承担新增设备和配电开支。",
+      "financialReadout": "同窗收盘里，SOXX 与 XLU 涨幅高于 IGV[e1][e2]。",
+      "evidenceIds": ["e1", "e2"]
+    }
+  ],
+  "industryDeepNotes": [
+    {
+      "industryId": "energy-power",
+      "headline": "数据中心抢电如何影响供电定价",
+      "physicalSignal": "电网运营方公布的数据中心新增接入负荷及预计投运日期。",
+      "deepMechanism": "新增负荷集中在少数节点，供电商要先投入输电线路和变压器。大型客户的长期供电协议可以约定由客户承担部分扩容成本。",
+      "crossIndustryImpact": "云厂需要在机房选址时计入并网成本，铜缆和变压器制造商会看到分批下单。",
+      "dataSnapshot": "并网申请新增 X 吉瓦，预计 YYYY-MM-DD 投运",
+      "evidenceIds": ["e3"]
+    }
+  ]
 }
 ```
 
@@ -117,6 +163,7 @@
 7. **零失真安全红线**：
    - **绝对禁止修改**任何数字、百分比、日期、行情点位、URL、`[e1]..[e6]` 句级引用编号、`primerSectionId`、`id`、`chapterKey`、枚举状态值或 JSON 结构字段！
 8. **润色 `bottomLine`**。`verdictHeadline` 保持 20–42 字，`baseCaseLabel` 至多 18 字，`hardDataProof` 保留 2–3 条各带 `[eN]` 的短句，`reusablePlaybook.title` 保持 8–18 字。把判断招式写到读者可以照做，保留原有事实数字、引用、基准立场和唯一翻盘阈值。
+9. **润色行业连锁与深读**。检查 `industryRipples[].triggerLabel` 至多 18 字，`industryDeepNotes[].headline` 为 10–26 字。用短句讲清实物变化、行业传导和金融表现，保留数字、日期、引用与行业标识。逐项核对 `triggerIndustryId`、`affectedIndustryIds[]` 和 `industryId` 是否在第 2.4 节允许列表中，发现错误交回主控核对。
 - **准点兜底**：若润色 SubAgent 临近 09:00 超时或失败，将第二棒初版 JSON 交给第四棒。
 
 ---
@@ -131,6 +178,7 @@
 4. **教材卡**。`primerChapter.sections[].title` 不超过 28 字。检查 `comparisonTable` 每格长度与各列阅读负担，避免单列堆成长段。用 KaTeX 逐条试渲 `formulaBlock.formula` 和 `variableNotes[].symbol`，确认没有渲染错误。
 5. **跳转锚点**。逐条确认 `transmissionChain[]` 和 `divergences[]` 的 `primerSectionId` 指向本期 `primerChapter.sections[].id`；将发现的无效锚点交回主控核对。
 6. **结论卡 `bottomLine`**。确认字段齐全，`verdictHeadline` 为 20–42 字，`baseCaseLabel` 至多 18 字，`hardDataProof` 为 2–3 条紧凑短句且每条 `[eN]` 均指向已核验数据，`reusablePlaybook.title` 为 8–18 字。检查手机与桌面端的判词、证据和翻盘线完整可读，条件或引用有误则交回主控核对。
+7. **行业连锁与深读卡**。检查 `industryRipples` 与 `industryDeepNotes` 各有 2–3 条，`triggerLabel` 至多 18 字、`headline` 为 10–26 字，所有行业标识均在第 2.4 节允许列表中，`evidenceIds` 指向本期有效证据。有本地预览时检查窄屏上的标题换行、行业标签和数据快照是否完整可读，将标识或引用错误交回主控核对。
 
 如有本地预览，抽查手机、平板及 1280、1440、1920px 桌面宽度的首屏、观察卡与目录。把排版微调写回同一稿件并回报检查结果。若临近 09:00 时 `codex` 不可用、超时或额度不足，直接运行下节的 `node scripts/publish-briefing.mjs` 命令，由脚本记录确定性的长度告警并准时出刊。
 
@@ -138,7 +186,7 @@
 
 ## 发布与回读校验
 
-主控先确认 `bottomLine` 齐全、证据引用有效、判词与唯一翻盘线一致，以及 `verifiedFacts` 符合第一棒准入门槛。运行发布脚本校验必填字段、句级 `[eN]` 引用和 `primerSectionId` 锚点。超长数据值、标题和观察指标会在发送前输出排版告警，发布继续执行。
+主控先确认 `bottomLine`、`industryRipples` 和 `industryDeepNotes` 齐全、证据引用有效、判词与唯一翻盘线一致，以及 `verifiedFacts` 符合第一棒准入门槛。运行发布脚本校验必填字段、句级 `[eN]` 引用和 `primerSectionId` 锚点。超长数据值、标题和观察指标会在发送前输出排版告警，发布继续执行。
 ```bash
 node scripts/publish-briefing.mjs .data/packets/briefing-YYYY-MM-DD.json
 ```

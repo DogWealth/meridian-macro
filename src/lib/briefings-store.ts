@@ -1,9 +1,13 @@
 import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
+import { INDUSTRY_IDS } from "./types";
 import type {
   BriefingBottomLine,
+  BriefingIndustryDeepNote,
+  BriefingIndustryRipple,
   DailyBriefing,
+  IndustryId,
   PrimerChapter,
   StorageMode,
   WatchStatus,
@@ -144,6 +148,88 @@ export async function updateBriefingWatchItemStatus(input: {
     briefings[index] = { ...briefing, watchList };
     await writeBriefings(briefings);
     return true;
+  });
+}
+
+const industryIds = new Set<unknown>(INDUSTRY_IDS);
+
+function isIndustryId(value: unknown): value is IndustryId {
+  return industryIds.has(value);
+}
+
+function trimmedString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function normalizeEvidenceIds(value: unknown): string[] | undefined {
+  return Array.isArray(value) ? value.map(trimmedString).filter(Boolean) : undefined;
+}
+
+export function normalizeIndustryRipples(
+  value: unknown
+): BriefingIndustryRipple[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+
+  return value.flatMap((entry: unknown) => {
+    if (!entry || typeof entry !== "object") return [];
+    const raw = entry as Record<string, unknown>;
+    const { triggerIndustryId } = raw;
+    const id = trimmedString(raw.id);
+    const triggerLabel = trimmedString(raw.triggerLabel);
+    const physicalMechanism = trimmedString(raw.physicalMechanism);
+    const affectedSummary = trimmedString(raw.affectedSummary);
+    const financialReadout = trimmedString(raw.financialReadout);
+    if (
+      !isIndustryId(triggerIndustryId) || !id || !triggerLabel ||
+      !physicalMechanism || !affectedSummary || !financialReadout
+    ) {
+      return [];
+    }
+
+    return [{
+      id,
+      triggerIndustryId,
+      triggerLabel,
+      physicalMechanism,
+      affectedIndustryIds: Array.isArray(raw.affectedIndustryIds)
+        ? [...new Set(raw.affectedIndustryIds.filter(isIndustryId))]
+        : [],
+      affectedSummary,
+      financialReadout,
+      evidenceIds: normalizeEvidenceIds(raw.evidenceIds),
+    }];
+  });
+}
+
+export function normalizeIndustryDeepNotes(
+  value: unknown
+): BriefingIndustryDeepNote[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+
+  return value.flatMap((entry: unknown) => {
+    if (!entry || typeof entry !== "object") return [];
+    const raw = entry as Record<string, unknown>;
+    const { industryId } = raw;
+    const headline = trimmedString(raw.headline);
+    const physicalSignal = trimmedString(raw.physicalSignal);
+    const deepMechanism = trimmedString(raw.deepMechanism);
+    const crossIndustryImpact = trimmedString(raw.crossIndustryImpact);
+    if (
+      !isIndustryId(industryId) || !headline || !physicalSignal ||
+      !deepMechanism || !crossIndustryImpact
+    ) {
+      return [];
+    }
+
+    return [{
+      industryId,
+      headline,
+      physicalSignal,
+      deepMechanism,
+      crossIndustryImpact,
+      dataSnapshot: trimmedString(raw.dataSnapshot) || undefined,
+      evidenceIds: normalizeEvidenceIds(raw.evidenceIds),
+    }];
   });
 }
 
@@ -381,6 +467,8 @@ export function validateBriefingPayload(
       obj.technicalSpotlight && typeof obj.technicalSpotlight === "object"
         ? (obj.technicalSpotlight as DailyBriefing["technicalSpotlight"])
         : undefined,
+    industryRipples: normalizeIndustryRipples(obj.industryRipples),
+    industryDeepNotes: normalizeIndustryDeepNotes(obj.industryDeepNotes),
     publishedAt:
       typeof obj.publishedAt === "string" && obj.publishedAt.trim()
         ? obj.publishedAt.trim()

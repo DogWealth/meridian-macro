@@ -711,6 +711,48 @@ export interface BriefingBottomLine {
   };
 }
 
+export type IndustryId =
+  | "energy-power"
+  | "semiconductors-ai"
+  | "internet-software-cloud"
+  | "banking-financials"
+  | "property-infra-commodities"
+  | "consumer-retail"
+  | "manufacturing-auto-export"
+  | "healthcare-utilities";
+
+export const INDUSTRY_IDS = [
+  "energy-power",
+  "semiconductors-ai",
+  "internet-software-cloud",
+  "banking-financials",
+  "property-infra-commodities",
+  "consumer-retail",
+  "manufacturing-auto-export",
+  "healthcare-utilities",
+] as const satisfies readonly IndustryId[];
+
+export interface BriefingIndustryRipple {
+  id: string;
+  triggerIndustryId: IndustryId;
+  triggerLabel: string;
+  physicalMechanism: string;
+  affectedIndustryIds: IndustryId[];
+  affectedSummary: string;
+  financialReadout: string;
+  evidenceIds?: string[];
+}
+
+export interface BriefingIndustryDeepNote {
+  industryId: IndustryId;
+  headline: string;
+  physicalSignal: string;
+  deepMechanism: string;
+  crossIndustryImpact: string;
+  dataSnapshot?: string;
+  evidenceIds?: string[];
+}
+
 export interface DailyBriefing {
   schemaVersion: 1;
   id: string;
@@ -741,6 +783,8 @@ export interface DailyBriefing {
   economicsPrimer?: EconomicsLesson[];
   technicalAnalysis?: MarketTechnicalSnapshot[];
   technicalSpotlight?: DailyTechnicalSpotlight;
+  industryRipples?: BriefingIndustryRipple[];
+  industryDeepNotes?: BriefingIndustryDeepNote[];
   publishedAt: string;
 }
 

@@ -6,6 +6,7 @@ import {
 } from "@/lib/briefings-store";
 import { syncBriefingChapterToCurriculum } from "@/lib/curriculum-store";
 import { addInboxMessage, getStorageMode } from "@/lib/inbox-store";
+import { syncBriefingIndustryInsights } from "@/lib/industry-atlas-store";
 import { syncBriefingWatchItemsToTrackRecord } from "@/lib/track-record-store";
 import type { DailyBriefing } from "@/lib/types";
 
@@ -160,12 +161,19 @@ export async function POST(request: NextRequest) {
     const b = result.briefing;
     const modelSummary = b.views.map((v) => v.modelLabel).join(" + ") || "事实版";
 
-    // Sync standing textbook chapter & verifiable watch items to persistent independent stores
     const syncWarnings: string[] = [];
-    const [curriculumRes, trackRes] = await Promise.allSettled([
+    const standingSyncs = Promise.allSettled([
       syncBriefingChapterToCurriculum(b),
       syncBriefingWatchItemsToTrackRecord(b),
     ]);
+    try {
+      await syncBriefingIndustryInsights(result.briefing);
+    } catch (err) {
+      syncWarnings.push(
+        `产业图谱同步失败：${err instanceof Error ? err.message : String(err)}`
+      );
+    }
+    const [curriculumRes, trackRes] = await standingSyncs;
     if (curriculumRes.status === "rejected") {
       syncWarnings.push(
         `常设课程章同步失败：${curriculumRes.reason instanceof Error ? curriculumRes.reason.message : String(curriculumRes.reason)}`

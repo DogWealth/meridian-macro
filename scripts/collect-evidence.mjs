@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * DailyDesk Evidence Packet + Live Market OHLCV Collector
- * Freezes live news, official releases, rates, cross-market closes, and four
+ * Freezes news, official releases, rates, commodity and ETF closes, and four
  * equity indices with OHLCV and indicators for back-to-back Gemini + GPT analysis.
  */
 import fs from "node:fs/promises";
@@ -116,6 +116,30 @@ const CROSS_MARKET = [
   { symbol: "USDJPY=X", name: "美元兑日元", region: "GLOBAL" },
   { symbol: "CNY=X", name: "美元兑在岸人民币", region: "CN" },
   { symbol: "GC=F", name: "COMEX 黄金期货", region: "GLOBAL" },
+];
+
+const COMMODITIES = [
+  { symbol: "CL=F", name: "WTI 原油", industryId: "energy-power", unit: "美元/桶" },
+  { symbol: "BZ=F", name: "布伦特原油", industryId: "energy-power", unit: "美元/桶" },
+  { symbol: "NG=F", name: "美国天然气", industryId: "energy-power", unit: "美元/百万英热单位", decimals: 3 },
+  { symbol: "HG=F", name: "COMEX 铜", industryId: "property-infra-commodities", unit: "美元/磅", decimals: 4 },
+  { symbol: "GC=F", name: "COMEX 黄金", industryId: "property-infra-commodities", unit: "美元/金衡盎司" },
+];
+
+const SECTOR_PULSE = [
+  { symbol: "XLE", name: "能源板块 ETF", industryId: "energy-power" },
+  { symbol: "XLU", name: "电力公用板块 ETF", industryId: "energy-power" },
+  { symbol: "SOXX", name: "半导体板块 ETF", industryId: "semiconductors-ai" },
+  { symbol: "IGV", name: "软件云板块 ETF", industryId: "internet-software-cloud" },
+  { symbol: "XLF", name: "金融银行板块 ETF", industryId: "banking-financials" },
+  { symbol: "XLB", name: "基础原材料板块 ETF", industryId: "property-infra-commodities" },
+  { symbol: "ITB", name: "美国住宅建筑商 ETF", industryId: "property-infra-commodities" },
+  { symbol: "XLP", name: "必选消费板块 ETF", industryId: "consumer-retail" },
+  { symbol: "XLY", name: "可选消费板块 ETF", industryId: "consumer-retail" },
+  { symbol: "XLI", name: "工业制造板块 ETF", industryId: "manufacturing-auto-export" },
+  { symbol: "XLV", name: "医疗保健板块 ETF", industryId: "healthcare-utilities" },
+  { symbol: "XRT", name: "美国零售消费 ETF", industryId: "consumer-retail" },
+  { symbol: "KWEB", name: "海外中概互联 ETF", industryId: "internet-software-cloud", region: "CN" },
 ];
 
 const parser = new XMLParser({
@@ -549,12 +573,12 @@ function percentChange(latest, prev) {
   return prev && prev.close !== 0 ? ((latest.close - prev.close) / prev.close) * 100 : null;
 }
 
-async function fetchCrossMarket(cfg, cutoffMs) {
+async function fetchCrossMarket(cfg, cutoffMs, minimumCloses = 21) {
   const deadline = Date.now() + 8000;
   let observations = await fetchDailyCloses(cfg.symbol, "1mo", 4000, cutoffMs);
   const remaining = deadline - Date.now();
-  if (observations.length < 21 && remaining > 0) {
-    // One calendar month can have fewer than 21 closes. The alternate host also covers a failed first request.
+  if (observations.length < minimumCloses && remaining > 0) {
+    // A calendar month can have too few closes. The alternate host also covers a failed first request.
     const alternate = await fetchDailyCloses(cfg.symbol, "3mo", remaining, cutoffMs, "query2");
     const firstDate = observations.at(-1)?.date ?? "";
     const alternateDate = alternate.at(-1)?.date ?? "";
@@ -570,7 +594,7 @@ async function fetchCrossMarket(cfg, cutoffMs) {
       symbol: cfg.symbol,
       name: cfg.name,
       latestDate: latest.date,
-      close: Number(latest.close.toFixed(cfg.symbol.endsWith("=X") ? 4 : 2)),
+      close: Number(latest.close.toFixed(cfg.decimals ?? (cfg.symbol.endsWith("=X") ? 4 : 2))),
       pct1d: round2(percentChange(latest, observations.at(-2))),
       pct5d: round2(percentChange(latest, observations.at(-6))),
       pct20d: round2(percentChange(latest, observations.at(-21))),
@@ -617,10 +641,55 @@ function hardDataCandidate({ sourceId, source, region, title, url, urls, date, e
   };
 }
 
+function pulseSnapshots(configs, marketBySymbol) {
+  const snapshots = {};
+  for (const cfg of configs) {
+    const quote = marketBySymbol.get(cfg.symbol);
+    if (!quote) continue;
+    const { decimals, ...metadata } = cfg;
+    snapshots[cfg.symbol] = {
+      ...quote.snapshot,
+      ...metadata,
+      previousDate1d: quote.observations.at(-2)?.date ?? null,
+      previousDate5d: quote.observations.at(-6)?.date ?? null,
+    };
+  }
+  return snapshots;
+}
+
+function rankMovers(quotes, pctKey, startKey) {
+  const windows = new Map();
+  for (const quote of quotes) {
+    const fromDate = quote[startKey];
+    if (!fromDate || !Number.isFinite(quote[pctKey])) continue;
+    const key = `${quote.latestDate}/${fromDate}`;
+    if (!windows.has(key)) windows.set(key, { latestDate: quote.latestDate, fromDate, quotes: [] });
+    windows.get(key).quotes.push(quote);
+  }
+  // Compare only matching sessions. On the latest date, use the window shared by the most tickers.
+  const [window] = [...windows.values()].sort((a, b) =>
+    b.latestDate.localeCompare(a.latestDate) || b.quotes.length - a.quotes.length || b.fromDate.localeCompare(a.fromDate)
+  );
+  if (!window) return { fromDate: null, latestDate: null, eligibleCount: 0, gainers: [], laggards: [] };
+
+  const gainers = window.quotes.filter((quote) => quote[pctKey] > 0).sort((a, b) => b[pctKey] - a[pctKey]);
+  const laggards = window.quotes.filter((quote) => quote[pctKey] < 0).sort((a, b) => a[pctKey] - b[pctKey]);
+  return {
+    fromDate: window.fromDate,
+    latestDate: window.latestDate,
+    eligibleCount: window.quotes.length,
+    gainers: gainers.slice(0, 2),
+    laggards: laggards.slice(0, 2),
+  };
+}
+
 async function collectHardData(cutoffMs) {
-  const [fredResults, crossResults] = await Promise.all([
+  const crossSymbols = new Set(CROSS_MARKET.map(({ symbol }) => symbol));
+  const newQuotes = [...COMMODITIES, ...SECTOR_PULSE].filter(({ symbol }) => !crossSymbols.has(symbol));
+  const [fredResults, crossResults, pulseResults] = await Promise.all([
     Promise.all(FRED_SERIES.map(fetchFredSeries)),
     Promise.all(CROSS_MARKET.map((cfg) => fetchCrossMarket(cfg, cutoffMs))),
+    Promise.all(newQuotes.map((cfg) => fetchCrossMarket(cfg, cutoffMs, 6))),
   ]);
   const fred = {};
   const crossMarket = {};
@@ -702,7 +771,46 @@ async function collectHardData(cutoffMs) {
     }));
   }
 
-  return { macroHardData: { fred, crossMarket, instantDiagnostics }, hardDataEvidenceCandidates };
+  for (const result of pulseResults.filter(Boolean)) {
+    marketBySymbol.set(result.snapshot.symbol, result);
+  }
+  const commodities = pulseSnapshots(COMMODITIES, marketBySymbol);
+  const sectorPulse = pulseSnapshots(SECTOR_PULSE, marketBySymbol);
+  const sectorQuotes = Object.values(sectorPulse);
+  const industryQuotes = [...sectorQuotes, ...Object.values(commodities)];
+  const industryMovers = {
+    oneDay: rankMovers(industryQuotes, "pct1d", "previousDate1d"),
+    fiveDay: rankMovers(industryQuotes, "pct5d", "previousDate5d"),
+  };
+
+  for (const ticker of Object.values(commodities)) {
+    if (ticker.symbol === "GC=F" || ticker.pct1d === null) continue;
+    hardDataEvidenceCandidates.push(hardDataCandidate({
+      sourceId: "yahoo-finance", source: "Yahoo Finance", region: "GLOBAL",
+      title: `${ticker.name}期货当日表现（${ticker.symbol}）`, url: ticker.url, date: ticker.latestDate,
+      excerpt: `${ticker.latestDate} ${ticker.name}期货收盘 ${ticker.close} ${ticker.unit}，较 ${ticker.previousDate1d} ${formatSigned(ticker.pct1d)}%。`,
+    }));
+  }
+
+  for (const [days, pctKey, startKey] of [[1, "pct1d", "previousDate1d"], [5, "pct5d", "previousDate5d"]]) {
+    const { fromDate, latestDate, eligibleCount, gainers, laggards } = rankMovers(sectorQuotes, pctKey, startKey);
+    const urls = [...gainers, ...laggards].map(({ url }) => url);
+    if (!urls.length) continue;
+    const describe = (quotes) => quotes.map((quote) => `${quote.name}（${quote.symbol}）${formatSigned(quote[pctKey])}%`).join("、");
+    const moves = [];
+    if (gainers.length) moves.push(`领涨 ${describe(gainers)}`);
+    if (laggards.length) moves.push(`领跌 ${describe(laggards)}`);
+    hardDataEvidenceCandidates.push(hardDataCandidate({
+      sourceId: "yahoo-finance", source: "Yahoo Finance", region: "GLOBAL",
+      title: `八大行业 ETF 样本 ${days} 日涨跌对照`, url: urls[0], urls, date: latestDate,
+      excerpt: `${fromDate} 至 ${latestDate} 收盘（${eligibleCount} 只同窗 ETF），${moves.join("；")}。`,
+    }));
+  }
+
+  return {
+    macroHardData: { fred, crossMarket, instantDiagnostics, commodities, sectorPulse, industryMovers },
+    hardDataEvidenceCandidates,
+  };
 }
 
 async function main() {
@@ -741,6 +849,8 @@ async function main() {
       sourceHealth.map((s) => `${s.feedId}:${s.ok ? s.count : "ERR"}`).join(", ")
   );
   console.log(`HARD_DATA_CANDIDATES=${hardData.hardDataEvidenceCandidates.length} FULL_TEXT_ITEMS=${evidence.filter((item) => item.fullTextExcerpt).length}`);
+  const { commodities, sectorPulse } = hardData.macroHardData;
+  console.log(`COMMODITIES=${Object.keys(commodities).length}/${COMMODITIES.length} SECTOR_PULSE=${Object.keys(sectorPulse).length}/${SECTOR_PULSE.length}`);
   console.log("\n=== MARKET SNAPSHOTS (REAL OHLCV) ===");
   for (const m of marketSnapshots) {
     const i = m.indicators;
