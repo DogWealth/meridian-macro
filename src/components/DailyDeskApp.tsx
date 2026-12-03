@@ -39,13 +39,17 @@ import {
   type SpacedReviewRecord,
 } from "@/lib/personal-learning-sync";
 import type {
+  CrossNavigationTarget,
   DailyBriefing,
   DailyEarningsReport,
   DrillUserAttempt,
+  EarningsViewMode,
   InboxMessage,
+  IndustryId,
   MessagePriority,
   MultiTimeframeMarketStudy,
   NavTab,
+  NavigationReturnContext,
   NewsItem,
   NewsSource,
   QuickLink,
@@ -55,11 +59,19 @@ import type {
   TodoItem,
 } from "@/lib/types";
 import type { PersonalLearningState } from "@/lib/personal-state-store";
-import type { CrossNavigationTarget } from "./PrimerSection";
 import type { TrackRecordNavigationTarget } from "./TrackRecordSection";
 import { BriefingSection } from "./BriefingSection";
-import { MacroPulseStrip } from "./MacroPulseStrip";
 import { usePersonalStorage } from "./usePersonalStorage";
+import { useTermMastery } from "./TermPopover";
+
+const MacroPulseStrip = dynamic(
+  () => import("./MacroPulseStrip").then((m) => m.MacroPulseStrip),
+  { ssr: false }
+);
+const IndustryAtlasSection = dynamic(
+  () => import("./IndustryAtlasSection").then((m) => m.IndustryAtlasSection),
+  { ssr: false, loading: () => <SectionLoadingCard label="行业画布与深度长文" /> }
+);
 
 function SectionLoadingCard({ label }: { label: string }) {
   return (
@@ -110,8 +122,8 @@ const SettingsSection = dynamic(
 );
 
 type LabSubTab = "earnings" | "technical" | "allocation";
+type IndustriesSubTab = "atlas" | "company";
 type AllocationSubView = "household" | "world_ledger";
-type EarningsViewMode = "walkthrough" | "filing_library" | "daily_lesson" | "valuation";
 const EARNINGS_REPORT_ANCHOR = "earnings-report:";
 
 interface BriefingSummaryRow {
@@ -189,13 +201,23 @@ const KEYS = {
 export function DailyDeskApp() {
   const [hydrated, setHydrated] = useState(false);
   const [activeTab, setActiveTab] = useState<NavTab>("briefing");
-  const [labSubTab, setLabSubTab] = useState<LabSubTab>("earnings");
+  const [industriesSubTab, setIndustriesSubTab] =
+    useState<IndustriesSubTab>("atlas");
+  const [selectedIndustryId, setSelectedIndustryId] = useState<IndustryId | null>(
+    null
+  );
+  const [selectedArticleId, setSelectedArticleId] = useState<string | null>(null);
+  const [selectedTicker, setSelectedTicker] = useState<string | null>(null);
+  const [returnBreadcrumb, setReturnBreadcrumb] =
+    useState<NavigationReturnContext | null>(null);
+  const [labSubTab, setLabSubTab] = useState<LabSubTab>("technical");
   const [earningsViewMode, setEarningsViewMode] = useState<
     EarningsViewMode | undefined
   >(undefined);
   const [earningsSourceAnchor, setEarningsSourceAnchor] = useState("");
   const [allocationSubView, setAllocationSubView] =
     useState<AllocationSubView>("household");
+  const { termMastery, toggleTermMastery } = useTermMastery();
   const [utilityDrawerOpen, setUtilityDrawerOpen] = useState(false);
   const utilityDrawerRef = useRef<HTMLDivElement | null>(null);
   const [selectedBriefingId, setSelectedBriefingId] = useState<string | null>(
@@ -307,12 +329,16 @@ export function DailyDeskApp() {
     setDarkMode(savedDark);
     setAutoRefreshMinutes(readLocalStorage<number>(KEYS.autoRefresh, 30));
 
-    // Sync initial tab / lab sub-tab / edition / anchor from URL (backward-compatible)
+    // Sync initial tab / industry / ticker / lab sub-tab / edition / anchor from URL (backward-compatible)
     const params = new URLSearchParams(window.location.search);
     const urlTab = params.get("tab") as NavTab | null;
     const urlSub = params.get("sub");
+    const urlIndustry = params.get("industry") as IndustryId | null;
+    const urlArticle = params.get("article");
+    const urlTicker = params.get("ticker");
     const validTabs: NavTab[] = [
       "briefing",
+      "industries",
       "primer",
       "lab",
       "track-record",
@@ -323,10 +349,35 @@ export function DailyDeskApp() {
       "tools",
       "settings",
     ];
+    if (urlIndustry) setSelectedIndustryId(urlIndustry);
+    if (urlArticle) setSelectedArticleId(urlArticle);
+    if (urlTicker) setSelectedTicker(urlTicker.toUpperCase());
+
     if (urlTab && validTabs.includes(urlTab)) {
       if (urlTab === "earnings") {
-        setActiveTab("lab");
-        setLabSubTab("earnings");
+        setActiveTab("industries");
+        setIndustriesSubTab("company");
+        setEarningsViewMode(
+          urlSub === "earnings_daily"
+            ? "daily_lesson"
+            : urlSub === "valuation"
+              ? "valuation"
+              : undefined
+        );
+      } else if (urlTab === "industries") {
+        setActiveTab("industries");
+        if (urlSub === "company" || urlTicker) {
+          setIndustriesSubTab("company");
+          setEarningsViewMode(
+            urlSub === "earnings_daily"
+              ? "daily_lesson"
+              : urlSub === "valuation"
+                ? "valuation"
+                : undefined
+          );
+        } else {
+          setIndustriesSubTab("atlas");
+        }
       } else if (urlTab === "technical") {
         setActiveTab("lab");
         setLabSubTab("technical");
@@ -341,8 +392,11 @@ export function DailyDeskApp() {
             setLabSubTab("allocation");
             setAllocationSubView("world_ledger");
           } else {
-            setLabSubTab("earnings");
-            setEarningsViewMode(urlSub === "earnings_daily" ? "daily_lesson" : undefined);
+            setActiveTab("industries");
+            setIndustriesSubTab("company");
+            setEarningsViewMode(
+              urlSub === "earnings_daily" ? "daily_lesson" : undefined
+            );
           }
         }
       }
@@ -359,10 +413,11 @@ export function DailyDeskApp() {
     setHydrated(true);
   }, []);
 
-  // Support browser Back/Forward across 4 pillars, lab sub-tabs & Primer <-> Briefing cross-jumps
+  // Support browser Back/Forward across 4 pillars, deep-links & return routes
   useEffect(() => {
     const validTabs: NavTab[] = [
       "briefing",
+      "industries",
       "primer",
       "lab",
       "track-record",
@@ -377,10 +432,31 @@ export function DailyDeskApp() {
       const params = new URLSearchParams(window.location.search);
       const urlTab = params.get("tab") as NavTab | null;
       const urlSub = params.get("sub");
+      const urlIndustry = params.get("industry") as IndustryId | null;
+      const urlArticle = params.get("article");
+      const urlTicker = params.get("ticker");
+      setSelectedIndustryId(urlIndustry || null);
+      setSelectedArticleId(urlArticle || null);
+      setSelectedTicker(urlTicker ? urlTicker.toUpperCase() : null);
+
       if (urlTab && validTabs.includes(urlTab)) {
         if (urlTab === "earnings") {
-          setActiveTab("lab");
-          setLabSubTab("earnings");
+          setActiveTab("industries");
+          setIndustriesSubTab("company");
+          setEarningsViewMode(
+            urlSub === "earnings_daily"
+              ? "daily_lesson"
+              : urlSub === "valuation"
+                ? "valuation"
+                : undefined
+          );
+        } else if (urlTab === "industries") {
+          setActiveTab("industries");
+          if (urlSub === "company" || urlTicker) {
+            setIndustriesSubTab("company");
+          } else {
+            setIndustriesSubTab("atlas");
+          }
         } else if (urlTab === "technical") {
           setActiveTab("lab");
           setLabSubTab("technical");
@@ -395,8 +471,11 @@ export function DailyDeskApp() {
               setLabSubTab("allocation");
               setAllocationSubView("world_ledger");
             } else {
-              setLabSubTab("earnings");
-              setEarningsViewMode(urlSub === "earnings_daily" ? "daily_lesson" : undefined);
+              setActiveTab("industries");
+              setIndustriesSubTab("company");
+              setEarningsViewMode(
+                urlSub === "earnings_daily" ? "daily_lesson" : undefined
+              );
             }
           }
         }
@@ -947,10 +1026,11 @@ export function DailyDeskApp() {
     void fetchNews(sources, true);
   }, [hydrated, activeTab, newsInitialized, newsLoading, fetchNews, sources]);
 
-  // Lazy load Earnings lessons on first visit to Lab -> Earnings
+  // Lazy load Earnings lessons on first visit to Company Earnings
   useEffect(() => {
     const onEarningsView =
       activeTab === "earnings" ||
+      (activeTab === "industries" && industriesSubTab === "company") ||
       (activeTab === "lab" && labSubTab === "earnings");
     if (!hydrated || !onEarningsView || earningsInitialized || earningsLoading) {
       return;
@@ -959,6 +1039,7 @@ export function DailyDeskApp() {
   }, [
     hydrated,
     activeTab,
+    industriesSubTab,
     labSubTab,
     earningsInitialized,
     earningsLoading,
@@ -1003,12 +1084,16 @@ export function DailyDeskApp() {
       tab: NavTab,
       briefingId?: string | null,
       anchorId?: string,
-      sub?: string
+      sub?: string,
+      extra?: { industry?: string | null; article?: string | null; ticker?: string | null }
     ) => {
       if (typeof window === "undefined") return;
       const params = new URLSearchParams();
       if (tab !== "briefing") params.set("tab", tab);
-      if (tab === "lab" && sub && sub !== "earnings") params.set("sub", sub);
+      if ((tab === "lab" || tab === "industries") && sub) params.set("sub", sub);
+      if (extra?.industry) params.set("industry", extra.industry);
+      if (extra?.article) params.set("article", extra.article);
+      if (extra?.ticker) params.set("ticker", extra.ticker);
       if (briefingId) params.set("edition", briefingId);
       const qs = params.toString();
       const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}${anchorId ? `#${anchorId}` : ""}`;
@@ -1016,31 +1101,69 @@ export function DailyDeskApp() {
         nextUrl !==
         `${window.location.pathname}${window.location.search}${window.location.hash}`
       ) {
-        window.history.pushState({ tab, briefingId, anchorId, sub }, "", nextUrl);
+        window.history.pushState({ tab, briefingId, anchorId, sub, extra }, "", nextUrl);
       }
     },
     []
   );
+
+  const openIndustriesHub = (opts?: {
+    sub?: IndustriesSubTab;
+    industryId?: IndustryId | null;
+    articleId?: string | null;
+    ticker?: string | null;
+    earningsView?: EarningsViewMode;
+    returnTo?: NavigationReturnContext | null;
+  }) => {
+    const nextSub = opts?.sub ?? (opts?.ticker ? "company" : "atlas");
+    setActiveTab("industries");
+    setIndustriesSubTab(nextSub);
+    if (opts && "industryId" in opts) setSelectedIndustryId(opts.industryId ?? null);
+    if (opts && "articleId" in opts) setSelectedArticleId(opts.articleId ?? null);
+    if (opts && "ticker" in opts) setSelectedTicker(opts.ticker ? opts.ticker.toUpperCase() : null);
+    if (nextSub === "company") {
+      setEarningsViewMode(opts?.earningsView);
+      setEarningsSourceAnchor("");
+    }
+    if (opts && "returnTo" in opts) {
+      setReturnBreadcrumb(opts.returnTo ?? null);
+    } else {
+      setReturnBreadcrumb(null);
+    }
+    setMobileMenuOpen(false);
+    setUtilityDrawerOpen(false);
+    setPendingAnchorId(null);
+    syncUrl("industries", selectedBriefingId, undefined, nextSub === "company" ? "company" : undefined, {
+      industry: opts?.industryId ?? null,
+      article: opts?.articleId ?? null,
+      ticker: opts?.ticker ? opts.ticker.toUpperCase() : null,
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   const openLab = (
     sub: LabSubTab,
     allocView?: AllocationSubView,
     targetEarningsView?: EarningsViewMode
   ) => {
+    if (sub === "earnings") {
+      openIndustriesHub({
+        sub: "company",
+        earningsView: targetEarningsView,
+      });
+      return;
+    }
     setActiveTab("lab");
     setLabSubTab(sub);
     if (allocView) setAllocationSubView(allocView);
-    if (sub === "earnings") {
-      setEarningsViewMode(targetEarningsView);
-      setEarningsSourceAnchor("");
-    }
+    setReturnBreadcrumb(null);
     setMobileMenuOpen(false);
     setUtilityDrawerOpen(false);
     setPendingAnchorId(null);
     const urlSub =
       sub === "allocation" && allocView === "world_ledger"
         ? "world_ledger"
-        : sub === "earnings" && targetEarningsView === "daily_lesson" ? "earnings_daily" : sub;
+        : sub;
     syncUrl("lab", selectedBriefingId, undefined, urlSub);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -1049,8 +1172,25 @@ export function DailyDeskApp() {
     setMobileMenuOpen(false);
     setUtilityDrawerOpen(false);
     setPendingAnchorId(null);
+    setReturnBreadcrumb(null);
     if (tab === "earnings") {
-      openLab("earnings");
+      openIndustriesHub({ sub: "company" });
+      return;
+    }
+    if (tab === "industries") {
+      setActiveTab("industries");
+      syncUrl(
+        "industries",
+        selectedBriefingId,
+        undefined,
+        industriesSubTab === "company" ? "company" : undefined,
+        {
+          industry: selectedIndustryId,
+          article: selectedArticleId,
+          ticker: industriesSubTab === "company" ? selectedTicker : null,
+        }
+      );
+      window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
     if (tab === "technical") {
@@ -1067,31 +1207,89 @@ export function DailyDeskApp() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const handleJumpToTarget = (target: TrackRecordNavigationTarget) => {
+  const handleJumpToTarget = (
+    target: CrossNavigationTarget & TrackRecordNavigationTarget
+  ) => {
     const nextEdition = target.briefingId ?? selectedBriefingId;
     let anchorId = target.anchorId;
     if (target.briefingId) {
       setSelectedBriefingId(target.briefingId);
       void loadFullBriefing(target.briefingId);
     }
+    setReturnBreadcrumb(target.returnTo ?? null);
     setMobileMenuOpen(false);
     setUtilityDrawerOpen(false);
 
-    if (target.tab === "earnings" || target.tab === "technical") {
-      const sub: LabSubTab =
-        target.tab === "earnings" ? "earnings" : "technical";
-      setActiveTab("lab");
-      setLabSubTab(sub);
-      if (target.tab === "earnings" && target.earningsReportId) {
-        const reportAnchor = EARNINGS_REPORT_ANCHOR + target.earningsReportId;
-        anchorId ??= reportAnchor;
-        setEarningsSourceAnchor(reportAnchor);
-        setEarningsViewMode("daily_lesson");
-        syncUrl("lab", nextEdition, anchorId, "earnings_daily");
+    if (target.tab === "industries" || target.tab === "earnings") {
+      const targetSub: IndustriesSubTab =
+        target.tab === "earnings" ||
+        target.sub === "company" ||
+        Boolean(target.ticker) ||
+        Boolean(target.earningsReportId) ||
+        Boolean(target.earningsView)
+          ? "company"
+          : "atlas";
+
+      setActiveTab("industries");
+      setIndustriesSubTab(targetSub);
+
+      if (target.industryId) setSelectedIndustryId(target.industryId);
+      setSelectedArticleId(target.articleId ?? null);
+
+      if (targetSub === "company") {
+        if (target.ticker) {
+          setSelectedTicker(target.ticker.toUpperCase());
+        } else if (!target.earningsReportId) {
+          setSelectedTicker(null);
+        }
+        if (target.earningsReportId) {
+          const reportAnchor = EARNINGS_REPORT_ANCHOR + target.earningsReportId;
+          anchorId ??= reportAnchor;
+          setEarningsSourceAnchor(reportAnchor);
+          setEarningsViewMode("daily_lesson");
+          syncUrl("industries", nextEdition, anchorId, "company", {
+            ticker: target.ticker?.toUpperCase() ?? null,
+          });
+        } else {
+          setEarningsSourceAnchor("");
+          setEarningsViewMode(target.earningsView);
+          syncUrl("industries", nextEdition, anchorId, "company", {
+            industry: target.industryId ?? null,
+            ticker: target.ticker?.toUpperCase() ?? null,
+          });
+        }
       } else {
-        if (target.tab === "technical") anchorId ??= "technical-spotlight";
-        syncUrl("lab", nextEdition, anchorId, sub);
+        syncUrl("industries", nextEdition, anchorId, undefined, {
+          industry: target.industryId ?? null,
+          article: target.articleId ?? null,
+        });
       }
+    } else if (target.tab === "technical") {
+      setActiveTab("lab");
+      setLabSubTab("technical");
+      anchorId ??= "technical-spotlight";
+      syncUrl("lab", nextEdition, anchorId, "technical");
+    } else if (
+      target.tab === "primer" &&
+      (target.anchorId?.startsWith("industry:") ||
+        target.anchorId?.startsWith("industry-article:"))
+    ) {
+      // Legacy deep-links to industry atlas route smoothly into unified Industries hub
+      const isArticle = target.anchorId.startsWith("industry-article:");
+      const value = target.anchorId.slice(target.anchorId.indexOf(":") + 1).trim();
+      setActiveTab("industries");
+      setIndustriesSubTab("atlas");
+      if (isArticle) {
+        setSelectedArticleId(value);
+      } else {
+        setSelectedIndustryId(value as IndustryId);
+        setSelectedArticleId(null);
+      }
+      anchorId = undefined;
+      syncUrl("industries", nextEdition, undefined, undefined, {
+        industry: isArticle ? null : value,
+        article: isArticle ? value : null,
+      });
     } else {
       setActiveTab(target.tab);
       syncUrl(
@@ -1108,6 +1306,21 @@ export function DailyDeskApp() {
       setPendingAnchorId(null);
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
+  };
+
+  const handleReturnFromBreadcrumb = () => {
+    if (!returnBreadcrumb) return;
+    const dest = returnBreadcrumb;
+    setReturnBreadcrumb(null);
+    handleJumpToTarget({
+      tab: dest.tab,
+      briefingId: dest.briefingId,
+      anchorId: dest.anchorId,
+      industryId: dest.industryId,
+      articleId: dest.articleId,
+      ticker: dest.ticker,
+      sub: dest.sub,
+    });
   };
 
   const handleSelectBriefing = (id: string) => {
@@ -1483,29 +1696,28 @@ export function DailyDeskApp() {
   }
 
   const isUtilityTab =
-    activeTab === "news" || activeTab === "tools" || activeTab === "settings";
+    activeTab === "lab" ||
+    activeTab === "technical" ||
+    activeTab === "news" ||
+    activeTab === "tools" ||
+    activeTab === "settings";
 
   const primaryTabs: Array<{ id: NavTab; label: string; badge?: number }> = [
-    { id: "briefing", label: "今日" },
-    { id: "primer", label: "体系课" },
-    { id: "lab", label: "实验室" },
+    { id: "briefing", label: "今日推演" },
+    { id: "industries", label: "行业与公司" },
+    { id: "primer", label: "世界规律" },
     {
       id: "track-record",
-      label: "答案册",
+      label: "回访验证",
       badge: pendingWatchCount > 0 ? pendingWatchCount : undefined,
     },
   ];
 
   const labSubTabs: Array<{
-    id: LabSubTab;
+    id: Exclude<LabSubTab, "earnings">;
     label: string;
     desc: string;
   }> = [
-    {
-      id: "earnings",
-      label: "财报与反向估值",
-      desc: "从官方原表起步，反推当前股价隐含的经营预期",
-    },
     {
       id: "technical",
       label: "盘面与订单流",
@@ -1520,7 +1732,7 @@ export function DailyDeskApp() {
 
   return (
     <div className="min-h-screen bg-paper text-ink">
-      {/* Editorial Top Masthead (4 Pillars + Top-Right Light Drawer) */}
+      {/* Editorial Top Masthead (4 Cognitive Pillars + Top-Right Advanced Tools Drawer) */}
       <header className="sticky top-0 z-40 border-b border-rule bg-paper/92 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-[1280px] items-center justify-between px-5 sm:px-8 md:h-16">
           {/* Left: Publication Title */}
@@ -1544,8 +1756,7 @@ export function DailyDeskApp() {
             {primaryTabs.map((tab) => {
               const active =
                 activeTab === tab.id ||
-                (tab.id === "lab" &&
-                  (activeTab === "earnings" || activeTab === "technical"));
+                (tab.id === "industries" && activeTab === "earnings");
               return (
                 <button
                   key={tab.id}
@@ -1575,7 +1786,7 @@ export function DailyDeskApp() {
             })}
           </nav>
 
-          {/* Right: Desktop Light Utility Controls + Passcode Lock + Drawer */}
+          {/* Right: Desktop Light Utility Controls + Passcode Lock + Advanced Tools Drawer */}
           <div className="hidden items-center gap-1 md:flex">
             {authChecked && (
               <button
@@ -1628,12 +1839,12 @@ export function DailyDeskApp() {
               )}
             </button>
 
-            {/* Light Utility Drawer Trigger */}
+            {/* Advanced Tools Drawer Trigger */}
             <div className="relative" ref={utilityDrawerRef}>
               <button
                 type="button"
                 onClick={() => setUtilityDrawerOpen((v) => !v)}
-                aria-label="展开工具抽屉"
+                aria-label="展开进阶工具抽屉"
                 aria-expanded={utilityDrawerOpen}
                 className={`inline-flex h-11 items-center gap-1.5 rounded-[6px] px-3 text-[13px] font-medium transition ${
                   utilityDrawerOpen || isUtilityTab
@@ -1642,16 +1853,73 @@ export function DailyDeskApp() {
                 }`}
               >
                 <LayoutGrid className="h-4 w-4" />
-                <span className="hidden lg:inline">工具</span>
+                <span className="hidden lg:inline">进阶工具</span>
               </button>
 
               {utilityDrawerOpen && (
                 <div
                   role="menu"
-                  className="absolute top-[calc(100%+8px)] right-0 z-50 w-64 rounded-[10px] border border-rule bg-surface p-2 shadow-xl"
+                  className="absolute top-[calc(100%+8px)] right-0 z-50 w-68 rounded-[10px] border border-rule bg-surface p-2 shadow-xl"
                 >
                   <div className="px-2.5 py-1.5 text-[11px] font-medium tracking-wider text-muted uppercase">
-                    资料与工具
+                    进阶投研工具
+                  </div>
+                  <div className="mt-1 space-y-0.5">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => openLab("technical")}
+                      className={`flex w-full items-center justify-between rounded-[6px] px-2.5 py-2.5 text-left text-[14px] transition ${
+                        activeTab === "lab" && labSubTab === "technical"
+                          ? "bg-brand-wash font-medium text-brand"
+                          : "text-ink hover:bg-inset"
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2.5">
+                        <TrendingUp className="h-4 w-4 text-muted" />
+                        盘面与订单流
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() =>
+                        openIndustriesHub({
+                          sub: "company",
+                          ticker: selectedTicker ?? "NVDA",
+                          earningsView: "valuation",
+                        })
+                      }
+                      className="flex w-full items-center justify-between rounded-[6px] px-2.5 py-2.5 text-left text-[14px] text-ink transition hover:bg-inset"
+                    >
+                      <span className="inline-flex items-center gap-2.5">
+                        <Scale className="h-4 w-4 text-muted" />
+                        跨市场反向估值
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => openLab("allocation", "household")}
+                      className={`flex w-full items-center justify-between rounded-[6px] px-2.5 py-2.5 text-left text-[14px] transition ${
+                        activeTab === "lab" && labSubTab === "allocation"
+                          ? "bg-brand-wash font-medium text-brand"
+                          : "text-ink hover:bg-inset"
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2.5">
+                        <FileSpreadsheet className="h-4 w-4 text-muted" />
+                        家庭配置与世界账本
+                      </span>
+                    </button>
+                  </div>
+
+                  <div className="my-2 border-t border-rule" />
+
+                  <div className="px-2.5 py-1 text-[11px] font-medium tracking-wider text-muted uppercase">
+                    资料与个人
                   </div>
                   <div className="mt-1 space-y-0.5">
                     <button
@@ -1751,23 +2019,23 @@ export function DailyDeskApp() {
             </button>
           </div>
 
-          {/* Mobile Right Controls */}
+          {/* Mobile Right Controls (Unified Naming with Desktop) */}
           <div className="flex items-center gap-1 md:hidden">
             <button
               onClick={() =>
-                navigateTo(activeTab === "primer" ? "briefing" : "primer")
+                navigateTo(activeTab === "industries" ? "briefing" : "industries")
               }
-              className="inline-flex h-11 items-center rounded-[6px] px-2.5 text-[14px] font-medium text-brand"
+              className="inline-flex h-11 items-center rounded-[6px] px-2 text-[13.5px] font-medium text-brand"
             >
-              {activeTab === "primer" ? "今日" : "体系课"}
+              {activeTab === "industries" ? "今日推演" : "行业与公司"}
             </button>
             <button
               onClick={() =>
-                navigateTo(activeTab === "lab" ? "track-record" : "lab")
+                navigateTo(activeTab === "primer" ? "track-record" : "primer")
               }
-              className="inline-flex h-11 items-center rounded-[6px] px-2.5 text-[14px] font-medium text-muted"
+              className="inline-flex h-11 items-center rounded-[6px] px-2 text-[13.5px] font-medium text-muted"
             >
-              {activeTab === "lab" ? "答案册" : "实验室"}
+              {activeTab === "primer" ? "回访验证" : "世界规律"}
             </button>
             <button
               onClick={() => setMobileMenuOpen((v) => !v)}
@@ -1789,6 +2057,7 @@ export function DailyDeskApp() {
 
         {/* Reading Progress Hairline */}
         {(activeTab === "briefing" ||
+          activeTab === "industries" ||
           activeTab === "primer" ||
           activeTab === "track-record") && (
           <div className="h-[2px] w-full bg-transparent">
@@ -1805,15 +2074,16 @@ export function DailyDeskApp() {
             <div className="flex flex-col divide-y divide-rule">
               {(
                 [
-                  ["briefing", "今日 · 宏观晨报与经济脉搏"],
-                  ["primer", "体系课 · 经济学课程与前导章"],
-                  ["lab", "实验室 · 财报、盘面与家庭配置"],
+                  ["briefing", "今日推演 · U 型溯源与回推主课"],
+                  ["industries", "行业与公司 · 赚钱画布、长文与财报"],
+                  ["primer", "世界规律 · 底层常识课与体系教材"],
                   [
                     "track-record",
                     pendingWatchCount > 0
-                      ? `答案册 · ${pendingWatchCount} 题待揭晓`
-                      : "答案册 · 预测核验与错题本",
+                      ? `回访验证 · ${pendingWatchCount} 题待揭晓`
+                      : "回访验证 · 现实检验与错题本",
                   ],
+                  ["technical", "进阶工具 · 盘面与订单流"],
                   ["news", "财经新闻资料库"],
                   ["tools", "复盘笔记与清单"],
                   [
@@ -1838,6 +2108,13 @@ export function DailyDeskApp() {
                   )}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={() => openLab("allocation", "household")}
+                className="flex min-h-[44px] items-center justify-between text-left text-[15px] font-medium text-ink"
+              >
+                <span>进阶工具 · 家庭配置与世界账本</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -1880,50 +2157,73 @@ export function DailyDeskApp() {
       </header>
 
       {/* Main Editorial Content Shell */}
-      <main className="mx-auto w-full max-w-[1280px] px-5 pt-7 pb-24 sm:px-8 lg:pt-12">
-        {/* Pillar 1: Today (Macro Pulse Strip + Quick Desk Ribbon + Full Dual-AI Briefing) */}
-        {activeTab === "briefing" && (
-          <div className="space-y-8">
-            {latestBriefing && (
-              <section aria-label="今日日课" className="rounded-[10px] border border-rule bg-surface p-5 sm:p-6">
-                <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-rule pb-3">
-                  <h2 className="font-editorial text-[22px] font-semibold text-ink">今日日课</h2>
-                  <p className="text-[12px] text-muted">读报、迁移、核验、复盘，约 15–25 分钟</p>
-                </div>
-                <div className="flex flex-col gap-4 py-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0">
-                    <p className="line-clamp-2 font-semibold text-ink">{focus?.detail ?? "今日功课已全部完成"}</p>
-                  </div>
-                  {focus && (
-                    <button
-                      type="button"
-                      onClick={() => handleJumpToTarget(focus.target)}
-                      className="inline-flex min-h-10 shrink-0 items-center gap-2 self-start rounded-[6px] bg-brand px-4 text-[13px] font-medium text-on-brand hover:bg-brand-hover sm:self-center"
-                    >
-                      {focus.label}
-                      <ArrowRight className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-rule pt-3 text-[13px]">
-                  <button type="button" onClick={() => openLab("earnings", undefined, "daily_lesson")} className="inline-flex items-center gap-1.5 text-muted hover:text-brand">
-                    <FileSpreadsheet className="h-3.5 w-3.5" />
-                    最新财报课
-                  </button>
-                  <button type="button" onClick={() => navigateTo("track-record")} className="inline-flex items-center gap-1.5 text-muted hover:text-brand">
-                    <ClipboardCheck className="h-3.5 w-3.5" />
-                    答案册{pendingWatchCount > 0 && `（${pendingWatchCount} 题待揭晓）`}
-                  </button>
-                  <button type="button" onClick={() => handleJumpToTarget({ tab: "briefing", briefingId: latestBriefing.id, anchorId: "daily-reflection" })} className="text-muted hover:text-brand">
-                    本期复盘
-                  </button>
-                </div>
-              </section>
-            )}
+      <main className="mx-auto w-full max-w-[1280px] px-5 pt-7 pb-24 sm:px-8 lg:pt-10">
+        {/* Global Return Breadcrumb Bar when drilling down from U-Loop / Industry */}
+        {returnBreadcrumb && (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-brand/35 bg-brand-wash/60 px-4 py-2.5 text-[13px]">
+            <button
+              type="button"
+              onClick={handleReturnFromBreadcrumb}
+              className="inline-flex min-h-8 items-center gap-1.5 font-semibold text-brand hover:underline underline-offset-4"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              {returnBreadcrumb.label}
+            </button>
+            <div className="flex items-center gap-3 text-[12px] text-muted">
+              <span>原地深钻模式 · 点左侧随时一键回主线</span>
+              <button
+                type="button"
+                onClick={() => setReturnBreadcrumb(null)}
+                aria-label="关闭返回条"
+                className="rounded p-1 text-muted hover:bg-inset hover:text-ink"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
 
-            <MacroPulseStrip
-              onOpenWorldLedger={() => openLab("allocation", "world_ledger")}
-            />
+        {/* Pillar 1: Today's U-Loop Briefing (Lean Hero, Zero Clutter) */}
+        {activeTab === "briefing" && (
+          <div className="space-y-6">
+            {latestBriefing && focus && (
+              <div className="mx-auto flex max-w-[832px] flex-wrap items-center justify-between gap-3 rounded-[8px] border border-rule bg-surface px-4 py-2.5 text-[13px]">
+                <div className="flex min-w-0 items-center gap-2 text-muted">
+                  <span className="shrink-0 rounded-[4px] bg-brand-wash px-1.5 py-0.5 text-[11px] font-semibold text-brand">
+                    今日任务
+                  </span>
+                  <span className="truncate text-ink">{focus.detail}</span>
+                </div>
+                <div className="flex shrink-0 items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => handleJumpToTarget(focus.target)}
+                    className="inline-flex items-center gap-1 font-semibold text-brand hover:underline underline-offset-4"
+                  >
+                    {focus.label}
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openIndustriesHub({
+                        sub: "company",
+                        earningsView: "daily_lesson",
+                        returnTo: {
+                          label: "返回今日推演",
+                          tab: "briefing",
+                          briefingId: latestBriefing.id,
+                        },
+                      })
+                    }
+                    className="hidden items-center gap-1 text-muted hover:text-brand sm:inline-flex"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5" />
+                    每日财报课
+                  </button>
+                </div>
+              </div>
+            )}
 
             <BriefingSection
               briefings={briefings}
@@ -1940,29 +2240,181 @@ export function DailyDeskApp() {
           </div>
         )}
 
-        {/* Pillar 2: Standalone Economics Curriculum Spine + Companion Primer */}
-        {activeTab === "primer" && (
-          <CurriculumSection
-            briefings={briefings}
-            selectedBriefingId={selectedBriefingId}
-            onSelectBriefingId={handleSelectBriefing}
-            highlightAnchorId={pendingAnchorId || highlightAnchorId}
-            masteredLessonIds={masteredLessonIds}
-            onToggleMastered={handleToggleMastered}
-            onJumpToTarget={handleJumpToTarget}
-          />
+        {/* Pillar 2: Unified Industries & Companies Hub */}
+        {(activeTab === "industries" || activeTab === "earnings") && (
+          <div className="space-y-7">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rule pb-4">
+              <div className="inline-flex rounded-[8px] border border-control bg-surface p-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    openIndustriesHub({
+                      sub: "atlas",
+                      industryId: selectedIndustryId,
+                      returnTo: returnBreadcrumb,
+                    })
+                  }
+                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-[6px] px-4 text-[13.5px] font-semibold transition ${
+                    industriesSubTab === "atlas"
+                      ? "bg-brand text-on-brand"
+                      : "text-muted hover:text-ink"
+                  }`}
+                >
+                  8 大行业画布与深度长文
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    openIndustriesHub({
+                      sub: "company",
+                      ticker: selectedTicker,
+                      industryId: selectedIndustryId,
+                      returnTo: returnBreadcrumb,
+                    })
+                  }
+                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-[6px] px-4 text-[13.5px] font-semibold transition ${
+                    industriesSubTab === "company"
+                      ? "bg-brand text-on-brand"
+                      : "text-muted hover:text-ink"
+                  }`}
+                >
+                  公司财报拆解（16 家 SEC + 跨市场）
+                </button>
+              </div>
+              {selectedTicker && industriesSubTab === "company" && (
+                <div className="text-[12.5px] text-muted">
+                  当前聚焦公司：
+                  <span className="font-numeric ml-1 font-semibold text-brand">
+                    {selectedTicker}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {industriesSubTab === "atlas" ? (
+              <IndustryAtlasSection
+                initialIndustryId={selectedIndustryId}
+                initialArticleId={selectedArticleId}
+                termMastery={termMastery}
+                onToggleTermMastery={toggleTermMastery}
+                onOpenMacroChapter={(chapterKey) =>
+                  handleJumpToTarget({
+                    tab: "primer",
+                    anchorId: `chapter:${chapterKey}`,
+                    returnTo: {
+                      label: "返回行业画布",
+                      tab: "industries",
+                      industryId: selectedIndustryId ?? undefined,
+                    },
+                  })
+                }
+                onOpenEarningsLab={(ticker, industryId) =>
+                  handleJumpToTarget({
+                    tab: "industries",
+                    sub: "company",
+                    ticker,
+                    industryId: industryId ?? selectedIndustryId ?? undefined,
+                    returnTo: {
+                      label: "返回行业画布",
+                      tab: "industries",
+                      industryId: industryId ?? selectedIndustryId ?? undefined,
+                    },
+                  })
+                }
+                onOpenBriefing={(briefingId) =>
+                  handleJumpToTarget({
+                    tab: "briefing",
+                    briefingId,
+                    returnTo: {
+                      label: "返回行业画布",
+                      tab: "industries",
+                      industryId: selectedIndustryId ?? undefined,
+                    },
+                  })
+                }
+              />
+            ) : (
+              <div
+                id={earningsSourceAnchor || undefined}
+                className="mx-auto max-w-[1120px] scroll-mt-24"
+              >
+                <EarningsSection
+                  key={`${earningsSourceAnchor}:${selectedTicker ?? ""}`}
+                  reports={
+                    earningsSourceReport
+                      ? [
+                          earningsSourceReport,
+                          ...earningsReports.filter(
+                            (report) => report.id !== earningsSourceReport.id
+                          ),
+                        ]
+                      : earningsReports
+                  }
+                  loading={earningsLoading}
+                  onRefresh={() => void fetchEarnings(false)}
+                  initialViewMode={earningsViewMode}
+                  initialTicker={selectedTicker}
+                  onOpenIndustry={(industryId) =>
+                    openIndustriesHub({
+                      sub: "atlas",
+                      industryId,
+                      returnTo: selectedTicker
+                        ? {
+                            label: `返回 ${selectedTicker} 公司财报`,
+                            tab: "industries",
+                            sub: "company",
+                            ticker: selectedTicker,
+                          }
+                        : undefined,
+                    })
+                  }
+                />
+              </div>
+            )}
+          </div>
         )}
 
-        {/* Pillar 3: Unified Practical Lab (Earnings+Valuation / Technical+Orderflow / Household Allocation+World Ledger) */}
-        {(activeTab === "lab" ||
-          activeTab === "earnings" ||
-          activeTab === "technical") && (
+        {/* Pillar 3: World Rules (Curriculum Spine + Companion Primer + Macro Slow-Variable Pulse) */}
+        {activeTab === "primer" && (
+          <div className="space-y-10">
+            <CurriculumSection
+              briefings={briefings}
+              selectedBriefingId={selectedBriefingId}
+              onSelectBriefingId={handleSelectBriefing}
+              highlightAnchorId={pendingAnchorId || highlightAnchorId}
+              masteredLessonIds={masteredLessonIds}
+              onToggleMastered={handleToggleMastered}
+              onJumpToTarget={handleJumpToTarget}
+            />
+            <div className="mx-auto max-w-[1040px] border-t border-rule pt-8">
+              <div className="mb-3 text-[12px] font-semibold tracking-wider text-muted uppercase">
+                世界底层慢变量实时脉搏
+              </div>
+              <MacroPulseStrip
+                onOpenWorldLedger={() => openLab("allocation", "world_ledger")}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Advanced Tools Hub (Technical+Orderflow / Household Allocation+World Ledger) */}
+        {(activeTab === "lab" || activeTab === "technical") && (
           <div className="space-y-8">
             <div className="border-b border-rule pb-5">
-              <div className="text-[12px] font-medium tracking-wider text-muted uppercase">
-                实操实验室
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-[12px] font-medium tracking-wider text-muted uppercase">
+                  进阶投研工具
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigateTo("briefing")}
+                  className="inline-flex items-center gap-1 text-[12.5px] font-medium text-muted hover:text-brand"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  返回今日推演
+                </button>
               </div>
-              <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {labSubTabs.map((sub) => {
                   const active = labSubTab === sub.id;
                   return (
@@ -1996,20 +2448,6 @@ export function DailyDeskApp() {
                 })}
               </div>
             </div>
-
-            {labSubTab === "earnings" && (
-              <div id={earningsSourceAnchor || undefined} className="mx-auto max-w-[1120px] scroll-mt-24">
-                <EarningsSection
-                  key={earningsSourceAnchor}
-                  reports={earningsSourceReport
-                    ? [earningsSourceReport, ...earningsReports.filter((report) => report.id !== earningsSourceReport.id)]
-                    : earningsReports}
-                  loading={earningsLoading}
-                  onRefresh={() => void fetchEarnings(false)}
-                  initialViewMode={earningsViewMode}
-                />
-              </div>
-            )}
 
             {labSubTab === "technical" && (
               <div id="technical-spotlight" className="mx-auto max-w-[1160px] scroll-mt-24">

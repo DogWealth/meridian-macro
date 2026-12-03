@@ -6,6 +6,7 @@ import type {
   BriefingBottomLine,
   BriefingIndustryDeepNote,
   BriefingIndustryRipple,
+  BriefingULoop,
   DailyBriefing,
   IndustryId,
   PrimerChapter,
@@ -299,6 +300,105 @@ export function validateBriefingPayload(
     primerChapter = rawPrimerChapter as unknown as PrimerChapter;
   }
 
+  let uLoop: BriefingULoop | undefined;
+  if (obj.uLoop && typeof obj.uLoop === "object") {
+    const rawU = obj.uLoop as Record<string, unknown>;
+    const asRec = (v: unknown): Record<string, unknown> | null =>
+      v && typeof v === "object" ? (v as Record<string, unknown>) : null;
+    const asStr = (v: unknown): string =>
+      typeof v === "string" ? v.trim() : "";
+
+    const s1 = asRec(rawU.step1Move);
+    const s2 = asRec(rawU.step2CompanyIndustry);
+    const s3 = asRec(rawU.step3WorldCause);
+    const s4 = asRec(rawU.step4NextCause);
+    const s5 = asRec(rawU.step5ForwardImpact);
+    const s6 = asRec(rawU.step6CheckChain);
+
+    if (s1 && s2 && s3 && s4 && s5 && s6) {
+      const step1Summary = asStr(s1.summary);
+      const step2Summary = asStr(s2.summary);
+      const step3Summary = asStr(s3.summary);
+      const step4Summary = asStr(s4.summary);
+      const step5Industry = asStr(s5.industry);
+      const step5Company = asStr(s5.company);
+      const step5Market = asStr(s5.market);
+      const step6Summary = asStr(s6.summary);
+
+      if (step1Summary && step2Summary && step3Summary && step4Summary) {
+        const rawIndustryId = asStr(s2.industryId);
+        const validIndustryId = INDUSTRY_IDS.includes(rawIndustryId as IndustryId)
+          ? (rawIndustryId as IndustryId)
+          : undefined;
+
+        uLoop = {
+          step1Move: {
+            summary: step1Summary,
+            anchors: Array.isArray(s1.anchors)
+              ? s1.anchors
+                  .map((a) => {
+                    const rec = asRec(a);
+                    if (!rec) return null;
+                    const label = asStr(rec.label);
+                    const value = asStr(rec.value);
+                    if (!label || !value) return null;
+                    return {
+                      label,
+                      value,
+                      note: asStr(rec.note) || undefined,
+                      evidenceId: asStr(rec.evidenceId) || undefined,
+                    };
+                  })
+                  .filter((x): x is NonNullable<typeof x> => x !== null)
+                  .slice(0, 4)
+              : [],
+          },
+          step2CompanyIndustry: {
+            summary: step2Summary,
+            industryId: validIndustryId,
+            industryLabel: asStr(s2.industryLabel) || undefined,
+            companies: Array.isArray(s2.companies)
+              ? s2.companies
+                  .map((c) => {
+                    const rec = asRec(c);
+                    if (!rec) return null;
+                    const ticker = asStr(rec.ticker).toUpperCase();
+                    const name = asStr(rec.name);
+                    const whyItMoves = asStr(rec.whyItMoves);
+                    if (!ticker || !name) return null;
+                    return { ticker, name, whyItMoves };
+                  })
+                  .filter((x): x is NonNullable<typeof x> => x !== null)
+                  .slice(0, 4)
+              : [],
+          },
+          step3WorldCause: {
+            summary: step3Summary,
+            mechanismLabel: asStr(s3.mechanismLabel) || "世界底层传导规律",
+            chapterKey: asStr(s3.chapterKey) || undefined,
+          },
+          step4NextCause: {
+            horizon: asStr(s4.horizon) || "未来 1–6 个月",
+            summary: step4Summary,
+            geminiPath: asStr(s4.geminiPath) || undefined,
+            gptPath: asStr(s4.gptPath) || undefined,
+          },
+          step5ForwardImpact: {
+            industry: step5Industry,
+            company: step5Company,
+            market: step5Market,
+          },
+          step6CheckChain: {
+            summary: step6Summary || "等待后续数据与季报揭晓结果。",
+            watchIds: Array.isArray(s6.watchIds)
+              ? s6.watchIds.map((w) => asStr(w)).filter(Boolean)
+              : undefined,
+          },
+        };
+      }
+    }
+  }
+
   let bottomLine: BriefingBottomLine | undefined;
   if (obj.bottomLine && typeof obj.bottomLine === "object") {
     const rawBl = obj.bottomLine as Record<string, unknown>;
@@ -455,6 +555,7 @@ export function validateBriefingPayload(
       obj.editorialOpenQuestion.trim()
         ? obj.editorialOpenQuestion.trim()
         : undefined,
+    uLoop,
     bottomLine,
     primerChapter,
     economicsPrimer: Array.isArray(obj.economicsPrimer)

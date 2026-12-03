@@ -18,6 +18,7 @@ import {
 import type {
   BriefingEvidence,
   BriefingIndustryRipple,
+  CrossNavigationTarget,
   DailyBriefing,
   DivergenceVerdict,
   DrillUserAttempt,
@@ -31,7 +32,13 @@ import type {
 } from "@/lib/types";
 import { formatRelativeTime } from "@/lib/format";
 import { RichEditorialText } from "./RichEditorialText";
-import type { CrossNavigationTarget } from "./PrimerSection";
+import {
+  TermPopover,
+  useMergedEditorialTerms,
+  useTermMastery,
+  useTermPopover,
+} from "./TermPopover";
+import { BriefingULoopTrack } from "./BriefingULoopTrack";
 
 const LazyFormulaMath = dynamic(
   () => import("./FormulaMath").then((m) => m.FormulaMath),
@@ -61,7 +68,7 @@ function IndustryRippleLink({ industryId, code, name, triggerLabel, onJumpToTarg
   return (
     <button
       type="button"
-      onClick={() => onJumpToTarget({ tab: "primer", anchorId: `industry:${industryId}` })}
+      onClick={() => onJumpToTarget({ tab: "industries", industryId })}
       className={`inline-flex min-h-9 max-w-full flex-wrap items-center gap-x-1.5 rounded-full px-3 py-1 text-left text-[13px] font-medium hover:underline underline-offset-4 ${
         triggerLabel ? "bg-brand-wash text-brand" : "bg-inset text-ink hover:text-brand"
       }`}
@@ -109,7 +116,13 @@ const LazyBriefingIndustryContext = dynamic(
                   </div>
                   <button
                     type="button"
-                    onClick={() => onJumpToTarget({ tab: "primer", anchorId: `industry-article:${article.id}` })}
+                    onClick={() =>
+                      onJumpToTarget({
+                        tab: "industries",
+                        industryId: article.industryId,
+                        articleId: article.id,
+                      })
+                    }
                     className="inline-flex min-h-9 shrink-0 items-center gap-1.5 text-[13px] font-semibold text-brand hover:underline underline-offset-4"
                   >
                     精读全文 <ArrowRight aria-hidden="true" className="h-4 w-4" />
@@ -431,6 +444,7 @@ export function BriefingSection({
   const [tocOpenMobile, setTocOpenMobile] = useState(false);
 
   // Progressive disclosure states (secondary content only)
+  const [deepDiveExpanded, setDeepDiveExpanded] = useState(false);
   const [showRawEvidence, setShowRawEvidence] = useState(false);
   const [showFlashesExpanded, setShowFlashesExpanded] = useState(false);
   const [activePathIdx, setActivePathIdx] = useState(0);
@@ -441,6 +455,14 @@ export function BriefingSection({
   const [showConceptDetail, setShowConceptDetail] = useState(false);
   const [showDrillEditor, setShowDrillEditor] = useState(false);
   const [showDrillHint, setShowDrillHint] = useState(false);
+  const { termMastery, toggleTermMastery } = useTermMastery();
+  const {
+    term: activeTerm,
+    setTerm: setActiveTerm,
+    cardRef: termCardRef,
+    openTerm,
+    closeTerm,
+  } = useTermPopover();
 
   const [dismissedArchiveNoticeId, setDismissedArchiveNoticeId] = useState<
     string | null
@@ -487,6 +509,8 @@ export function BriefingSection({
   const handleSelectEdition = (id: string) => {
     setInternalSelectedId(id);
     onSelectBriefingId?.(id);
+    setDeepDiveExpanded(false);
+    setActiveTerm(null);
     setShowRawEvidence(false);
     setShowFlashesExpanded(false);
     setActivePathIdx(0);
@@ -497,6 +521,15 @@ export function BriefingSection({
     setShowDrillHint(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
+
+  useEffect(() => {
+    if (!highlightAnchorId) return;
+    if (highlightAnchorId !== "hero" && highlightAnchorId !== "u-loop") {
+      setDeepDiveExpanded(true);
+    }
+  }, [highlightAnchorId]);
+
+  const mergedTerms = useMergedEditorialTerms(activeBriefing?.primerChapter?.terms);
 
   const evidenceMap = useMemo(() => {
     const map = new Map<string, DailyBriefing["evidence"][number]>();
@@ -519,6 +552,7 @@ export function BriefingSection({
     if (!activeBriefing) return [];
     const items: Array<{ id: string; label: string }> = [
       { id: "hero", label: "本期导读" },
+      { id: "u-loop", label: "U 型主课" },
       { id: "facts", label: "核验事实" },
     ];
     if (activeBriefing.transmissionChain.length > 0) {
@@ -737,7 +771,15 @@ export function BriefingSection({
             {fact.evidenceIds.map(renderEvidenceChip)}
           </span>
         </div>
-        <p className="mt-1.5">{fact.text}</p>
+        <p className="mt-1.5">
+          <RichEditorialText
+            text={fact.text}
+            evidenceMap={evidenceMap}
+            terms={mergedTerms}
+            activeTermId={activeTerm?.id}
+            onSelectTerm={openTerm}
+          />
+        </p>
       </li>
     );
   };
@@ -965,6 +1007,9 @@ export function BriefingSection({
               <RichEditorialText
                 text={activeBriefing.subtitle}
                 evidenceMap={evidenceMap}
+                terms={mergedTerms}
+                activeTermId={activeTerm?.id}
+                onSelectTerm={openTerm}
               />
             </p>
           )}
@@ -1028,7 +1073,20 @@ export function BriefingSection({
             </div>
           )}
 
-          {bottomLine && (
+          {/* Primary Reading Track: 6-Step U-Loop */}
+          <BriefingULoopTrack
+            briefing={activeBriefing}
+            evidenceMap={evidenceMap}
+            terms={mergedTerms}
+            activeTermId={activeTerm?.id}
+            onSelectTerm={openTerm}
+            matchingArticles={matchingArticles}
+            deepDiveExpanded={deepDiveExpanded}
+            onToggleDeepDive={() => setDeepDiveExpanded((v) => !v)}
+            onJumpToTarget={onJumpToTarget}
+          />
+
+          {deepDiveExpanded && bottomLine && (
             <section
               key={activeBriefing.id}
               aria-labelledby="bottom-line-heading"
@@ -1089,9 +1147,9 @@ export function BriefingSection({
             </section>
           )}
 
-          {!bottomLine && editorialOpenQuestion}
+          {deepDiveExpanded && !bottomLine && editorialOpenQuestion}
 
-          {chapter ? (
+          {deepDiveExpanded && (chapter ? (
             <div className="mt-6 rounded-[10px] border border-rule border-l-4 border-l-brand bg-surface p-5 sm:p-6">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0 flex-1">
@@ -1188,26 +1246,40 @@ export function BriefingSection({
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </div>
-          )}
+          ))}
 
-          {bottomLine && editorialOpenQuestion}
+          {deepDiveExpanded && bottomLine && editorialOpenQuestion}
 
           {/* Quick Jump & Assets Strip */}
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3 text-[13px] text-muted">
             <div className="flex flex-wrap items-center gap-4">
-              <a
-                href={hasTransmission ? "#transmission" : "#debate"}
+              <button
+                type="button"
+                onClick={() => {
+                  setDeepDiveExpanded(true);
+                  window.requestAnimationFrame(() => {
+                    document
+                      .getElementById(hasTransmission ? "transmission" : "debate")
+                      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  });
+                }}
                 className="inline-flex items-center gap-1 font-medium text-brand hover:underline underline-offset-4"
               >
                 <span>直达传导与交锋</span>
                 <ArrowDown className="h-3.5 w-3.5" />
-              </a>
+              </button>
               <button
                 type="button"
                 onClick={() =>
                   onJumpToTarget({
                     tab: "technical",
                     briefingId: activeBriefing.id,
+                    returnTo: {
+                      label: `返回今日推演（${activeBriefing.editionDate}）`,
+                      tab: "briefing",
+                      briefingId: activeBriefing.id,
+                      anchorId: "u-loop",
+                    },
                   })
                 }
                 className="inline-flex items-center gap-1 hover:text-brand hover:underline underline-offset-4"
@@ -1244,7 +1316,12 @@ export function BriefingSection({
                   <a
                     key={item.id}
                     href={`#${item.id}`}
-                    onClick={() => setTocOpenMobile(false)}
+                    onClick={() => {
+                      if (item.id !== "hero" && item.id !== "u-loop") {
+                        setDeepDiveExpanded(true);
+                      }
+                      setTocOpenMobile(false);
+                    }}
                     className={`text-[14px] ${
                       activeSectionId === item.id
                         ? "font-medium text-brand underline underline-offset-4"
@@ -1259,6 +1336,8 @@ export function BriefingSection({
           </div>
         </section>
 
+        {deepDiveExpanded && (
+          <>
         {/* ==================== VERIFIED FACTS LEDGER (DEFAULT VISIBLE) ==================== */}
         <section
           id="facts"
@@ -2159,6 +2238,8 @@ export function BriefingSection({
             </label>
           </div>
         </section>
+          </>
+        )}
       </article>
 
       {/* Right Sticky Editorial TOC (>=1280px) */}
@@ -2178,6 +2259,17 @@ export function BriefingSection({
                   <a
                     key={item.id}
                     href={`#${item.id}`}
+                    onClick={(e) => {
+                      if (item.id !== "hero" && item.id !== "u-loop" && !deepDiveExpanded) {
+                        e.preventDefault();
+                        setDeepDiveExpanded(true);
+                        window.requestAnimationFrame(() => {
+                          document
+                            .getElementById(item.id)
+                            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                        });
+                      }
+                    }}
                     aria-current={active ? "location" : undefined}
                     className={`-ml-[1px] block border-l-2 py-1.5 pl-3 text-[13px] transition ${
                       active
@@ -2203,6 +2295,12 @@ export function BriefingSection({
                   onJumpToTarget({
                     tab: "primer",
                     briefingId: activeBriefing.id,
+                    returnTo: {
+                      label: `返回今日推演（${activeBriefing.editionDate}）`,
+                      tab: "briefing",
+                      briefingId: activeBriefing.id,
+                      anchorId: "u-loop",
+                    },
                   })
                 }
                 className="mt-2 block text-left text-[13px] font-medium leading-[1.45] text-brand hover:underline underline-offset-4"
@@ -2213,6 +2311,16 @@ export function BriefingSection({
           )}
         </div>
       </aside>
+
+      {activeTerm && (
+        <TermPopover
+          term={activeTerm}
+          cardRef={termCardRef}
+          mastered={Boolean(termMastery[activeTerm.term])}
+          onToggleMastered={() => toggleTermMastery(activeTerm.term)}
+          onClose={closeTerm}
+        />
+      )}
     </div>
   );
 }

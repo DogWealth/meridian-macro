@@ -67,7 +67,7 @@ export const INDUSTRY_ATLAS_TAIL: IndustryProfile[] = [
       { chapterKey: "reserves-credit-creation", chapterLabel: "M3.1 · 准备金与信用创造", whyConnected: "分期买大件和商家借钱备货，都离不开信用环境。即便银行间资金面宽松，商户授信和家庭消费贷也可能依然偏紧。" },
     ],
     relatedCompanies: [
-      { ticker: "WMT", name: "沃尔玛", roleInChain: "全球大型商超与电商龙头，靠庞大客流、集中采购和供应链效率牢牢守住低价优势。" },
+      { ticker: "WMT", name: "沃尔玛", roleInChain: "全球大型商超与电商龙头，靠庞大客流、集中采购和供应链效率牢牢守住低价优势。", hasEarningsLab: true },
       { ticker: "COST", name: "开市客", roleInChain: "仓储会员店标杆，最适合观察会员续费率、精选 SKU 下的极速库存周转与采购效率。", hasEarningsLab: true },
       { ticker: "AAPL", name: "苹果", roleInChain: "高端消费电子品牌，用来对照强产品差异化、直营与经销平衡，以及换机周期拉长时的韧性。", hasEarningsLab: true },
       { ticker: "AMZN", name: "亚马逊", roleInChain: "自营零售与第三方电商平台并举，串联起品牌、中小商家与消费者，同时靠仓配与平台服务收租。", hasEarningsLab: true },
@@ -241,7 +241,7 @@ export const INDUSTRY_ATLAS_TAIL: IndustryProfile[] = [
     ],
     relatedCompanies: [
       { ticker: "LLY", name: "礼来", roleInChain: "全球创新药研发与商业化龙头，用来观察重磅在研管线、产能爬坡、支付准入与专利生命周期。", hasEarningsLab: true },
-      { ticker: "NEE", name: "NextEra Energy", roleInChain: "横跨佛罗里达受监管电网与新能源开发两块业务，正好对照受监管资产与市场化能源不同的回报和现金流逻辑。" },
+      { ticker: "NEE", name: "NextEra Energy", roleInChain: "横跨佛罗里达受监管电网与新能源开发两块业务，正好对照受监管资产与市场化能源不同的回报和现金流逻辑。", hasEarningsLab: true },
       { ticker: "600900.SS", name: "长江电力", roleInChain: "国内大型水电运营标杆，重点看流域来水、上网电价、低息融资与高分红，收入节奏随水文与电力交易波动。" },
     ],
     selfCheckQuestion: {

@@ -79,6 +79,7 @@ export interface QuickNote {
 
 export type NavTab =
   | "briefing"
+  | "industries"
   | "primer"
   | "lab"
   | "track-record"
@@ -88,6 +89,36 @@ export type NavTab =
   | "inbox"
   | "tools"
   | "settings";
+
+export type EarningsViewMode =
+  | "walkthrough"
+  | "filing_library"
+  | "daily_lesson"
+  | "valuation";
+
+export interface NavigationReturnContext {
+  label: string;
+  tab: NavTab;
+  briefingId?: string;
+  anchorId?: string;
+  industryId?: IndustryId;
+  articleId?: string;
+  ticker?: string;
+  sub?: string;
+}
+
+export interface CrossNavigationTarget {
+  tab: NavTab;
+  briefingId?: string;
+  anchorId?: string;
+  industryId?: IndustryId;
+  articleId?: string;
+  ticker?: string;
+  earningsView?: EarningsViewMode;
+  earningsReportId?: string;
+  sub?: string;
+  returnTo?: NavigationReturnContext;
+}
 
 // --- Dual-AI Finance Briefing Types ---
 
@@ -580,7 +611,9 @@ export type BusinessModelCategory =
   | "银行与金融"
   | "互联网平台"
   | "高端制造"
-  | "医药与生物";
+  | "医药与生物"
+  | "能源与电力"
+  | "资源与基建";
 
 export interface EarningsQuarterMetric {
   periodLabel: string; // e.g. "FY26 Q3" or "2026-09-30"
@@ -787,6 +820,52 @@ export interface BriefingIndustryDeepNote {
   evidenceIds?: string[];
 }
 
+export interface BriefingULoopAnchor {
+  label: string;
+  value: string;
+  note?: string;
+  evidenceId?: string;
+}
+
+export interface BriefingULoopCompany {
+  ticker: string;
+  name: string;
+  whyItMoves: string;
+}
+
+export interface BriefingULoop {
+  step1Move: {
+    summary: string;
+    anchors: BriefingULoopAnchor[];
+  };
+  step2CompanyIndustry: {
+    summary: string;
+    industryId?: IndustryId;
+    industryLabel?: string;
+    companies: BriefingULoopCompany[];
+  };
+  step3WorldCause: {
+    summary: string;
+    mechanismLabel: string;
+    chapterKey?: string;
+  };
+  step4NextCause: {
+    horizon: string;
+    summary: string;
+    geminiPath?: string;
+    gptPath?: string;
+  };
+  step5ForwardImpact: {
+    industry: string;
+    company: string;
+    market: string;
+  };
+  step6CheckChain: {
+    summary: string;
+    watchIds?: string[];
+  };
+}
+
 export interface DailyBriefing {
   schemaVersion: 1;
   id: string;
@@ -797,6 +876,7 @@ export interface DailyBriefing {
   status: BriefingStatus;
   headline: string;
   subtitle: string;
+  uLoop?: BriefingULoop;
   bottomLine?: BriefingBottomLine;
   topic: NewsCategory;
   regions: RegionTag[];

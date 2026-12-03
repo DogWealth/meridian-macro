@@ -5,9 +5,10 @@ import { ArrowLeft, ArrowRight, Check, ChevronDown, Link2 } from "lucide-react";
 import { INDUSTRY_ATLAS, type IndustryProfile } from "@/lib/industry-atlas-data";
 import type { IndustryEvolutionDataset } from "@/lib/industry-atlas-store";
 import { getInterlocksForIndustry, INDUSTRY_LABELS } from "@/lib/industry-interlocks";
+import { lookupCompanyDirectory } from "@/lib/company-directory";
 import type { BriefingEvidence, IndustryFeatureArticle, IndustryId } from "@/lib/types";
 import { FormulaMath } from "./FormulaMath";
-import { TermPopover, useMergedEditorialTerms, useTermPopover } from "./PrimerSection";
+import { TermPopover, useMergedEditorialTerms, useTermPopover } from "./TermPopover";
 import { RichEditorialText } from "./RichEditorialText";
 
 export interface IndustryAtlasSectionProps {
@@ -16,7 +17,7 @@ export interface IndustryAtlasSectionProps {
   termMastery: Record<string, boolean>;
   onToggleTermMastery: (term: string) => void;
   onOpenMacroChapter: (chapterKey: string) => void;
-  onOpenEarningsLab: () => void;
+  onOpenEarningsLab: (ticker?: string, industryId?: IndustryId) => void;
   onOpenBriefing?: (briefingId: string) => void;
 }
 
@@ -877,25 +878,32 @@ export function IndustryAtlasSection({
             <div>
               <h5 className="text-[13px] font-semibold text-muted">代表公司与财报课</h5>
               <ul className="mt-2 flex flex-wrap items-start gap-2">
-                {relatedCompanies.map((company) => (
-                  <li key={company.ticker} className="max-w-full rounded-[8px] border border-rule bg-inset/50 px-3 py-2 text-[13px] leading-relaxed">
-                    <span className="font-numeric font-semibold text-brand">{company.ticker}</span>
-                    <span className="mx-1.5 text-muted" aria-hidden="true">·</span>
-                    <span className="font-medium text-ink">{company.name}</span>
-                    <span className="mx-1.5 text-muted" aria-hidden="true">·</span>
-                    <span className="text-muted"><RichEditorialText text={company.roleInChain} {...termTextProps} /></span>
-                    {company.hasEarningsLab && (
+                {relatedCompanies.map((company) => {
+                  const dir = lookupCompanyDirectory(company.ticker);
+                  const actionLabel =
+                    dir?.capability === "sec_live"
+                      ? "去查 SEC 三表与赚钱拆解 →"
+                      : dir?.capability === "cross_market_benchmark"
+                        ? "去查官方年报与估值拆解 →"
+                        : "去看公司赚钱档案与官方披露 →";
+                  return (
+                    <li key={company.ticker} className="max-w-full rounded-[8px] border border-rule bg-inset/50 px-3 py-2 text-[13px] leading-relaxed">
+                      <span className="font-numeric font-semibold text-brand">{company.ticker}</span>
+                      <span className="mx-1.5 text-muted" aria-hidden="true">·</span>
+                      <span className="font-medium text-ink">{company.name}</span>
+                      <span className="mx-1.5 text-muted" aria-hidden="true">·</span>
+                      <span className="text-muted"><RichEditorialText text={company.roleInChain} {...termTextProps} /></span>
                       <button
                         type="button"
-                        onClick={onOpenEarningsLab}
-                        aria-label={`${company.ticker} ${company.name}，去财报课拆解`}
+                        onClick={() => onOpenEarningsLab(company.ticker, activeIndustry.id as IndustryId)}
+                        aria-label={`${company.ticker} ${company.name}，${actionLabel}`}
                         className="mt-1 block min-h-7 rounded-[4px] text-left font-medium text-brand hover:underline underline-offset-4"
                       >
-                        去财报课拆解 →
+                        {actionLabel}
                       </button>
-                    )}
-                  </li>
-                ))}
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           </div>

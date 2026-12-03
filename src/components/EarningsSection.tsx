@@ -17,12 +17,14 @@ import {
   Scale,
   ShieldAlert,
 } from "lucide-react";
-import type { DailyEarningsReport } from "@/lib/types";
+import type { DailyEarningsReport, EarningsViewMode, IndustryId } from "@/lib/types";
 import {
   SAMPLE_COMPANIES,
   formatMoneyCompact,
   type LiveSecCompanySnapshot,
 } from "@/lib/sec-edgar";
+import { findCrossMarketBenchmark } from "@/lib/cross-market-filings";
+import { lookupCompanyDirectory } from "@/lib/company-directory";
 import type { SecFullFilingSnapshot } from "@/lib/sec-filings";
 import { EarningsCharts } from "./EarningsCharts";
 import {
@@ -33,17 +35,15 @@ import {
 import { BeginnerFilingWalkthrough } from "./BeginnerFilingWalkthrough";
 import { ValuationLabPanel } from "./ValuationLabPanel";
 
-export type EarningsViewMode =
-  | "walkthrough"
-  | "filing_library"
-  | "daily_lesson"
-  | "valuation";
+export type { EarningsViewMode };
 
 export interface EarningsSectionProps {
   reports: DailyEarningsReport[];
   loading: boolean;
   onRefresh: () => void;
   initialViewMode?: EarningsViewMode;
+  initialTicker?: string | null;
+  onOpenIndustry?: (industryId: IndustryId) => void;
 }
 
 type LibrarySubView = "statements" | "trends";
@@ -69,16 +69,27 @@ export function EarningsSection({
   loading,
   onRefresh,
   initialViewMode,
+  initialTicker,
+  onOpenIndustry,
 }: EarningsSectionProps) {
-  const [viewMode, setViewMode] = useState<EarningsViewMode>(
-    initialViewMode ?? "walkthrough"
+  const normalizedInitialTicker = initialTicker?.trim().toUpperCase() || null;
+  const initialIsSec = Boolean(
+    normalizedInitialTicker &&
+      SAMPLE_COMPANIES.some((c) => c.ticker.toUpperCase() === normalizedInitialTicker)
+  );
+  const initialIsCrossMarket = Boolean(
+    normalizedInitialTicker && findCrossMarketBenchmark(normalizedInitialTicker)
   );
 
-  useEffect(() => {
-    if (initialViewMode) {
-      setViewMode(initialViewMode);
+  const [viewMode, setViewMode] = useState<EarningsViewMode>(() => {
+    if (initialViewMode) return initialViewMode;
+    if (normalizedInitialTicker) {
+      if (initialIsCrossMarket) return "valuation";
+      return "filing_library";
     }
-  }, [initialViewMode]);
+    return "filing_library";
+  });
+
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
   const [deepExpanded, setDeepExpanded] = useState<boolean>(true);
   const [quizChoice, setQuizChoice] = useState<number | null>(null);
@@ -89,9 +100,59 @@ export function EarningsSection({
   const [starterLoading, setStarterLoading] = useState<boolean>(false);
   const [starterError, setStarterError] = useState<string | null>(null);
 
-  // 12-Company Full Filing Library state
-  const [libraryTicker, setLibraryTicker] = useState<string>("NVDA");
-  const [valuationTicker, setValuationTicker] = useState<string>("NVDA");
+  // Full Filing Library state
+  const [libraryTicker, setLibraryTicker] = useState<string>(
+    initialIsSec && normalizedInitialTicker ? normalizedInitialTicker : "NVDA"
+  );
+  const [valuationTicker, setValuationTicker] = useState<string>(
+    (initialIsSec || initialIsCrossMarket) && normalizedInitialTicker
+      ? normalizedInitialTicker
+      : "NVDA"
+  );
+  const [profileOnlyTicker, setProfileOnlyTicker] = useState<string | null>(
+    normalizedInitialTicker && !initialIsSec && !initialIsCrossMarket
+      ? normalizedInitialTicker
+      : null
+  );
+
+  useEffect(() => {
+    if (!normalizedInitialTicker) {
+      if (initialViewMode) setViewMode(initialViewMode);
+      return;
+    }
+    const isSec = SAMPLE_COMPANIES.some(
+      (c) => c.ticker.toUpperCase() === normalizedInitialTicker
+    );
+    const isCross = Boolean(findCrossMarketBenchmark(normalizedInitialTicker));
+    if (initialViewMode === "daily_lesson") {
+      const matched = reports.find(
+        (r) => r.ticker.toUpperCase() === normalizedInitialTicker
+      );
+      if (matched) setSelectedReportId(matched.id);
+      setProfileOnlyTicker(null);
+      setViewMode("daily_lesson");
+      return;
+    }
+    if (isCross) {
+      setValuationTicker(normalizedInitialTicker);
+      setProfileOnlyTicker(null);
+      setViewMode("valuation");
+      return;
+    }
+    if (isSec) {
+      setLibraryTicker(normalizedInitialTicker);
+      setValuationTicker(normalizedInitialTicker);
+      setProfileOnlyTicker(null);
+      setVerifyContext(null);
+      setLibrarySection("income");
+      setViewMode(initialViewMode === "valuation" ? "valuation" : "filing_library");
+      return;
+    }
+    // Non-SEC atlas company: keep user focused on THIS company's profile card
+    setProfileOnlyTicker(normalizedInitialTicker);
+    setVerifyContext(null);
+    setViewMode("filing_library");
+  }, [normalizedInitialTicker, initialViewMode, reports]);
   const [librarySubView, setLibrarySubView] =
     useState<LibrarySubView>("statements");
   const [librarySection, setLibrarySection] =
@@ -195,7 +256,7 @@ export function EarningsSection({
   }, []);
 
   useEffect(() => {
-    if (viewMode !== "filing_library") return;
+    if (viewMode !== "filing_library" || profileOnlyTicker) return;
     if (librarySubView === "statements") {
       if (
         !libraryFiling ||
@@ -251,6 +312,21 @@ export function EarningsSection({
     void loadLibraryFiling(report.ticker, { form: targetForm });
   };
 
+  const activeDirectoryEntry = useMemo(
+    () => lookupCompanyDirectory(profileOnlyTicker ?? libraryTicker),
+    [profileOnlyTicker, libraryTicker]
+  );
+
+  const matchingDailyReportForLibrary = useMemo(
+    () =>
+      reports.find(
+        (r) =>
+          r.ticker.toUpperCase() ===
+          (profileOnlyTicker ?? libraryTicker).toUpperCase()
+      ) ?? null,
+    [reports, profileOnlyTicker, libraryTicker]
+  );
+
   const latestReportQuarter = activeReport
     ? activeReport.quarters[activeReport.quarters.length - 1]
     : null;
@@ -298,7 +374,7 @@ export function EarningsSection({
               }`}
             >
               <FileSpreadsheet className="h-4 w-4" />
-              完整财报库（12 家）
+              完整财报库（{SAMPLE_COMPANIES.length} 家）
             </button>
             <button
               type="button"
@@ -405,12 +481,105 @@ export function EarningsSection({
             </div>
           )}
 
+          {/* Company Business-Model Focus Card (Plain-language "How does it make money?" first!) */}
+          {activeDirectoryEntry && (
+            <section
+              aria-label="这家公司靠什么赚钱"
+              className="rounded-[10px] border border-brand/35 border-l-4 border-l-brand bg-surface p-5 sm:p-6"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                    <span className="font-numeric rounded-[4px] bg-brand px-2 py-0.5 font-bold text-on-brand">
+                      {activeDirectoryEntry.ticker}
+                    </span>
+                    <span className="rounded-[4px] bg-inset px-2 py-0.5 font-medium text-muted">
+                      {activeDirectoryEntry.market} · {activeDirectoryEntry.industryName}
+                    </span>
+                    {profileOnlyTicker && (
+                      <span className="rounded-[4px] bg-caution-wash px-2 py-0.5 font-medium text-caution">
+                        非美股 10-K 标的 · 已为你定位官方披露入口
+                      </span>
+                    )}
+                  </div>
+                  <h2 className="font-editorial mt-2 text-[22px] font-bold text-ink">
+                    {activeDirectoryEntry.name}靠什么赚钱？
+                  </h2>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {onOpenIndustry && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenIndustry(activeDirectoryEntry.industryId)}
+                      className="inline-flex min-h-9 items-center gap-1 rounded-[6px] border border-control bg-surface px-3 text-[12.5px] font-medium text-ink transition hover:border-brand hover:text-brand"
+                    >
+                      去「{activeDirectoryEntry.industryName}」行业画布
+                    </button>
+                  )}
+                  {matchingDailyReportForLibrary && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedReportId(matchingDailyReportForLibrary.id);
+                        setViewMode("daily_lesson");
+                      }}
+                      className="inline-flex min-h-9 items-center gap-1 rounded-[6px] bg-brand px-3 text-[12.5px] font-semibold text-on-brand hover:bg-brand-hover"
+                    >
+                      读它的双 AI 精读课
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <p className="mt-3 text-[15px] leading-[1.8] text-ink">
+                {activeDirectoryEntry.howItMakesMoney}
+              </p>
+
+              <div className="mt-3.5 flex flex-wrap items-center gap-2 text-[12.5px]">
+                <span className="font-semibold text-muted">财报最该盯的 3 个科目：</span>
+                {activeDirectoryEntry.keyMetricsToWatch.map((metric) => (
+                  <span
+                    key={metric}
+                    className="rounded-full border border-rule bg-inset px-2.5 py-0.5 font-medium text-ink"
+                  >
+                    {metric}
+                  </span>
+                ))}
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-rule pt-3.5 text-[13px]">
+                <a
+                  href={activeDirectoryEntry.disclosureUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 font-semibold text-brand hover:underline underline-offset-4"
+                >
+                  <span>{activeDirectoryEntry.disclosureLabel}</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+                {profileOnlyTicker && activeDirectoryEntry.peerSecTicker && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileOnlyTicker(null);
+                      setLibraryTicker(activeDirectoryEntry.peerSecTicker!);
+                      setLibrarySection("income");
+                    }}
+                    className="inline-flex min-h-8 items-center gap-1 rounded-[6px] bg-brand-wash px-3 text-[12.5px] font-semibold text-brand hover:bg-brand hover:text-on-brand"
+                  >
+                    对照同行业站内 SEC 完整三表（{activeDirectoryEntry.peerSecTicker}）
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
+
           {/* Company Selector */}
           <div className="rounded-[10px] border border-rule bg-inset p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="text-[13px] font-semibold text-brand">
-                  SEC 官方财报库 · 12 家公司覆盖 6 种商业模式
+                  SEC 官方财报库 · {SAMPLE_COMPANIES.length} 家公司覆盖全部 8 大行业
                 </div>
                 <p className="mt-1 text-[13.5px] leading-[1.6] text-muted">
                   任选一家公司，直接在站内阅读经审计的完整三张表、附注目录，或切换到 6 季三联趋势图对比毛利率与自由现金流。
@@ -465,12 +634,13 @@ export function EarningsSection({
                     key={c.ticker}
                     type="button"
                     onClick={() => {
+                      setProfileOnlyTicker(null);
                       setVerifyContext(null);
                       setLibraryTicker(c.ticker);
                       setLibrarySection("income");
                     }}
                     className={`rounded-[8px] border px-3 py-2.5 text-left transition ${
-                      selected
+                      selected && !profileOnlyTicker
                         ? "border-brand bg-brand-wash"
                         : "border-rule bg-surface hover:bg-paper"
                     }`}
@@ -493,7 +663,7 @@ export function EarningsSection({
           </div>
 
           {/* Subview A: Full Official Statement Reader */}
-          {librarySubView === "statements" ? (
+          {!profileOnlyTicker && (librarySubView === "statements" ? (
             libraryFilingLoading ? (
               <div className="h-[460px] animate-pulse rounded-[10px] bg-inset" />
             ) : libraryFilingError ? (
@@ -604,7 +774,7 @@ export function EarningsSection({
                 </div>
               </div>
             </div>
-          ) : null}
+          ) : null)}
         </div>
       )}
 

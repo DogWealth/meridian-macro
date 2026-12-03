@@ -236,7 +236,7 @@ export const INDUSTRY_ATLAS_MID: IndustryProfile[] = [
       { chapterKey: "inflation-slowdown-real-rates", chapterLabel: "M2.1 · 通胀放缓与实际利率", whyConnected: "名义房贷利率虽然降了，但如果通胀和居民收入增速预期掉得更快，借款人感受到的实际利率和还债压力依然不会轻松。" },
     ],
     relatedCompanies: [
-      { ticker: "FCX", name: "自由港迈克墨伦", roleInChain: "全球头部上游铜矿开采商，业绩弹性直接系于国际铜价、矿山产出和采选成本控制。" },
+      { ticker: "FCX", name: "自由港迈克墨伦", roleInChain: "全球头部上游铜矿开采商，业绩弹性直接系于国际铜价、矿山产出和采选成本控制。", hasEarningsLab: true },
       { ticker: "601899.SS", name: "紫金矿业", roleInChain: "横跨铜、金等核心矿产的资源龙头，重点跟踪其主力矿山投产进度、铜产量增长与上游成本优势。" },
       { ticker: "600048.SS", name: "保利发展", roleInChain: "大型住宅开发龙头，一头连着购房家庭，一头牵动庞大建材供应链，适合观察拿地、回款、新开工与施工采购节奏。" },
     ],

@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import type {
   BriefingEvidence,
+  CrossNavigationTarget,
   DailyBriefing,
   PrimerSectionBlock,
 } from "@/lib/types";
@@ -37,13 +38,12 @@ import { FormulaMath } from "./FormulaMath";
 import { IndustryAtlasSection } from "./IndustryAtlasSection";
 import { RichEditorialText } from "./RichEditorialText";
 import { usePersonalStorage } from "./usePersonalStorage";
+import { PrimerSection } from "./PrimerSection";
 import {
-  PrimerSection,
   TermPopover,
   useMergedEditorialTerms,
   useTermPopover,
-  type CrossNavigationTarget,
-} from "./PrimerSection";
+} from "./TermPopover";
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -590,7 +590,21 @@ export function CurriculumSection({
             setSubView("spine");
             window.scrollTo({ top: 0, behavior: "smooth" });
           }}
-          onOpenEarningsLab={() => onJumpToTarget({ tab: "earnings" })}
+          onOpenEarningsLab={(ticker, industryId) =>
+            onJumpToTarget({
+              tab: "industries",
+              sub: "company",
+              ticker,
+              industryId,
+              returnTo: industryId
+                ? {
+                    label: "返回行业画布",
+                    tab: "industries",
+                    industryId,
+                  }
+                : undefined,
+            })
+          }
           onOpenBriefing={(briefingId) =>
             onJumpToTarget({ tab: "briefing", briefingId })
           }
